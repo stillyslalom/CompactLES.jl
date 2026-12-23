@@ -10,7 +10,7 @@ using MPI
 MPI.Initialized() || MPI.Init(threadlevel=:funneled)
 @isdefined(build_solver) || include(joinpath(@__DIR__, "build_solver.jl"))
 using CompactLES
-using CompactLES: apply_bcs!, padded_index, xcoord
+using CompactLES: apply_bcs!, compute_rhs!, padded_index, xcoord
 using Test
 
 const TI = CompactLES
@@ -207,7 +207,9 @@ end
         return s, Q
     end
     steady, Qs = runwith(NSCBCInflowBC(mean))
-    s, Q = runwith(NSCBCInflowBC(mean; target=turb, eta_u=5.0, eta_T=5.0))
+    # The recipe of docs/src/how-to/boundary-conditions.md.
+    rates = (eta_u=5.0, eta_T=5.0, eta_t=5.0)
+    s, Q = runwith(NSCBCInflowBC(mean; target=turb, rates...))
     inner = TI.interior(s.decomp)
     @test all(isfinite, parent(Q)[inner, :])
     # The uniform stream stays uniform; the turbulent one has taken up a
@@ -216,6 +218,20 @@ end
     @test maximum(abs, face) > 1e-3
     @test maximum(abs,
                   [steady.v[padded_index(steady, 1, j, k)] for j in 1:12, k in 1:12]) < 1e-12
+    # `eta_t` alone admits the transverse components: from the uniform state one
+    # right-hand side drives them toward the target at the rate eta_t c / Lref,
+    # Lref the domain length by default.
+    initialize!(s, Q, (x, y, z) -> mean)
+    s.tstage = 0.7
+    dQ = similar(Q)
+    compute_rhs!(s, Q, dQ)
+    rate = rates.eta_t * sqrt(eos.gamma) / 0.5
+    for (c, j, k) in ((2, 3, 5), (3, 9, 2))
+        want = turb(xcoord(s, 1, 1), xcoord(s, 2, j), xcoord(s, 3, k), 0.7).u[c]
+        I = padded_index(s, 1, j, k)
+        @test abs(want) > 1e-4
+        @test isapprox(dQ[I, s.equations.i_mom[c]] / Q[I, 1], rate * want; rtol=1e-8)
+    end
     # A checkpoint records the construction arguments, not the mode table.
     rec = TI.configuration_record(s)
     @test any(endswith(".target.seed"), rec.paths)

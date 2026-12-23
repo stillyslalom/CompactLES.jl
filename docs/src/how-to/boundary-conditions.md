@@ -151,19 +151,36 @@ velocity fluctuation with a prescribed Reynolds-stress tensor and integral
 length scale, convected through the face at the mean velocity. The field is a
 fixed function of position and time for a given `seed`, so a decomposed run
 and a restarted one see the same inflow. The default relaxation rates damp the
-fluctuation at the face; raise `eta_u` until the relaxation time
-`Lref / (eta_u c)` is short against the passage time `length_scale / |u|`.
+fluctuation at the face. Raise `eta_u`, which admits the face-normal
+component, and `eta_t`, which admits the two transverse ones, until the
+relaxation times `Lref / (eta_u c)` and `Lref / (eta_t c)` are short against
+the passage time `length_scale / |u|`. With `eta_t` left at its default an
+isotropic target enters with transverse stresses far below the normal one.
+`Lref` defaults to the domain length normal to the face, so a longer domain
+needs proportionally larger rates, or an explicit `Lref`.
 
 ```julia
 mean = Prim(u = (0.3, 0.0, 0.0), p = 1.0, T_ion = 1.0)
 turbulence = TurbulentInflow(mean; length_scale = 0.05, intensity = 0.05,
                              seed = 1)
-inlet = NSCBCInflowBC(mean; target = turbulence, eta_u = 5.0, eta_T = 5.0)
+inlet = NSCBCInflowBC(mean; target = turbulence, eta_u = 5.0, eta_T = 5.0,
+                      eta_t = 5.0)
 ```
 
 Pass `reynolds_stress` (a symmetric 3×3 matrix) in place of `intensity` for an
 anisotropic tensor. The same object serves as a [`DirichletBC`](@ref) target at a
 supersonic inflow.
+
+The wave vectors are random and do not fit the box, so the target is not
+periodic in the transverse directions. Across a periodic seam the imposed
+velocity jumps by about its own rms value at any box width, and the transverse
+derivatives at the face are taken through that jump. Under NSCBC relaxation the
+scheme smooths it within a few cells of the face; a supersonic `DirichletBC`
+face, which imposes the target exactly, sends pressure noise from the seam into
+the domain. The face average of the fluctuation is not zero at an instant
+either, so a subsonic inflow also radiates weak plane acoustic waves; its size
+falls as the face covers more length scales. Sample statistics away from the
+seam, and use a face many length scales wide.
 
 For a subsonic outflow:
 

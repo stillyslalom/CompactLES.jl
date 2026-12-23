@@ -177,7 +177,7 @@ function test_turbulent_inflow()
     mean = Prim(u=(0.3, 0.0, 0.0), p=1.0, T_ion=1.0)
     function build(comm_here, dims_here; seed=1)
         turb = TurbulentInflow(mean; length_scale=0.1, intensity=0.1, seed=seed)
-        inlet = NSCBCInflowBC(mean; target=turb, eta_u=5.0, eta_T=5.0)
+        inlet = NSCBCInflowBC(mean; target=turb, eta_u=5.0, eta_T=5.0, eta_t=5.0)
         sol = build_solver(
             Problem(domain=((0.0, 0.5), (0.0, 1.0), (0.0, 0.4)),
                     bcs=((inlet, NSCBCOutflowBC(pinf=1.0)), per3[2], per3[3]), ic=nothing),

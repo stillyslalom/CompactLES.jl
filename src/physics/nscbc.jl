@@ -21,7 +21,9 @@
 # map onto the conserved components (species scale with Y_k, energy through
 # φ = cv_m / R_m = ∂(ρe)/∂p |_{ρ,Y}, ideal mixtures). Supersonic-outflow
 # points (M ≥ 1) receive no correction: all waves leave the domain. Viscous
-# terms are left as computed, which is the classical NSCBC approximation. Both
+# terms are left as computed: the viscous conditions Poinsot & Lele (1992) add
+# at a subsonic outflow, zero normal derivatives of the tangential stresses and
+# of the normal heat flux, are not imposed. Both
 # corrections carry the Yoo & Im transverse terms under a damping weight
 # `beta_t`: the outflow on its one incoming wave (the derivation is at its
 # point loop), the inflow on every incoming wave (the derivation is at the
@@ -422,7 +424,10 @@ the domain length normal to the face. A
 structure the inflow is to admit, a vortex or a turbulent inflow, enters
 only when the relaxation time `Lref / (eta c)` is short against its passage
 time, which the default rates do not give; the error of its imposition then
-falls as `1 / eta`.
+falls as `1 / eta`. The rate is `eta_u` for the face-normal velocity and `eta_t`
+for the two transverse components, so a fluctuation in all three needs both
+raised. With the default `Lref` a longer domain needs proportionally larger
+rates.
 
 The formulation assumes that gas enters through the whole face. A target with
 zero velocity over part of the face, such as a jet through an orifice with the

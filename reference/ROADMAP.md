@@ -501,8 +501,8 @@ magnetized target; I2–I5 for a low-Mach mixing case.
   `TurbulentInflow`, a seeded random-Fourier-mode target with prescribed
   Reynolds stresses and integral scale, reproducible across decomposition and
   restart, landed in commit `ebbe4d6`. Remaining: a V1 experiment use case,
-  and the NSCBC relaxation rates (`eta_u`, `eta_T`) that admit the
-  fluctuation without damping it.
+  and the NSCBC relaxation rates (`eta_u` and `eta_t` for the velocity,
+  `eta_T`) that admit the fluctuation without damping it.
   **Depends on:** V1.
 
 - [ ] **V3 — Close gaps in automated verification.**

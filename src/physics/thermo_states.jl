@@ -602,6 +602,13 @@ field is a function of `(x, y, z, t)` alone: it is the same on every rank, on
 every process grid and after a restart, and has no state to checkpoint. A call
 evaluates one `sincos` per mode and does not allocate. The coordinates are
 taken as Cartesian positions.
+
+As an NSCBC target the fluctuation is admitted through the relaxation rates of
+[`NSCBCInflowBC`](@ref): `eta_u` for its face-normal component and `eta_t` for the
+transverse ones, both to be raised above their defaults. The wave vectors do not
+fit a box, so the field is not periodic: across a periodic transverse boundary
+the target jumps by about its rms value, and its average over a face fluctuates
+in time.
 """
 struct TurbulentInflow{N}
     mean::Prim{N}
