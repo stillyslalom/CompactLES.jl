@@ -88,6 +88,42 @@ include("capability_cases.jl")
                               metric=SphericalMetric(), ic=C.ic_radial),
                     Numerics(n_global=(24, 1, 1)))
         end
+        # A fold pairs each azimuthal point with the one half a circle away. The
+        # tolerance on the circle covers the Float32 representation of 2π.
+        disk(θ, θbc=per) = C.problem(bcs=(axis[1], θbc, per), metric=CylindricalMetric(),
+                                     domain=((0.0, 1.0), (0.0, θ), (0.0, 1.0)),
+                                     ic=C.ic_radial)
+        n2 = (16, 16, 1)
+        for (θ, θbc) in ((π, per), (π / 2, wall))
+            rejects("AxisBC with θ resolved requires θ periodic over 2π", disk(θ, θbc),
+                    Numerics(n_global=n2))
+        end
+        rejects("PoleBC with φ resolved requires φ periodic over 2π",
+                C.problem(bcs=(wall, (PoleBC(), PoleBC()), per), metric=SphericalMetric(),
+                          domain=((0.5, 1.0), (0.0, π), (0.0, π)), ic=C.ic_shell),
+                Numerics(n_global=(16, 16, 12)))
+        rejects("OriginBC with φ resolved requires φ periodic over 2π",
+                C.problem(bcs=((OriginBC(), SlipWallBC()), per, per),
+                          domain=((0.0, 1.0), (π / 2, π / 2 + 1), (0.0, π)),
+                          metric=SphericalMetric(), ic=C.ic_radial),
+                Numerics(n_global=(16, 1, 12)))
+        for precision in (Float64, Float32)
+            accepts(disk(2π), Numerics(n_global=n2); precision)
+        end
+        # Coordinates outside the metric's range.
+        ring(r; bcs=(wall, per, per)) =
+            C.problem(; bcs, metric=CylindricalMetric(), ic=C.ic_shell,
+                      domain=(r, (0.0, 2π), (0.0, 1.0)))
+        rejects("CylindricalMetric: radial node 1 lies at r = -0.52 < 0; start the " *
+                "radial domain at r = 0 with AxisBC", ring((-0.52, 1.0)),
+                Numerics(n_global=(24, 1, 1)))
+        rejects("CylindricalMetric: r (dimension 1) cannot be periodic",
+                ring((0.5, 1.0); bcs=(per, per, per)), Numerics(n_global=(24, 1, 1)))
+        shell(θ, θbc) = C.problem(bcs=(wall, θbc, per), metric=SphericalMetric(),
+                                  domain=((0.5, 1.0), θ, (0.0, 1.0)), ic=C.ic_shell)
+        rejects("outside (0, π)", shell((0.1, 4.0), wall), Numerics(n_global=n2))
+        rejects("SphericalMetric: θ (dimension 2) cannot be periodic",
+                shell((0.5, 2.5), per), Numerics(n_global=n2))
         rejects("SymmetryPlaneBC on dimension 1 requires CartesianMetric or the z " *
                 "dimension of CylindricalMetric",
                 C.problem(bcs=((SymmetryPlaneBC(), SlipWallBC()), per, per),

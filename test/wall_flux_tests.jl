@@ -486,9 +486,11 @@ end
               StiffenedGas(gamma=1.4, p_inf=0.0, cv=2.5)))
     for (metric, extent, origin, eos) in cases, bc in (NoSlipWallBC(), SlipWallBC())
         walls = (bc, bc)
+        # The polar angle of the sphere does not close on itself.
+        angle = metric isa SphericalMetric ? walls : _wf_per()
         s = build_solver(
             Problem(domain=ntuple(d -> (origin[d], origin[d] + extent[d]), 3),
-                    bcs=(walls, _wf_per(), _wf_per()), metric=metric, eos=eos,
+                    bcs=(walls, angle, _wf_per()), metric=metric, eos=eos,
                     transport=ConstantTransport(mu0=0.01), ic=nothing),
             Numerics(n_global=(12, 12, 12), art=ArtificialProperties(enabled=false)))
         Q = allocate_state(s)

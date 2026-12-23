@@ -6,11 +6,12 @@
 @testset "refined solver rejects unsupported configurations" begin
     per3l = ntuple(_ -> (PeriodicBC(), PeriodicBC()), 3)
     mk(; deriv=lele_d1_6(), n_halo=4, art=ArtificialProperties(), filt=compact_filter(),
-         metric=CartesianMetric(), origin=(0.0, 0.0, 0.0), patch_grid=(1, 1, 1)) =
+         metric=CartesianMetric(), origin=(0.0, 0.0, 0.0), patch_grid=(1, 1, 1),
+         bcs=per3l) =
         build_solver(Problem(domain=((origin[1], origin[1] + 2π),
                                      (origin[2], origin[2] + 1.0),
                                      (origin[3], origin[3] + 1.0)),
-                             bcs=per3l, metric=metric, ic=nothing),
+                             bcs=bcs, metric=metric, ic=nothing),
                      Numerics(n_global=(96, 1, 1), deriv=deriv, n_halo=n_halo, art=art,
                               filter=filt, execution=Execution(patch_grid=patch_grid),
                               amr=AMR(initial=BlockRegion((40, 0, 0), (16, 1, 1)),
@@ -24,8 +25,9 @@
     # boundary with banded interface rows of their own.
     @test npatches(mk(art=ArtificialProperties(detector=:d8))) == 2
     @test npatches(mk(filt=pyranda_filter())) == 2
-    @test_throws "refinement requires CartesianMetric" mk(metric=SphericalMetric(),
-                                                          origin=(0.5, π / 2, 0.0))
+    @test_throws "refinement requires CartesianMetric" mk(
+        metric=SphericalMetric(), origin=(0.5, π / 2, 0.0),
+        bcs=((SlipWallBC(), SlipWallBC()), per3l[2], per3l[3]))
     @test_throws ErrorException mk(patch_grid=(2, 1, 1))
     # A region reaching the seam of a periodic dimension runs across it, but
     # one refined box does not close on itself around the period.

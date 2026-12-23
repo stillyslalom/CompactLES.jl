@@ -53,7 +53,10 @@ first kernel launch.
 
 A stretched dimension must be non-periodic and cannot carry a fold (an axis,
 origin, pole or symmetry plane). A resolved θ at the cylindrical axis, and a
-resolved φ at the spherical origin or poles, needs an even point count over 2π.
+resolved φ at the spherical origin or poles, must be periodic over 2π with an
+even point count: the fold continues each line into the one half a circle away,
+so a sector is not supported there. A sector is accepted on a domain that stays
+clear of the singularity.
 The spherical origin requires a θ range symmetric about π/2 and the poles the
 range (0, π). NSCBC faces require a unit scale factor in their normal
 direction: any Cartesian face, a cylindrical r or z face, or a spherical r
@@ -63,7 +66,9 @@ No grid node may lie on a coordinate singularity, where the volume Jacobian
 vanishes. A radial domain that starts at r = 0 must close that end with
 [`AxisBC`](@ref) or [`OriginBC`](@ref), and every θ node of a spherical grid
 must lie strictly between 0 and π unless both θ ends carry [`PoleBC`](@ref);
-these folds offset the nodes half a cell from the singularity.
+these folds offset the nodes half a cell from the singularity. The radius is
+positive at every other node, the polar angle lies between 0 and π, and neither
+can be periodic when resolved.
 
 A collapsed dimension takes no derivative, and its single node sits at the low
 end of its domain. Under `SphericalMetric` a collapsed θ must lie at π/2, as
@@ -167,6 +172,11 @@ text below.
 | `PoleBC` at one end of θ only | `PoleBC must be applied at both ends of θ` |
 | `SymmetryPlaneBC` on a cylindrical r or θ face, or any spherical face | `SymmetryPlaneBC on dimension d requires CartesianMetric or the z dimension of CylindricalMetric` |
 | NSCBC on an angular face | `the LODI formulation requires a face whose normal metric scale factor is one` |
+| `AxisBC` with θ resolved but not periodic over 2π | `AxisBC with θ resolved requires θ periodic over 2π` |
+| `OriginBC` or `PoleBC` with φ resolved but not periodic over 2π | `with φ resolved requires φ periodic over 2π` |
+| a resolved periodic r on a cylindrical or spherical metric, or a resolved periodic spherical θ | `cannot be periodic` |
+| a node at r < 0 | `start the radial domain at r = 0` |
+| a spherical θ node outside (0, π) | `outside (0, π)` |
 | a collapsed spherical θ away from π/2 | `SphericalMetric: a collapsed θ must lie at π/2` |
 | a stretched fold or symmetry plane | `folded dimensions cannot be stretched` |
 | a stretched periodic dimension | `stretched dimensions must be non-periodic` |

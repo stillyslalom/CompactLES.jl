@@ -143,7 +143,7 @@ function _validate_implicit(bcs, patch_grid, refine, max_levels, backend)
     return nothing
 end
 
-# Reject a grid node on a coordinate singularity: r = 0 under either curvilinear
+# Reject a grid node on a coordinate singularity or past it: r = 0 under either curvilinear
 # metric, and sin θ = 0 under SphericalMetric. The volume Jacobian (r, or
 # r² sin θ) vanishes there, so the first step divides by zero. The folds place
 # the nodes half a cell off the singularity, so a folded end never trips this;
@@ -153,9 +153,22 @@ end
 # vanishes only where cot θ does. The node coordinates follow `global_xcoord`,
 # in the solver's element type, and the tolerances absorb that type's
 # representation of π and of the spacing.
+#
+# The nodes must also lie in the coordinates' range, r > 0 and 0 < θ < π. Past
+# it the Jacobian is negative; `_fill_geometry!` floors it at a positive value,
+# so a run would continue on a wrong volume element. Neither coordinate closes
+# on itself, so a resolved r or polar θ is never periodic.
 function _check_singular_nodes(::Type{T}, metric, n_global, L_domain, origin,
-                               stretch, coord_shift, h, angle_tol) where {T}
+                               stretch, coord_shift, h, periodic, angle_tol) where {T}
     metric isa Union{CylindricalMetric,SphericalMetric} || return nothing
+    spherical = metric isa SphericalMetric
+    name = spherical ? "SphericalMetric" : "CylindricalMetric"
+    for (d, symbol) in (spherical ? ((1, "r"), (2, "θ")) : ((1, "r"),))
+        n_global[d] > 1 && periodic[d] && throw(ArgumentError(
+            "$name: $symbol (dimension $d) cannot be periodic, since the metric " *
+            "differs at its two ends; close them with walls, an open boundary or a " *
+            "coordinate fold, or collapse the dimension"))
+    end
     function node(d, g)
         ξ0 = stretch[d] === nothing ? T(origin[d]) : zero(T)
         ξ = ξ0 + coord_shift[d] + (g - 1) * h[d]
@@ -170,15 +183,19 @@ function _check_singular_nodes(::Type{T}, metric, n_global, L_domain, origin,
     r_tol = angle_tol * max(abs(Float64(origin[1])), Float64(L_domain[1]))
     g = first_node(r -> abs(r) <= r_tol, 1)
     if g !== nothing
-        spherical = metric isa SphericalMetric
         throw(ArgumentError(
-            "$(spherical ? "SphericalMetric" : "CylindricalMetric"): radial node " *
-            "$g lies on the $(spherical ? "origin" : "axis") r = 0, where the " *
+            "$name: radial node $g lies on the " *
+            "$(spherical ? "origin" : "axis") r = 0, where the " *
             "volume Jacobian vanishes; close that end with " *
             "$(spherical ? "OriginBC" : "AxisBC"), which offsets the nodes half " *
             "a cell, or start the radial domain above r = 0"))
     end
-    metric isa SphericalMetric || return nothing
+    g = first_node(<(0), 1)
+    g === nothing || throw(ArgumentError(
+        "$name: radial node $g lies at r = $(round(node(1, g); sigdigits=6)) < 0; " *
+        "start the radial domain at r = 0 with $(spherical ? "OriginBC" : "AxisBC"), " *
+        "or above it"))
+    spherical || return nothing
     if n_global[2] == 1
         θ = node(2, 1)
         abs(θ - π / 2) <= angle_tol && return nothing
@@ -189,12 +206,31 @@ function _check_singular_nodes(::Type{T}, metric, n_global, L_domain, origin,
             "(cot θ/r)·F_θ of the θ divergence, which vanishes only at π/2"))
     end
     g = first_node(θ -> abs(θ - π * round(θ / π)) <= angle_tol, 2)
-    g === nothing && return nothing
-    throw(ArgumentError(
+    g === nothing || throw(ArgumentError(
         "SphericalMetric: θ node $g lies on a pole (sin θ = 0), where the " *
         "volume Jacobian vanishes; fold both θ ends with PoleBC over (0, π), " *
         "which offsets the nodes half a cell, or keep every θ node strictly " *
         "between 0 and π"))
+    g = first_node(θ -> !(0 < θ < π), 2)
+    g === nothing || throw(ArgumentError(
+        "SphericalMetric: θ node $g lies at θ = $(round(node(2, g); sigdigits=6)), " *
+        "outside (0, π); θ is the polar angle, and the azimuth over 2π is φ, " *
+        "dimension 3"))
+    return nothing
+end
+
+# A coordinate fold continues each line through the singular point into the
+# line half the azimuthal points away, which is its antipode only when those
+# points cover the whole circle once. On a sector the pairing joins unrelated
+# meridians and the derivatives beside the singularity are wrong at O(1).
+function _check_fold_azimuth(condition, angle, d, n_global, L_domain, periodic, angle_tol)
+    n_global[d] == 1 && return nothing
+    periodic[d] && isapprox(Float64(L_domain[d]), 2π; atol=angle_tol) && return nothing
+    throw(ArgumentError(
+        "$condition with $angle resolved requires $angle periodic over 2π (dimension " *
+        "$d): the fold pairs each point with the one half the circle away. For a " *
+        "sector, resolve the full circle, or start the domain clear of the " *
+        "singularity and close it with a wall"))
 end
 
 # Warn, from rank 0, for a collapsed r under either curvilinear metric. With
@@ -465,6 +501,9 @@ function _derive_geometry_and_folds(inp::BuildInputs{T}) where {T}
         stretch[d] === nothing || !periodic[d] ||
             error("dimension $d: stretched dimensions must be non-periodic")
     end
+    axis && _check_fold_azimuth("AxisBC", "θ", 2, n_global, L_domain, periodic, angle_tol)
+    orig1 && _check_fold_azimuth("OriginBC", "φ", 3, n_global, L_domain, periodic, angle_tol)
+    poles && _check_fold_azimuth("PoleBC", "φ", 3, n_global, L_domain, periodic, angle_tol)
     Lt = ntuple(d -> T(L_domain[d]), 3)
     active_g = ntuple(d -> n_global[d] > 1, 3)
     # Grid spacing: computational ξ ∈ [0,1] for stretched dims; half-offset
@@ -487,7 +526,7 @@ function _derive_geometry_and_folds(inp::BuildInputs{T}) where {T}
     end
     coord_shift = ntuple(d -> fold_lo_dim[d] ? h[d] / 2 : zero(T), 3)
     _check_singular_nodes(T, metric, n_global, L_domain, origin, stretch,
-                          coord_shift, h, angle_tol)
+                          coord_shift, h, periodic, angle_tol)
     _warn_collapsed_radius(metric, n_global, num.execution.comm)
     return GeometrySetup{T}(axis, orig1, poles, symplane, periodic, active_g,
                             fold_lo_dim, fold_hi_dim, Lt, h, coord_shift)
