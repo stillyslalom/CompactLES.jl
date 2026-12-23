@@ -130,6 +130,10 @@ Writing mole fractions as ``X_k=Y_kR_k/\sum_jY_jR_j``, the mixture rules are
 {\sqrt{8(1+M_i/M_j)}}.
 ```
 
+A negative mass fraction, such as the undershoot beside a captured interface,
+enters these rules as zero. The `species_band` of [`StepControl`](@ref) decides
+how far below zero a composition may lie.
+
 The default `diffusion=:unity_lewis` uses ``D_k=\kappa/(\rho c_p)``.
 The bundled table has no binary diffusivities. To select
 `diffusion=:mixture_averaged`, supply `binary_diffusion=BinaryDiffusion(...)`
@@ -160,8 +164,9 @@ solver transport. The polynomial does not supply atomic H/D/T or ionized-plasma 
 driving forces and field closure rather than scalar binary diffusivities.
 
 Polynomial diffusion uses strict source ranges, including pairs whose species
-are locally absent. The solver checks temperature, pressure and coefficient
-representability before flux and timestep evaluation, and rejects an invalid
+are locally absent. The solver checks temperature, pressure, coefficient
+representability and that the mass fractions are finite with a positive one
+among them before flux and timestep evaluation, and rejects an invalid
 state collectively with `SolverFailure(:transport_domain)`, including on
 partially owned AMR levels. This error does not retry or follow
 `StepControl.validity`; there is no extrapolation or clamping policy.

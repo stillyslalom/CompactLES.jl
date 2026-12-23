@@ -124,4 +124,31 @@ end
     end
 end
 
+@testset "a mass-fraction undershoot enters the mixture rules as zero" begin
+    # X_k = Y_k R_k / sum(Y_j R_j) multiplies a helium undershoot in SF6 by 36,
+    # which drove the unclipped conductivity through zero near Y = -0.011.
+    eos = Nasa9Mixture(["He", "SF6"])
+    tr = CeaTransport(eos)
+    pure = transport_coefficients(tr, eos, 300.0, 6.0, 660.0, (0.0, 1.0))
+    @test pure.kappa > 0
+    for y in (-1e-18, -0.01, -0.05)
+        @test transport_coefficients(tr, eos, 300.0, 6.0, 660.0, (y, 1 - y)).kappa ≈
+              pure.kappa rtol=1e-14
+    end
+
+    eos = Nasa9Mixture(["H2", "N2", "O2"])
+    tr = CeaTransport(eos; diffusion=:mixture_averaged,
+                      binary_diffusion=polynomial_model())
+    status(Y) = CL.transport_domain_status(tr, eos, 300.0, 1.0, Y)
+    @test status((-1e-18, 0.4, 0.6)) == CL.TRANSPORT_OK
+    @test transport_coefficients(tr, eos, 300.0, 1.0, 1200.0, (-0.01, 0.4, 0.6)) ===
+          transport_coefficients(tr, eos, 300.0, 1.0, 1200.0, (0.0, 0.4, 0.6))
+    # A composition nothing can be made of has its own flag and message.
+    for Y in ((NaN, 0.4, 0.6), (-0.5, -0.5, 0.0))
+        @test status(Y) == CL.TRANSPORT_INVALID_COMPOSITION
+        @test_throws "mass fractions" transport_coefficients(tr, eos, 300.0, 1.0,
+                                                             1200.0, Y)
+    end
+end
+
 end # module

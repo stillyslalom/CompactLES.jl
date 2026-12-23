@@ -23,9 +23,8 @@ end
 function _check_transport_status(solver, status)
     status == 0 && return nothing
     throw(SolverFailure(:transport_domain, solver.step, solver.t, 0.0, solver.cfl,
-        "neutral binary diffusion requires finite positive temperature and pressure, " *
-        "temperature inside every pair's source range, and finite positive coefficients " *
-        "(domain status $status). No extrapolation or clamping is permitted."))
+        "$(_transport_domain_message(status)) (domain status $status). The model is " *
+        "neither extrapolated nor clamped in temperature."))
 end
 
 function _validate_transport_state!(solver::PatchSolver, Q; current::Bool=false)

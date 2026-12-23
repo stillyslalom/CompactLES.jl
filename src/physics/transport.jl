@@ -301,9 +301,12 @@ exactly match the EOS, and its pair validity ranges bound scalar coefficient
 queries. Outside a CEA pure-property fit's stated temperature range, the
 nearest interval polynomial is extrapolated. Inputs to
 [`transport_coefficients`](@ref) must have positive finite temperature,
-density and heat capacity and finite, nonnegative mass fractions with a
-positive sum. The hot pointwise path assumes that setup and state validation
-enforce this contract.
+density and heat capacity and finite mass fractions, at least one of them
+positive. A negative mass fraction, which the compact scheme leaves beside a
+captured interface, enters the mixture rules as zero; how far below zero a
+composition may lie is decided by `species_band` of [`StepControl`](@ref). The
+hot pointwise path assumes that setup and state validation enforce this
+contract.
 
 Returned `mu`, `kappa`, and `D` use SI units Pa s, W/(m K), and m^2/s. `path`
 names the `trans.inp` file to read and defaults to the bundled copy.
@@ -471,6 +474,7 @@ const TRANSPORT_INVALID_TEMPERATURE = UInt8(1)
 const TRANSPORT_INVALID_PRESSURE = UInt8(2)
 const TRANSPORT_TEMPERATURE_OUT_OF_RANGE = UInt8(4)
 const TRANSPORT_INVALID_COEFFICIENT = UInt8(8)
+const TRANSPORT_INVALID_COMPOSITION = UInt8(16)
 
 "Whether `transport` has a finite pointwise validity domain to preflight."
 transport_has_domain(::AbstractTransport) = false
@@ -481,10 +485,20 @@ transport_has_domain(::CeaTransport{T,N,<:BinaryDiffusionPolynomial}) where {T,N
 
 Return pointwise transport-domain flags without throwing. Solver preflight uses
 this hook before entering unchecked coefficient evaluation. The flags describe
-an invalid temperature or pressure, a polynomial pair-range violation, or a
-non-finite/nonpositive evaluated pair coefficient.
+an invalid temperature or pressure, a polynomial pair-range violation, a
+non-finite/nonpositive evaluated pair coefficient, or a composition with a
+non-finite fraction or no positive one. A negative mass fraction is no
+violation: the mixture rules read it as zero.
 """
 transport_domain_status(::AbstractTransport, eos, temperature, rho, Y) = TRANSPORT_OK
+
+# The mass fractions the mixture rules read. A captured interface leaves
+# undershoots, and X_k = Y_k R_k / sum(Y_j R_j) amplifies one of a light gas by
+# the ratio of molar masses, enough to turn the Wilke and Wassiljewa sums
+# negative. The clipped tuple is not renormalized: X normalizes itself, and a
+# division would change the last bit of a state with nothing to clip.
+@inline _transport_fractions(Y::NTuple{N}) where {N} =
+    ntuple(k -> max(Y[k], zero(Y[k])), Val(N))
 
 @inline function _transport_pressure_status(transport::CeaTransport{T,N}, temperature,
                                             rho, Y::NTuple{N}) where {T,N}
@@ -496,12 +510,11 @@ transport_domain_status(::AbstractTransport, eos, temperature, rho, Y) = TRANSPO
     isfinite(rho_T) && rho_T > zero(T) || return TRANSPORT_INVALID_PRESSURE, temperature_T, zero(T)
     sumYR = zero(T)
     @inbounds for k in 1:N
-        y = Y[k]
-        isfinite(y) && y >= zero(y) || return TRANSPORT_INVALID_PRESSURE, temperature_T, zero(T)
-        y_T = T(y)
-        isfinite(y_T) && y_T >= zero(T) || return TRANSPORT_INVALID_PRESSURE, temperature_T, zero(T)
-        sumYR += y_T * transport.Rk[k]
+        y_T = T(Y[k])
+        isfinite(y_T) || return TRANSPORT_INVALID_COMPOSITION, temperature_T, zero(T)
+        sumYR += max(y_T, zero(T)) * transport.Rk[k]
     end
+    sumYR > zero(T) || return TRANSPORT_INVALID_COMPOSITION, temperature_T, zero(T)
     pressure = rho_T * sumYR * temperature_T
     isfinite(pressure) && pressure > zero(T) || return TRANSPORT_INVALID_PRESSURE, temperature_T, pressure
     return TRANSPORT_OK, temperature_T, pressure
@@ -549,6 +562,8 @@ end
         return "transport temperature lies outside the binary-diffusion validity range"
     status == TRANSPORT_INVALID_COEFFICIENT &&
         return "binary diffusion coefficient is not finite and positive at this state"
+    status == TRANSPORT_INVALID_COMPOSITION &&
+        return "transport mass fractions must be finite, at least one of them positive"
     return "transport state is invalid"
 end
 
@@ -576,7 +591,8 @@ end
 end
 
 @inline function _transport_coefficients(transport::CeaTransport{T,N}, temperature,
-                                         rho, cp, Y::NTuple{N}) where {T,N}
+                                         rho, cp, raw_Y::NTuple{N}) where {T,N}
+    Y = _transport_fractions(raw_Y)
     sumYR = sum(ntuple(k -> Y[k] * transport.Rk[k], Val(N)))
     X = ntuple(k -> Y[k] * transport.Rk[k] / sumYR, Val(N))
     viscosity = ntuple(k -> oftype(temperature, 1e-7) *

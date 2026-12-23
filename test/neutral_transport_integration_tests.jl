@@ -178,4 +178,27 @@ end
     @test parent(ka) ≈ parent(host) rtol=2e-14 atol=2e-7
 end
 
+@testset "polynomial diffusion runs an interface between pure gases" begin
+    # The filter and the compact scheme leave a mass fraction a little below
+    # zero beside an interface between pure streams. The domain preflight must
+    # not reject it, or no such interface can take a step.
+    eos = isotope_eos()
+    tr = CeaTransport(eos; diffusion=:mixture_averaged,
+                      binary_diffusion=neutral_binary_diffusion(("H2", "D2");
+                          temperature_min=250.0, temperature_max=400.0))
+    walls = ((SlipWallBC(), SlipWallBC()), PER[2], PER[3])
+    s = build_solver(
+        Problem(domain=((0.0, L), (0.0, 1.0), (0.0, 1.0)), bcs=walls, eos=eos,
+                transport=tr, ic=nothing),
+        Numerics(n_global=(64, 1, 1)))
+    Q = allocate_state(s)
+    initialize!(s, Q, (x, y, z) -> begin
+        y2 = (1 + tanh((x - L/2)/(1.5L/63)))/2
+        Prim(Y=(1-y2, y2), p=P0, T_ion=T0)
+    end)
+    run!(s, Q; tfinal=1.0, nmax=20)
+    @test s.step == 20
+    @test minimum(Q[padded_index(s, i, 1, 1), k] for i in 1:64, k in 1:2) < 0
+end
+
 end # module
