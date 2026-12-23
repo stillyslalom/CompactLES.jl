@@ -87,19 +87,40 @@ non-periodic ends, such as walls, Dirichlet inflows and outflows.
 
 | Closure rows | Row orders | Wall stability | Accuracy and conditioning relative to `:cascade3` | Availability |
 |:--|:--|:--|:--|:--|
-| `:neutral3` (default) | 3, 4, then the sixth-order interior row | neutral at slip walls, no-slip walls and Dirichlet ends, at every line length | 1.35× wall error and 3.4× interior error; better-conditioned line solve | C6, C8, C10 |
+| `:neutral3` (default) | 3, 4, then the sixth-order interior row | neutral at slip walls, no-slip walls and Dirichlet ends, about a uniform state on a uniform line | 1.35× wall error and 3.4× interior error; better-conditioned line solve | C6, C8, C10 |
 | `:cascade3` | 3, 4, 6 | grows at an inviscid slip wall from round-off, visible after about thirty time units in Float64 | reference | C6, C8, C10 |
 | `:cascade4` | 4, 4, 6 | the same growth; needs `compact_filter(closures = :cascade)` | raises the wall derivative order by one, but requires a second-order filter along the line | C6, C8 |
-| `:brady_livescu` | one below the interior on every row | neutral unfiltered; grows slowly under the default filter | sixth-order wall on C6, condition number near 1e3 | C6 supported; C8 unsupported at a wall |
+| `:brady_livescu` | one below the interior on every row | for viscous walls: between inviscid slip walls grows slowly under the default filter, and at some line lengths without one | sixth-order wall on C6, condition number near 1e3 | C6 supported; C8 unsupported at a wall |
 
 Keep `:neutral3` as the general choice, including for long inviscid runs
-between slip walls or symmetry planes. If you use cascade derivative rows
+between slip walls. If you use cascade derivative rows
 instead, their wall oscillation needs damping from
 `compact_filter(closures = :cascade)` or physical viscosity.
 
-For a higher-order wall, choose C6 `:brady_livescu`. A shock that arrives
-at the wall has already been spread by the artificial properties, and the
-measured error is then within a few tenths of a percent. The rows also
+The neutrality of `:neutral3` is that of a uniform state on a uniform line.
+Two cases lie outside it:
+
+- On a grid clustered toward a slip wall the operator alone can have growing
+  modes, and the default filter suppresses them. Without a filter, C10 on such
+  a grid diverges, and C6 and C8 can grow; keep the filter on.
+- With a sharp density contrast close to an inviscid slip wall and the light
+  gas filling the rest of the domain, the default filter's one-sided rows
+  themselves feed slow near-grid-scale sound. It appears after many acoustic
+  times and saturates at a low Mach number under the default artificial
+  properties. Resolve the contact over more cells, use
+  [`SymmetryPlaneBC`](@ref) for the wall beside the contact, without a normal
+  body force, or use `compact_filter(closures = :cascade)`, which erodes the
+  density peak at the wall. A plane at the far wall alone only slows the
+  growth. A small physical viscosity also removes it.
+
+For a higher-order viscous wall, choose C6 `:brady_livescu`. For an inviscid
+wall choose [`SymmetryPlaneBC`](@ref) where it applies, since between inviscid
+slip walls these rows grow a wall-normal velocity from round-off in a long run,
+and faster with a light gas at the wall.
+
+A shock that arrives at a wall under these rows has already been spread by the
+artificial properties, and the measured error is then within a few tenths of a
+percent. The rows also
 complete the singular cold start of planar Noh at that case's CFL number,
 with the default closure's plateau and a smaller wall deficit, under a
 lower CFL ceiling than the default rows carry on that start; a start
@@ -205,7 +226,7 @@ Choose each face's condition from its physics, as described in
 | Condition | Order at the face | Stability | Cost | Notes |
 |:--|:--|:--|:--|:--|
 | [`PeriodicBC`](@ref) | the interior operator's | unconditional | cheapest; cyclic solve | the only face that keeps the formal order |
-| [`SlipWallBC`](@ref) | closure rows: 3, evolution 4 | neutral under `:neutral3` | none beyond the rows | an inviscid slip wall with the artificial properties on is limited by the strain sensor's cusp; `beta_sensor = :dilatation` removes that cap |
+| [`SlipWallBC`](@ref) | closure rows: 3, evolution 4 | neutral under `:neutral3` about a uniform state on a uniform line | none beyond the rows | an inviscid slip wall with the artificial properties on is limited by the strain sensor's cusp; `beta_sensor = :dilatation` removes that cap |
 | [`SymmetryPlaneBC`](@ref) | the interior operator's | unconditional: the folded step is the periodic step restricted by parity | none; an unstretched run without `patch_grid`, refined at the plane on the host backend | the slip wall half a cell outside the end node; nothing is injected and no closure row exists |
 | [`NoSlipWallBC`](@ref) | closure rows: 3, evolution 4 | neutral, viscosity damps every closure's wall mode | the wall flux contract | adiabatic by default; a wall temperature makes it isothermal |
 | [`DirichletBC`](@ref) | closure rows | neutral under every closure option | none | shock tubes and supersonic inflow |
@@ -232,9 +253,38 @@ filtering even when artificial properties are enabled. Use
 | filter closure rows | `:onesided`, eighth order along the whole closed line | `:cascade` (second order along the line): only with `:cascade4`, or to damp the cascade rows' wall mode |
 | `StateFilter` `cfl` | 0.35, the reference CFL at which a pass is full strength | 0 applies every pass at full strength; dissipation per unit time then depends on the timestep |
 | `smoother` | `:gaussian`, explicit | `:compact`, one pass of the state filter per sensor: a quarter of the right-hand side in the multicomponent case, and one sweep per species |
-| `beta_sensor` | `:strain` | `:dilatation` on an inviscid wall or wherever the strain cusp costs order |
+| `beta_sensor` | `:strain`, which also damps resolved sound where vortices are marginally resolved (below) | `:dilatation` on an inviscid wall or wherever the strain cusp costs order |
 | `detector` | `:species_d8`: `:d8` on the mass and mole fractions, `:delta4` elsewhere | `:d8` on every field separates shocks from smooth flow only with a cusp-free sensor field, and lowers the spherical-origin CFL ceiling on Noh from 0.5 to 0.4; `:delta4` with `C_D = 0.1` is the earlier default and Cook's form of the Fickian channel |
 | `species_flux` | `:partial_density`, one diffusivity on the partial densities with the mass flux carried into momentum and energy | `:bulk` where an added viscosity and conduction at the interface are wanted, at about a seventh more per step, on a Cartesian grid only; `:fickian`, Cook's per-species flux, costs about the same as the default and moves the pressure at an interface of unequal molecular weight (see [Filtering and artificial properties](@ref)) |
+
+The filter's strength per step is set once per direction for the whole domain,
+from the largest `(|u_d| + c) / h_d` anywhere. The finest cell of a direction
+therefore sets the dissipation per unit time in every cell along it:
+
+- On a stretched line the coarse cells are filtered at the rate of the fine
+  ones, and content resolved over a few coarse cells decays faster than on a
+  uniform line of the coarse spacing. Keep the ratio of largest to smallest
+  spacing mild, or weaken the filter toward `compact_filter(0.49)`.
+- On a cylindrical grid that reaches the axis with ``\theta`` resolved, the
+  innermost ring sets the ``\theta`` rate at every radius, so refining ``r``
+  also strengthens the ``\theta`` filtering of the outer rings.
+  `polar_truncation` lowers that rate severalfold with the azimuthal timestep
+  restriction, on a single unrefined patch on the host backend. A spherical
+  grid with a resolved angle has the same property and no truncation.
+
+The strain sensor behind the artificial bulk viscosity cannot tell shear from
+compression. Where vortices are resolved over only about ten points per
+wavelength it deposits a bulk viscosity of the order of the cell acoustic
+diffusivity, which acts on every dilatational motion, sound the grid resolves
+well included. A long-wave acoustic field crossing marginally resolved
+turbulence or a reshocked mixing layer therefore loses amplitude over a few
+acoustic periods. The loss falls as the vortices are resolved. Where such sound
+matters, compare against a run at higher resolution or at a smaller `C_beta`,
+and inspect the `beta_art` field away from the shocks. The other settings of
+`beta_sensor` respond less to vorticity and carry limits of their own: the
+compression switch of `:gated_strain` and `:dilatation` does not reproduce to
+round-off across process grids, and the dilatation fields lose the converging
+cylindrical shock.
 
 Sensor smoothing is the largest single cost in the artificial-property
 calculation. With the default smoother, it takes about a quarter of a
@@ -273,7 +323,7 @@ below covers those regimes and others, with the reasoning for each choice.
 | Problem | Derivative | Closures | Filter | Sensors | Precision | Reason |
 |:--|:--|:--|:--|:--|:--|:--|
 | periodic turbulence box | C8 or C10 | not used | default | default | Float64, or Float32 on a device | every dimension retains the formal order; choose based on resolving power per point and step cost |
-| wall-bounded channel or cavity | C6 | `:brady_livescu` for a sixth-order wall; `:neutral3` for a shocked start at a high CFL number | default `:onesided` rows | `:dilatation` if the walls are inviscid | Float64 | wall closure coefficients determine the wall order |
+| wall-bounded channel or cavity | C6 | `:brady_livescu` for a sixth-order viscous wall; `:neutral3` for inviscid walls or a shocked start at a high CFL number | default `:onesided` rows | `:dilatation` if the walls are inviscid | Float64 | wall closure coefficients determine the wall order |
 | shock tube, Dirichlet ends | C6 | `:neutral3` | default | default | either | the ends are neutral and the shock sets the resolution |
 | converging shock on a cylindrical axis or spherical origin | C6 | `:neutral3` | default | default; not `:d8` at the origin | Float64 | the fold is third order; at the origin keep the default `cfl = 0.5` and the retries |
-| long inviscid run between symmetry planes | any | `:neutral3` | default | default | either | the neutral rows hold the round-off seed; the cascade rows do not |
+| long inviscid run between slip walls | any | `:neutral3` | default | default | either | the neutral rows hold the round-off seed of a uniform state; the cascade and Brady–Livescu rows do not |

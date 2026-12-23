@@ -46,7 +46,9 @@ Numerics(n_global = (256, 1, 1), stretch = stretch)
 
 The amplitude must remain below one for monotonicity. A stretched dimension
 must be nonperiodic. Excessive clustering reduces the smallest physical spacing
-and hence the explicit timestep.
+and hence the explicit timestep. The smallest spacing also sets the state
+filter's dissipation per unit time along the whole line, so strong clustering
+over-filters the coarse end; see [Choose numerics](@ref).
 
 ## Freestream preservation
 
@@ -137,6 +139,12 @@ the highest mode kept, that of the momenta, instead of ``r\Delta\theta``.
 Modes 0 to 2 are always kept, so ring sums and a uniform freestream are
 unchanged. The truncation is off by default, and the spherical form is not
 implemented.
+
+The innermost ring sets the azimuthal rate of the state filter as well as the
+timestep. One rate serves every radius, so refining ``r`` at fixed
+``\Delta\theta`` strengthens the azimuthal filtering of the outer rings. The
+truncation, which charges the kept modes' spacing to that rate too, reduces the
+effect.
 
 When an angular dimension is collapsed, its derivative and small-cell
 restriction disappear. Geometric source terms remain, and `compute_dt` adds a

@@ -181,15 +181,22 @@ round-off at about 2.3 per unit time under the C6 `:cascade3` rows, at the
 same rate at every resolution measured, a near-grid-scale mode with half
 of its eigenvector within four nodes of the walls. The cascade filter's
 second-order row damped it exactly; the one-sided rows halve it, and a
-stronger one-sided filter makes it worse. Dirichlet ends, viscous no-slip
-walls and the unfiltered `:brady_livescu` rows are neutral, and the
+stronger one-sided filter makes it worse. Dirichlet ends and viscous no-slip
+walls are neutral, and the
 artificial properties saturate the mode near a wall-normal velocity of
 1e-2, which a Float64 seed reaches after roughly thirty time units. The
 default `:neutral3` removes it on C6, and the same two rows over the
 sixth-order interior row remove it on C8 and on C10: the linearized step is
 neutral at slip walls, Dirichlet ends and no-slip walls, filtered and
 unfiltered, and a uniform state holds its round-off seed through forty time
-units. A long inviscid run between node-centered slip walls on the
+units. These statements concern a uniform state on a uniform line. On a line
+clustered toward a slip wall, or with the density varying beside one, the
+unfiltered operators can have growing modes, which the default filter
+suppresses except where a sharp contact lies close to an inviscid slip wall
+([Choose numerics](@ref) gives the remedies). The `:brady_livescu` rows are not
+neutral at inviscid slip walls either: they grow slowly under the default
+filter, and without one at the line lengths where two of the operator's modes
+coincide. A long inviscid run between node-centered slip walls on the
 `:cascade3` rows of any of the three operators should carry
 `compact_filter(closures = :cascade)` or physical viscosity.
 

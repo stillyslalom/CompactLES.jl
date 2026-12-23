@@ -94,6 +94,13 @@ cylindrical case entirely. Changing a field also changes the magnitude of the
 sensor that multiplies the coefficient, so a value fitted under one field is
 only a starting point under another.
 
+The battery is one-dimensional and holds no sound crossing vortices, so it does
+not show one cost of the default. Shear and vorticity near the grid scale raise
+the strain sensor as a compression does, and with the bulk coefficient several
+hundred times the shear one, the bulk viscosity they produce damps resolved
+dilatational motion wherever marginally resolved vortices are present.
+[Choose numerics](@ref) says where this matters.
+
 ## Four artificial properties
 
 `ArtificialProperties` controls:
@@ -190,7 +197,11 @@ toward its filtered image with weight `interval · dt · r_d · √n / cfl`, whe
 dimensions, so a run at a lower CFL, a shortened step, a retry, a subcycled
 level or a diffusion-limited step receives the same dissipation per unit
 time, and a fine spacing in one direction leaves the passes along the others
-unchanged. On an isotropic grid at or above the reference CFL a pass is
+unchanged. Within one direction the rate is a single number for the domain:
+the finest cell sets it, and coarser cells of a stretched line, or the outer
+rings of a cylindrical grid with ``\theta`` resolved to the axis, are filtered
+more per unit time than their own spacing asks for ([Choose numerics](@ref)
+gives the consequences). On an isotropic grid at or above the reference CFL a pass is
 applied at full strength. `cfl = 0` restores the unrelaxed pass, whose
 dissipation grows with the number of steps taken over an interval.
 

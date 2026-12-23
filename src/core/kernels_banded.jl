@@ -90,10 +90,12 @@ C6 and C8. `closures` selects the rows at a closed edge:
 
 - `:neutral3` (default): the two rows of `lele_d1_6(closures = :neutral3)`
   followed by the C6 interior row. The Euler step linearized about a uniform
-  state between slip walls is neutral, as at a Dirichlet end and a viscous
-  no-slip wall, and a long inviscid run between slip walls holds its
-  round-off seed where `:cascade3` grows. Same orders as `:cascade3` and a
-  larger error constant at the wall and in the interior.
+  state between slip walls on a uniform line is neutral, as at a Dirichlet
+  end and a viscous no-slip wall, and a long inviscid run about such a state
+  holds its round-off seed where `:cascade3` grows. The limits given for a
+  clustered line and a varying density in [`lele_d1_6`](@ref) apply; without a
+  filter, C10 diverges on a line clustered toward a slip wall. Same orders as
+  `:cascade3` and a larger error constant at the wall and in the interior.
 - `:cascade3`: the C6 cascade rows followed by the C6 interior row. Linearly
   unstable at an inviscid slip wall, growing at 2.6 per unit time, which the
   F2 row of `compact_filter(closures = :cascade)` damps and the default
@@ -219,7 +221,9 @@ stencil across the mirror instead, which is not transcribed.
 
 Pass it as `Numerics(filter = pyranda_filter())` for a like-for-like comparison with Pyranda,
 beside [`lele_d1_10`](@ref) for the derivative and `detector = :d8` for the
-sensor.
+sensor. Use Float64: the left-hand side nearly vanishes at the Nyquist
+wavenumber, so the line solve is far worse conditioned than
+[`compact_filter`](@ref)'s and loses about two digits more.
 """
 function pyranda_filter(::Type{T}=Float64) where {T}
     β, α = T(1.6688e-1), T(6.6624e-1)

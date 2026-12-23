@@ -30,7 +30,7 @@ Numerics(deriv = lele_d1_6(closures = :neutral3),
 | `C_D` | 1.0 | keep | The lowest value of a decade sweep that removes the lump of heavy gas behind a shocked interface, on the air/SF6 case and on the He/CO2 tube; the ringing changes little from 1 to 3 on both and at density ratio 100, while the width and the smooth deposit keep growing. It is the default under every detector; the `:delta4` measurements used 0.1. Under `:fickian` the interface pressure error grows with it ([C_D](appendix/shocks.md#c_d-the-species-diffusivity), [species-only split](appendix/shocks.md#the-species-only-split), [channels](appendix/shocks.md#the-partial-density-species-channel)). |
 | `C_Y` | 100 | keep | At the default `C_D` the bound takes a third off a shocked 2h interface's worst excursion and more than half at Mach 3, for a fraction of a percent more steps; at Cook's `C_D = 0.01` it is what holds the interface inside the species band. Larger values hold it tighter at a few more steps ([C_Y](appendix/shocks.md#c_y-the-mass-fraction-bound)). |
 | `Y_tolerance` | 1e-4 | keep | A dead band that restores the unbounded order on a smooth profile touching 0 or 1 ([battery](appendix/shocks.md#the-shock-battery)). |
-| `mu_sensor`, `beta_sensor`, `reduction` | `:strain`, `:strain`, `:sum` | keep | The alternatives move no battery column past the fourth digit, or lose a converging geometry ([battery](appendix/shocks.md#the-shock-battery)). |
+| `mu_sensor`, `beta_sensor`, `reduction` | `:strain`, `:strain`, `:sum` | keep | The alternatives move no battery column past the fourth digit, or lose a converging geometry. The battery is one-dimensional and does not show that `:strain` damps resolved sound crossing marginally resolved vortices ([battery](appendix/shocks.md#the-shock-battery)). |
 | `smoother` | `:gaussian` | keep | Raises the spherical-origin ceiling from 0.15 to 0.4 in its sweep, runs 29% cheaper, and costs seven points of planar wall heating ([battery](appendix/shocks.md#the-shock-battery)). |
 | `detector` | `:species_d8` | keep for the species fields, provisional elsewhere | `:d8` on the mass and mole fractions, δ⁴ on the other sensors. At `C_D = 1` it cuts the ringing at density ratio 100 from TV − 1 = 0.32 to 0.002 and the smooth-slab deposit 13 to 300-fold, with a volume-fraction width equal to δ⁴'s, for 4 to 8% of the right-hand side; single-species runs are unchanged ([species-only split](appendix/shocks.md#the-species-only-split), [interface width](appendix/shocks.md#interface-width-against-brill-olson-and-bokman)). `:d8` on every field improves six of seven battery columns and lowers the origin ceiling from 0.5 to 0.4 ([battery](appendix/shocks.md#the-shock-battery)). |
 | `species_flux` | `:partial_density` | keep | Holds a uniform (u, p, T) state to round-off like `:bulk`, reproduces the Fickian roll-up of a shocked He/CO2 interface where `:bulk` damps it, and costs no more per right-hand side than `:fickian`, against `:bulk`'s 14% more ([channels](appendix/shocks.md#the-partial-density-species-channel)). At a contact with a temperature jump its drift of p and u is what its continuous model's volume flux calls for, as under `:bulk`, and a third of the Fickian drift ([contact](appendix/transport.md#the-contact-with-a-temperature-jump)). |
@@ -77,6 +77,11 @@ cost. The link is to the section holding the evidence.
   filter with `compact_filter(0.45)`, which carries 40 times less precursor
   noise than the default there
   ([filter strength](appendix/shocks.md#the-filter-strength-on-the-battery)).
+- **Resolved content decays fast in the coarse cells of a stretched line or in
+  the outer rings of a θ-resolved grid.** One filter rate serves a whole
+  direction and the finest cell sets it. Cluster less, weaken the filter, or
+  set `polar_truncation` on a cylindrical grid
+  ([filter dissipation](appendix/filter.md#the-filters-dissipation)).
 - **A smooth wave train or a contact is over-damped.** `C_beta = 0.5` keeps
   0.7% more Shu-Osher amplitude and an 18% narrower contact than the default, at the
   cost of half the spherical origin's timestep; `detector = :d8` keeps 1.1% more
@@ -128,12 +133,19 @@ cost. The link is to the section holding the evidence.
   lowers it further at high CFL. Raising `C_kappa` does not reduce it under the
   default smoother, and the deficit does not converge away with resolution
   ([filter wall rows](appendix/walls.md#the-filters-wall-rows)).
-- **A long inviscid run between slip walls or symmetry planes grows a
-  wall-normal velocity from nothing.** The run is on the `:cascade3` rows, which
-  carry the slip-wall mode. Use the default `:neutral3` rows, which are neutral
-  there, or `compact_filter(closures = :cascade)`, which damps the mode at a
-  second-order wall defect
-  ([the mode](appendix/walls.md#constant-annihilation)).
+- **A long inviscid run between slip walls grows a wall-normal velocity from
+  nothing.** There are three causes. The `:cascade3` rows carry a slip-wall
+  mode, and `:brady_livescu` grows more slowly under the default filter; use
+  the default `:neutral3` rows for either, or physical viscosity. Under
+  `:neutral3`, a contact a few cells wide beside the wall, with the light gas
+  filling the domain, feeds the default filter's one-sided rows; resolve the
+  contact, or use `SymmetryPlaneBC` for the wall beside it without a normal
+  body force. `compact_filter(closures = :cascade)` damps the first and the last
+  at the cost of a second-order wall and an eroded density peak there; do not
+  pair it with `:brady_livescu`, which fails under it when the artificial bulk
+  viscosity is active at the wall
+  ([the mode](appendix/walls.md#constant-annihilation),
+  [Brady–Livescu](appendix/walls.md#the-fifth-order-closure-search)).
 - **A slip wall limits the accuracy of a smooth run.** Replace `SlipWallBC()`
   with `SymmetryPlaneBC()` in a single unrefined, unstretched patch. The wall
   then carries no closure row and reads the interior order; the end node moves
@@ -167,7 +179,7 @@ cost. The link is to the section holding the evidence.
 - **A run on `:cascade4` derivative rows destabilizes at an inviscid wall.**
   Those rows need the F2 row the default filter closure removes, so pair them
   with `compact_filter(closures = :cascade)`. `:cascade3` and `:brady_livescu`
-  take the default filter rows
+  take the default filter rows, the latter at viscous walls
   ([wall closures](appendix/walls.md#wall-closures-in-production)).
 - **A wall that must carry more than third order, on a face that cannot be a
   symmetry plane.** Use C6 `:brady_livescu` under the default filter rows, which

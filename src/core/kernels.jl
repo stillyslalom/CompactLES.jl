@@ -96,8 +96,9 @@ halfwidth(scheme::CompactScheme) = length(scheme.coeffs)
 # The Brady–Livescu rows are far from diagonally dominant (row 1 of T6 has a
 # superdiagonal of 6.74, row 2 of T8 one of 42.1), so a closed line's
 # unpivoted Thomas factorization carries a condition number near 1e3–4e3
-# against 16 for the cascades. That is three lost digits in Float64 and is
-# the reason the cascade stays the default.
+# against 16 for the cascades and 5 for the neutral rows, the default. That is
+# three lost digits in Float64 and is one reason they are not the default; the
+# growth described under `closures` in `lele_d1_6` is another.
 
 function cascade_closures(::Type{T}, nrows::Int, first_order::Int) where {T}
     row1 = first_order == 3 ?
@@ -208,9 +209,14 @@ b = 1/9. `closures` selects the rows applied at a closed edge:
 - `:neutral3` (default): an explicit third-order row 1 on four points and a
   fourth-order compact row 2 on five points, with coefficients chosen so
   that the Euler step linearized about a uniform state between slip walls
-  is neutral. A long inviscid run between slip walls or symmetry planes
-  holds its round-off seed. Same orders as `:cascade3` with about 2.5 times
-  its wall error constant and a better-conditioned closed line.
+  on a uniform line is neutral, so a long inviscid run about such a state
+  holds its round-off seed. On a line clustered toward a slip wall, or with
+  the density varying beside one, the unfiltered operator can have growing
+  modes, the more so on C8 and C10, and the state filter is what removes
+  them; under a density contrast beside the wall the filter's own rows can
+  add one (see [`compact_filter`](@ref)). Same orders as `:cascade3` with
+  about 2.5 times its wall error constant and a better-conditioned closed
+  line.
 - `:cascade3`: the reduced-order cascade of Carpenter, Gottlieb & Abarbanel
   (a third-order one-sided row 1, the fourth-order Padé row 2). Linearly
   unstable at an inviscid slip wall: a uniform state grows a wall-normal
@@ -236,7 +242,13 @@ b = 1/9. `closures` selects the rows applied at a closed edge:
   number near 1e3 (see the source comment), which in Float32 floors one
   derivative's wall error near 1e-3 from N = 48 up, and a wall mode under
   `compact_filter(closures = :cascade)` wherever the artificial bulk
-  viscosity is active at a slip wall.
+  viscosity is active at a slip wall. Between inviscid slip walls a uniform
+  state also grows a wall-normal velocity from round-off, under the default
+  filter rows at every line length measured and without a filter at some of
+  them. A long inviscid run between slip walls therefore needs physical
+  viscosity, the `:neutral3` rows, or [`SymmetryPlaneBC`](@ref). Do not use
+  these rows where a light gas lies against a slip wall under a density
+  contrast: the growth is then faster.
 """
 function lele_d1_6(::Type{T}=Float64; closures::Symbol=:neutral3) where {T}
     CompactScheme{T}("Lele C6 first derivative", T(1//3), zero(T),
@@ -264,11 +276,12 @@ on C6; see [`lele_d1_6`](@ref). `closures` selects the rows at a closed edge:
 
 - `:neutral3` (default): the two rows of `lele_d1_6(closures = :neutral3)`
   followed by the C6 interior row. The Euler step linearized about a uniform
-  state between slip walls is neutral, as at a Dirichlet end and a viscous
-  no-slip wall, and a long inviscid run between slip walls holds its
-  round-off seed where `:cascade3` grows. Same orders as `:cascade3`, a
-  larger error constant at the wall and in the interior, and a
-  better-conditioned closed line.
+  state between slip walls on a uniform line is neutral, as at a Dirichlet
+  end and a viscous no-slip wall, and a long inviscid run about such a state
+  holds its round-off seed where `:cascade3` grows. The limits given for a
+  clustered line and a varying density in [`lele_d1_6`](@ref) apply. Same
+  orders as `:cascade3`, a larger error constant at the wall and in the
+  interior, and a better-conditioned closed line.
 - `:cascade3`: the C6 cascade rows followed by the C6 interior row. Linearly
   unstable at an inviscid slip wall, growing at 1.4 per unit time, which the
   F2 row of `compact_filter(closures = :cascade)` damps and the default
@@ -352,7 +365,17 @@ left unfiltered; `closures` selects rows 2–4:
   closed line's filter creates fall by two orders. These rows do not damp
   the cascade closures' inviscid slip-wall mode, which the `:cascade` set's
   F2 row removed exactly: under them it grows at half its unfiltered rate,
-  and faster at a smaller `alphaf` (see `lele_d1_6`).
+  and faster at a smaller `alphaf` (see `lele_d1_6`). They can also create a
+  mode of their own. At rest and uniform pressure, a contact a few cells wide
+  beside an inviscid slip wall, with the light gas filling the rest of the
+  line, grows near-grid-scale sound that the derivative rows and the
+  `:cascade` filter rows do not. The growth is slow, falls as the contact is
+  resolved, vanishes for a contact away from the walls, and saturates under
+  the default artificial properties at a velocity near a thousandth of the
+  heavy gas's sound speed. Resolve the contact over more cells, or use a
+  [`SymmetryPlaneBC`](@ref) for the wall beside the contact where no body force
+  acts normal to it. The `:cascade` rows also remove the growth, and they erode the
+  density peak at the wall over a long run.
 - `:cascade`: centered compact filters of order 2, 4 and 6 with the same αf,
   the standard reduced-order boundary cascade. One filter pass of a smooth
   field is then second order in the maximum norm along the whole line, not

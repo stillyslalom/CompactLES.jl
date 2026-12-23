@@ -69,8 +69,16 @@ Brady–Livescu closure rows, `lele_d1_6(closures = :brady_livescu)`, which
 raise the smooth wall order from about 3 to about 6 under the default filter
 and still take a shocked start at a lower CFL ceiling than the default rows.
 Use Float64: in Float32 these rows floor a wall derivative near 1e-3. Where
-the flow is symmetric about the wall plane, `SymmetryPlaneBC` keeps the
-interior order without closure rows and is the better choice.
+the flow is symmetric about the wall plane and no body force acts normal to
+it, `SymmetryPlaneBC` keeps the interior order without closure rows and is the
+better choice.
+
+These rows are for viscous walls. Between inviscid slip walls a uniform state
+grows a wall-normal velocity from round-off under the default filter, slowly
+enough that a short run does not show it. A long inviscid run needs physical
+viscosity, the default `:neutral3` rows, or `SymmetryPlaneBC`. Do not use the
+preset with a light gas against a slip wall, where the growth is faster under
+every filter row set.
 """
 smooth_walls() = (; deriv=lele_d1_6(closures=:brady_livescu))
 

@@ -273,7 +273,8 @@ Presets:
   `closures`:
   - `:neutral3`, the default: an explicit third-order row 1 on four points
     and a fourth-order compact row 2, with coefficients that make the
-    linearized Euler step between slip walls neutral.
+    Euler step between slip walls, linearized about a uniform state on a
+    uniform line, neutral.
   - `:cascade3`: rows 1 to 3 are Lele's third-order one-sided row, the
     fourth-order Padé row and the C6 interior.
   - `:cascade4`: row 1 at α = 3, fourth order.
@@ -335,9 +336,15 @@ Presets:
   round-off at 2.3 per unit time under C6 `:cascade3` (an O(c/L)
   eigenmode of the step, half of it within four nodes of the walls),
   which the cascade filter's F2 row damped exactly and the one-sided
-  rows only halve; Dirichlet ends, viscous no-slip walls and unfiltered
-  C6 `:brady_livescu` are neutral. The `:neutral3` rows, the default
-  since roadmap N6d, carry no such mode. The runs are in the appendix
+  rows only halve; Dirichlet ends and viscous no-slip walls are neutral.
+  C6 `:brady_livescu` is not neutral at an inviscid slip wall: it grows
+  slowly under the default filter, and without one at resonant line
+  lengths, so its supported use is a viscous wall. The `:neutral3` rows,
+  the default since roadmap N6d, carry no such mode about a uniform state
+  on a uniform line. With the line clustered toward a slip wall or the
+  density varying beside one, neutrality depends on the filter: it
+  suppresses the unfiltered operator's growing modes, and its own one-sided
+  rows drive one at a sharp contact close to an inviscid slip wall. The runs are in the appendix
   under [the filter's wall rows](appendix/walls.md#the-filters-wall-rows),
   [wall closures in production](appendix/walls.md#wall-closures-in-production)
   and [constant annihilation](appendix/walls.md#constant-annihilation).
