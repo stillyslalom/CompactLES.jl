@@ -414,6 +414,12 @@ _mirrors(bc, ::Nothing) = sensor_mirror(bc)
 # The default of `delta4_sum!`'s `wall_ghosts`: every wall face reads its mirror.
 const NO_WALL_GHOSTS = ((false, false), (false, false), (false, false))
 
+# A field's sign across the walls of one dimension: one for both ends, or the low
+# and the high end's.
+const WallParity = Union{Int,NTuple{2,Int}}
+_wall_signs(σ::Int) = (σ, σ)
+_wall_signs(σ::NTuple{2,Int}) = σ
+
 """
     delta4_sum!(out, f, solver, wpow; accumulate=false, parity=(1, 1, 1),
                 wall_parity=(1, 1, 1), ghosts=false,
@@ -431,9 +437,10 @@ that path; whether a dimension carries a paired fold is a property of the
 setup, identical everywhere, so no rank can disagree.
 
 `parity[d]` is the field's sign across a coordinate fold on dimension `d`, and
-`wall_parity[d]` its sign across a reflecting wall on that dimension: +1 for
-every scalar sensed and for a velocity component tangential to the wall, −1 for
-the wall-normal component, which only `_velocity_sensor!` passes. The two signs are
+`wall_parity[d]` its sign across a reflecting wall on that dimension, given once or
+as a (low, high) pair: +1 for every scalar sensed and for a velocity component
+tangential to a slip wall, −1 for the wall-normal component and for every
+component at a no-slip wall, which only `_velocity_sensor!` passes. The two signs are
 carried separately because one line may end at a fold and at a wall and they
 need not agree there; each is applied at its own kind of edge and nowhere else.
 
@@ -491,7 +498,7 @@ sensor.
 """
 function delta4_sum!(out, f, solver, wpow::Int; accumulate::Bool=false,
                      parity::NTuple{3,Int}=(1, 1, 1),
-                     wall_parity::NTuple{3,Int}=(1, 1, 1),
+                     wall_parity::NTuple{3,WallParity}=(1, 1, 1),
                      ghosts::Bool=false,
                      wall_ghosts::NTuple{3,NTuple{2,Bool}}=NO_WALL_GHOSTS)
     decomp = solver.decomp
@@ -522,7 +529,7 @@ function delta4_sum!(out, f, solver, wpow::Int; accumulate::Bool=false,
         fsgn = parity[d]
         wall_lo = lo_edge && _face_mirror(bcs[d][1])
         wall_hi = hi_edge && _face_mirror(bcs[d][2])
-        wsgn = wall_parity[d]
+        wsgn = _wall_signs(wall_parity[d])
         ghost_lo = wall_lo && wall_ghosts[d][1]
         ghost_hi = wall_hi && wall_ghosts[d][2]
         if mirror && fold.pair !== nothing
@@ -620,8 +627,8 @@ end
 
 # The signed δ⁴ along `d` of the line through `il`. A ghost tap past a folded
 # end is read from the half-offset mirror scaled by `sgn`, one past a wall from
-# the node-centred mirror scaled by `wsgn`, and every other out-of-range tap is
-# clamped.
+# the node-centred mirror scaled by that end's entry of `wsgn`, and every other
+# out-of-range tap is clamped.
 @inline function _delta4_line(f, I, e, il, n_d, lomin, himax,
                               mirror_lo, mirror_hi, sgn,
                               wall_lo, wall_hi, wsgn)
@@ -633,9 +640,9 @@ end
         elseif mirror_hi && q > n_d        # ghost 2n+1−q
             acc += sgn * D4[m + 3] * f[I + (2n_d + 1 - q - il) * e]
         elseif wall_lo && q < 1            # wall on node 1: ghost 2−q
-            acc += wsgn * D4[m + 3] * f[I + (2 - q - il) * e]
+            acc += wsgn[1] * D4[m + 3] * f[I + (2 - q - il) * e]
         elseif wall_hi && q > n_d          # wall on node n: ghost 2n−q
-            acc += wsgn * D4[m + 3] * f[I + (2n_d - q - il) * e]
+            acc += wsgn[2] * D4[m + 3] * f[I + (2n_d - q - il) * e]
         else
             ilm = clamp(q, lomin, himax)
             acc += D4[m + 3] * f[I + (ilm - il) * e]
@@ -755,8 +762,11 @@ dimension, as it is for [`delta4_sum!`](@ref). A wall face, which
 `sensor_mirror` names, is closed by the node-centred rows of
 [`wall_closures`](@ref) carrying that sign, so the two detectors read the same
 continuation there; `ring_along!` selects between the two planned sign
-variants. Every other closed physical edge keeps the scheme's own rows, which
-fold onto the half-offset mirror. The rows are fixed when the solver is built.
+variants. A line whose two walls carry different signs takes the even rows, and
+two further line solves then move the part of the field next to the odd wall to
+the odd ones (`_ring_mixed_walls!`). Every other closed physical edge keeps the
+scheme's own rows, which fold onto the half-offset mirror. The rows are fixed
+when the solver is built.
 
 `solver.ring_buf` receives the directional result and is scratch belonging to
 this function alone. It cannot be `tmp_a` or `tmp_b`: `tmp_a` holds the
@@ -781,7 +791,7 @@ write `solver.tmp_b` and `solver.sensor_sp`, which hold nothing at that stage.
 """
 function ring_sum!(out, f, solver, wpow::Int; accumulate::Bool=false,
                    parity::NTuple{3,Int}=(1, 1, 1),
-                   wall_parity::NTuple{3,Int}=(1, 1, 1),
+                   wall_parity::NTuple{3,WallParity}=(1, 1, 1),
                    ghosts::Bool=false, energy_state=nothing)
     decomp = solver.decomp
     o1, o2, o3 = decomp.n_halo_d
@@ -795,7 +805,10 @@ function ring_sum!(out, f, solver, wpow::Int; accumulate::Bool=false,
     hh, invh = solver.h, solver.inv_h
     for d in 1:3
         decomp.active[d] || continue
-        ring_along!(ring_buf, f, solver, d, parity[d], wall_parity[d], ghosts)
+        σ_lo, σ_hi = _wall_signs(wall_parity[d])
+        ring_along!(ring_buf, f, solver, d, parity[d], σ_lo == σ_hi ? σ_lo : 1, ghosts)
+        σ_lo == σ_hi ||
+            _ring_mixed_walls!(ring_buf, f, solver, d, parity[d], σ_lo == -1 ? 1 : 2)
         energy_state === nothing ||
             _ring_isothermal!(ring_buf, solver, energy_state, d)
         pointwise!(_ring_accum_point!, out, nx, ny, nz,
@@ -833,6 +846,24 @@ function _ring_isothermal!(ring_buf, solver, Q, d::Int)
         found |= _face_hook(_add_odd_energy!, bc, (θ, solver, Q, d, side))
     end
     found && _ring_odd_part!(ring_buf, θ, solver, d, 1)
+    return nothing
+end
+
+# The `:d8` detector along `d` of a field odd about the wall on `side` and even
+# about the one at the other end, from that under the even rows of both, which
+# `ring_buf` holds: `_ring_isothermal!` with the whole field as the odd part.
+function _ring_mixed_walls!(ring_buf, f, solver, d::Int, σf::Int, side::Int)
+    decomp = solver.decomp
+    n1, n2, n3 = padded_extent(decomp)
+    θ = solver.tmp_b
+    pointwise!(_weighted_field_point!, θ, n1, n2, n3, θ, f, d, side,
+               decomp.offset[d] - decomp.n_halo_d[d], decomp.n_global[d], n3)
+    return _ring_odd_part!(ring_buf, θ, solver, d, σf)
+end
+
+@inline function _weighted_field_point!(θ, f, d, side, offset, n_d, n3p, i, j, k)
+    w = _wall_weight(eltype(θ), d, side, offset, n_d, n3p, i, j, k)
+    @inbounds θ[i, j, k] = w * f[i, j, k]
     return nothing
 end
 
@@ -921,7 +952,7 @@ identical on every rank, so either form of the branch is safe to sit above
 """
 detect_sum!(out, f, solver, wpow::Int; accumulate::Bool=false,
             parity::NTuple{3,Int}=(1, 1, 1),
-            wall_parity::NTuple{3,Int}=(1, 1, 1), ghosts::Bool=false) =
+            wall_parity::NTuple{3,WallParity}=(1, 1, 1), ghosts::Bool=false) =
     _detect_sum!(out, f, solver, wpow, accumulate, parity, wall_parity, ghosts,
                  solver.plans.ring_plans)
 
@@ -1027,21 +1058,42 @@ computed, since `scalar_field(solver, :strain_mag)` exposes it as a diagnostic.
 
 Each call carries two parities, which distinguish this from three further
 `detect_sum!` calls on scalars. A velocity component is odd across the fold
-that reverses its axis, and `vel_parity` supplies that sign; a component is
-also odd across a wall normal to its own axis, which is the `wall_parity`
-passed here. Both detectors read it: `:delta4` mirrors its taps with that
-sign, and `:d8` selects the closure rows planned for it, one set per sign at
-every wall face; see [`ring_sum!`](@ref).
+that reverses its axis, and `vel_parity` supplies that sign. A component is
+also odd across a wall normal to its own axis, and at a no-slip wall every
+component is, the tangential ones vanishing there with a wall-normal gradient
+that an even mirror would read as a cusp; a component tangential to a slip wall is
+even. These are the `wall_parity` passed here. Both detectors read it: `:delta4`
+mirrors its taps with that sign, and `:d8` selects the closure rows planned for
+it, one set per sign at every wall face; see [`ring_sum!`](@ref). A
+[`CompositeBC`](@ref) face takes the odd sign for the tangential components only
+where every member is a no-slip wall, and a custom reflecting wall takes the even
+one.
 """
 function _velocity_sensor!(out, solver)
     vel = (solver.u, solver.v, solver.w)
+    tangential = (_tangential_wall_signs(solver, 1), _tangential_wall_signs(solver, 2),
+                  _tangential_wall_signs(solver, 3))
     fill!(out, 0)
     for j in 1:3
         detect_sum!(out, vel[j], solver, 1; accumulate=true,
                     parity=ntuple(d -> vel_parity(solver, d, j), 3),
-                    wall_parity=ntuple(d -> d == j ? -1 : 1, 3), ghosts=true)
+                    wall_parity=ntuple(d -> d == j ? (-1, -1) : tangential[d], 3),
+                    ghosts=true)
     end
     return out
+end
+
+# The (low, high) signs of a velocity component tangential to the walls of
+# dimension `d`. An end that reflects nothing reads neither sign and takes the
+# other end's, so that `:d8` needs one set of rows for the line.
+function _tangential_wall_signs(solver, d::Int)
+    solver.decomp.active[d] || return (1, 1)
+    lo, hi = solver.bcs[d]
+    σ_lo = _face_hook(_adheres, lo, nothing) ? -1 : 1
+    σ_hi = _face_hook(_adheres, hi, nothing) ? -1 : 1
+    _face_mirror(lo) || return (σ_hi, σ_hi)
+    _face_mirror(hi) || return (σ_lo, σ_lo)
+    return (σ_lo, σ_hi)
 end
 
 # The dilatation rate the compression switch treats as unresolved, as a

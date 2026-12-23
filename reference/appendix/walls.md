@@ -2388,8 +2388,11 @@ production](#wall-closures-in-production).
 `delta4_sum!` reads its taps at a reflecting wall from the node-centred mirror of the
 interior, ghost `2-q` low and `2n-q` high, with the field's sign: +1 for every scalar sensed
 but the internal energy at an [isothermal wall](#the-energy-sensor-at-an-isothermal-wall)
-and for the tangential velocities, −1 for the wall-normal component, through
-`velocity_mu!`'s `wall_parity` keyword. `sensor_mirror(bc)` names the reflecting faces,
+and for the velocities tangential to a slip wall, −1 for the wall-normal component and for
+every component at a no-slip wall, through the `wall_parity` keyword of
+`_velocity_sensor!`. An even mirror of the tangential velocity at a no-slip wall reads a
+resolved shear as a cusp, 2e4 times the interior level of the half sine between a no-slip and
+a slip wall in `test/wall_flux_tests.jl`. `sensor_mirror(bc)` names the reflecting faces,
 `true` for `SlipWallBC` and `NoSlipWallBC` and `false` by default, so Dirichlet,
 extrapolation and NSCBC faces and interface ends keep the clamp; the `:delta4` path queries
 it per call, and the compact sensor operators' wall rows are planned from it once, when the

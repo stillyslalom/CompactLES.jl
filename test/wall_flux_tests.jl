@@ -639,3 +639,30 @@ end
               n=(32, 16, 1), metric=CylindricalMetric(), extent=2pi)
     @test maximum(k[(end - 3):end, :, 1]) < 2 * maximum(k[1:(end - 8), :, 1])
 end
+
+# Every velocity component vanishes at a no-slip wall and is odd about it, while a
+# component tangential to a slip wall is even. With those signs a resolved shear
+# reads the interior level of the detector at a wall; an even mirror of the
+# tangential velocity at the no-slip wall reads its gradient as a cusp.
+@testset "no-slip wall: the velocity sensor is odd in the tangential velocity" begin
+    noslip, slip = NoSlipWallBC(), SlipWallBC()
+    both = CompositeBC((NoSlipWallBC(Twall=1.0), noslip), (x, y, z) -> z < 0.5 ? 1 : 2)
+    N, C_mu = 33, 0.002
+    for (faces, k) in (((noslip, noslip), 1.0), ((noslip, slip), 0.5), ((both, slip), 0.5)),
+        detector in (:delta4, :d8)
+        s = build_solver(
+            Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), ic=nothing,
+                    bcs=(faces, _wf_per(), _wf_per())),
+            Numerics(n_global=(N, 1, 1),
+                     art=ArtificialProperties(; C_mu, detector, mu_sensor=:velocity)))
+        Q = allocate_state(s)
+        initialize!(s, Q, (x, y, z) -> Prim(rho=1.0, T_ion=1.0, u=(0.0, sinpi(k * x), 0.0)))
+        apply_bcs!(s, Q)
+        CL.compute_primitives_and_gradients!(s, Q)
+        CL.compute_artificial!(s, Q)
+        # The fourth difference of the sine, and its two-point response 16.
+        h = 1 / (N - 1)
+        level = C_mu * h * (detector === :d8 ? 1e-6 : (pi * k * h)^4)
+        @test maximum(s.mu_art[I] for I in CL.interior(s.decomp)) < 1.01level
+    end
+end

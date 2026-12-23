@@ -414,6 +414,11 @@ sensor_mirror(::BoundaryCondition) = false
 sensor_mirror(::SlipWallBC) = true
 sensor_mirror(::NoSlipWallBC) = true
 
+# Whether the tangential velocity vanishes over the whole face, so that the
+# velocity sensor mirrors it oddly there (`_velocity_sensor!`).
+_adheres(::BoundaryCondition, ::Nothing) = false
+_adheres(::NoSlipWallBC, ::Nothing) = true
+
 # The internal energy at `I` above its value at the wall temperature and the same
 # composition and pressure, formed from the conserved state so that both terms
 # carry the energy zeros of the EOS whatever the sensed energy subtracts.
@@ -885,6 +890,7 @@ validate_bc(bc::CompositeBC, metric, eos, d::Int, side::Int) =
 
 sensor_mirror(bc::CompositeBC) = all(member -> sensor_mirror(member) === true,
                                      bc.members)
+_adheres(bc::CompositeBC, ::Nothing) = all(member -> _adheres(member, nothing), bc.members)
 
 # The ghost layers of the κ* sensor at each member's own points, evenly mirrored
 # where the member holds no temperature.

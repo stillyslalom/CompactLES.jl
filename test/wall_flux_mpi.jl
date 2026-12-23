@@ -93,6 +93,25 @@ function test_no_slip_wall_flux()
         check("κ* of a linear temperature between isothermal walls, $detector",
               gmax(kappa), 1e-10)
     end
+    # The velocity sensor of a shear odd about its no-slip wall and even about its
+    # slip wall, which `:d8` takes from two sets of wall rows. The resolved level
+    # is C_mu h (k h)^4 under `:delta4` and lower under `:d8`.
+    for detector in (:delta4, :d8)
+        s = build_solver(
+            Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), ic=nothing,
+                    bcs=((NoSlipWallBC(), SlipWallBC()), per3[2], per3[3])),
+            Numerics(n_global=(SPLITN, 1, 1),
+                     art=ArtificialProperties(; C_mu=0.002, detector, mu_sensor=:velocity),
+                     execution=Execution(dims=splitdims(1))))
+        Q = allocate_state(s)
+        initialize!(s, Q, (x, y, z) -> Prim(rho=1.0, T_ion=1.0, u=(0.0, sinpi(x / 2), 0.0)))
+        apply_bcs!(s, Q)
+        compute_rhs!(s, Q, zero(Q))
+        mu = maximum(s.mu_art[I] for I in CL.interior(s.decomp))
+        h = 1 / (SPLITN - 1)
+        check("μ* of a shear between a no-slip and a slip wall, $detector", gmax(mu),
+              1.01 * 0.002 * h * (pi * h / 2)^4)
+    end
 end
 
 function test_slip_wall_flux()
