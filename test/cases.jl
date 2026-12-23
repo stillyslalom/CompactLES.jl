@@ -167,10 +167,12 @@ end
 #
 # θ and φ are collapsed, so this costs N points; θ sits at π/2 so the collapsed
 # scale factor r·sinθ is exactly r and the divergence is the true
-# (1/r²)∂_r(r² F). The deposit is a Gaussian rather than a top hat: a top hat
-# at the origin completes at cfl 0.2 and fails at 0.3 or 0.5 depending on its
-# radius (reference/CALIBRATION_APPENDIX.md has the ladder), and a smoothed
-# source is standard practice for Sedov anyway.
+# (1/r²)∂_r(r² F). The deposit is a Gaussian rather than a top hat, the standard
+# practice for Sedov: a top hat at the origin completes at the default CFL
+# number where it is resolved, and one with a sharp edge and a radius below
+# about nine spacings can fail at any
+# (reference/appendix/shocks.md, "The ladder at the origin"). `origin_blast`
+# below is that case.
 
 const SEDOV_E = 0.851 * 0.8^5      # chosen for R_s(t = 1) ≈ 0.8
 const SEDOV_T = 1.0

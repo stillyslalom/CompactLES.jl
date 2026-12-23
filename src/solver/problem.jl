@@ -1026,10 +1026,11 @@ keywords the ones given after it override.
 - `control`: timestep prediction, failure floors, and retry policy, a
   [`StepControl`](@ref). Left at `nothing`, the default, [`setup`](@ref)
   takes `StepControl()`, or `StepControl(retries = 4)` when the problem has
-  an [`OriginBC`](@ref): a strong shock at the spherical origin can lose
-  positivity at the default CFL, a converging one from a singular start or
-  above a CFL of 0.5 and a blast above 0.2 to 0.3, and the retries recover
-  it at a lowered CFL. A `StepControl` given here is used as it is.
+  an [`OriginBC`](@ref). Converging shocks and resolved blasts complete at
+  the default CFL there; the retries recover a run that loses positivity at
+  a larger one, at a lowered CFL. They need not recover a sharp-edged deposit
+  with a radius below about nine spacings, which can fail at any CFL. A
+  `StepControl` given here is used as it is.
 - `patch_interfaces`: how the flux divergence closes at a patch or level
   interface, a [`PatchInterfaces`](@ref); a `Symbol` is shorthand for
   `PatchInterfaces(flux = symbol)`. Without such an interface it has no
@@ -1174,11 +1175,11 @@ function _numerics(; n_global, deriv=lele_d1_6(),
                     polar_truncation, stretch, implicit, positivity_limiter, n_halo)
 end
 
-# The step policy of a problem whose deck gives none. A strong shock at a
-# spherical origin is limited to a lower CFL than at a wall or an axis, a
-# converging one by an excursion of the origin cell at every resolution, and
-# rollback with a lowered CFL recovers it; no other geometry needs the
-# retries or the savepoint they keep.
+# The step policy of a problem whose deck gives none. A strong shock focuses on
+# a spherical origin more than on an axis or a wall, and the excursion of the
+# origin cell is the first place a run at too large a CFL, or from a start
+# outside the measured ladder, loses positivity; rollback with a lowered CFL
+# recovers it. No other geometry takes the retries or the savepoint they keep.
 _default_control(prob::Problem) =
     any(pair -> any(bc -> bc isa OriginBC, pair), prob.bcs) ? StepControl(retries=4) :
                                                                StepControl()

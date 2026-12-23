@@ -61,12 +61,31 @@ Noh ν=1 cold N=400, cfl 0.15     3.9988, 24%, shock 0.2021,         3.9990, 27%
 Noh aligned N=100, AR=4          4.0030, 33%, 0.2084, 4925 steps,   3.9994, 30%, 0.2093,
                                  transverse 1.8e-9, 96 cells e < 0  4887 steps, 2.0e-10, 84 cells
 Noh ν=2                          15.0099, 55%, 0.2091, 6 cells      –
-Noh ν=3                          62.5811, 25%, 0.2089, 8 cells      –
+Noh ν=3                          62.5976, 26%, 0.2089, 8 cells      –
 Noh plane AR=2 (four inflows)    11.862, 0.2356, L1 0.895, 745 steps, 545 cells e < 0
 Lax                              L1 ρ 4.930e-3, u 7.462e-3, p 7.551e-3
 Shu–Osher                        L1 ρ 6.741e-3, train L1 2.090e-2, train peak 4.6799
-Sedov                            R_s 0.8083 (+1.04%), peak ρ 5.140, 4 cells e < 0, e_min −0.00229
+Sedov                            R_s 0.8083 (+1.04%), peak ρ 5.141, 4 cells e < 0, e_min −0.00230
 shock/SF6 interface              worst Y −0.0050 / 1.0050, width 5 cells, 642 steps
+```
+
+The spherical CFL ceilings in the ladders of this section, and the losses of spherical Noh
+at `NOH_CFL`, were read with the artificial bulk stress in its area form at the origin.
+They measured the stiffness of that form at the first node, not the setting under test.
+With β\* ∇·u differenced as the pressure is, no value of `C_beta` from 0.25 to 4 under the
+default detector, neither detector at the default constant, neither smoother at the default
+`C_kappa` or at zero, and no `C_mu` tried loses the case at the default CFL number
+([the origin's stiffness](#the-origins-diffusive-stiffness)). The spherical accuracy columns
+were read with the old form too. Repeated at `NOH_CFL` in both forms, the plateau moves by
+less than 0.1% under each detector, smoother and `C_beta`, and the wall deficit by up to
+about two points, except under `:compact`:
+
+```
+spherical Noh, wall deficit    area form    differenced with the pressure
+default                        25.3%        26.0%
+:d8                            29.2%        29.6%
+C_beta = 0.25                  37.1%        39.3%
+:compact                       33.2%        26.7%
 ```
 
 The cells with e < 0 sit ahead of the shock fronts
@@ -96,12 +115,10 @@ and 0.5. Accuracy alone puts the optimum near 0.4. The default of 1.0 is a robus
 margin. Against half that value its contact is 18% wider and its wave train 0.7% weaker.
 
 In the `:delta4` columns of the CFL ladder under the detector refit below, `C_beta` trades
-the planar and cylindrical ceilings against the spherical one monotonically, and the default
-maximizes the spherical ceiling.
+the planar and cylindrical ceilings against the spherical one monotonically.
 
 **Recommendation:** retain 1.0. Use 0.5 for interface-dominated Richtmyer–Meshkov or
-Rayleigh–Taylor work with moderate shocks, noting that it costs the spherical origin half
-its timestep. Values below 0.25 or above 2 are not recommended.
+Rayleigh–Taylor work with moderate shocks. Values below 0.25 or above 2 are not recommended.
 
 ### C_kappa, the conductivity
 
@@ -118,12 +135,13 @@ C_kappa   | Noh1 plat  deficit | Noh3 plat | Lax L1  contact | WC peak
 
 Artificial conduction transports spuriously deposited entropy out of the stagnation cell and
 excessive conduction adds its own error, so wall heating falls to 0.04 and then rises.
-Spherical Noh does not complete at `C_kappa = 0`, so regularizing the momentum equation
-through `C_beta` does not by itself carry a converging strong shock. Lax L1 grows across the
+Spherical Noh did not complete at `C_kappa = 0` with the artificial bulk stress in its area
+form at the origin. It does now, with a plateau of 0.9765 of exact, so that loss was the
+origin's stiffness and not a need for conduction. Lax L1 grows across the
 range while the contact barely moves, since κ\* diffuses temperature and the Lax contact is
 nearly isothermal. The lever inverts under the default `:gaussian` smoother (below).
 
-**Recommendation:** retain 0.01. Zero is not recommended.
+**Recommendation:** retain 0.01, the trough of the wall heating under the default smoother.
 
 **The cold-state limit is not reached.** κ\* is built as `C_kappa · (ρc/T_ion) · sensor`,
 and the 1/T factor does not collapse `dt` in a cold ambient, because the step is limited by
@@ -475,10 +493,10 @@ nu = 2  cylindrical axis     0.15       0.2
 nu = 3  spherical origin     0.15       0.4
 ```
 
-Both fail at 0.5 everywhere, so 0.4 is a measured ceiling and not a table edge, and the
-origin, the least forgiving fold under `:compact`, becomes the most forgiving one. The
-mechanism is sensor intermittency at the damage site ([the CFL
-restriction](#the-cfl-restriction-and-the-symmetry-cell)); the cost moves the same way
+Both fail at 0.5 everywhere, so 0.4 is a measured ceiling and not a table edge. Since then
+the wall and the axis have lost theirs to [the primed first step](#the-first-step-of-a-run),
+and at the origin the two smoothers complete alike to 1.5
+([the ladder](#the-ladder-at-the-origin)). The cost moves the same way as the ceilings did
 ([operator and step cost](cost.md#operator-and-step-cost)).
 
 Accuracy changes little either way, and wall heating is the one clear regression: the planar
@@ -494,8 +512,8 @@ gaussian   +65%     +64%      +64%      +68%     +91%
 
 The lever inverts. The Gaussian widens the κ\* footprint and lowers its peak, so added
 conductivity spreads over a region rather than concentrating in the wall cell where the
-entropy error is deposited. At `C_kappa = 0` the spherical case fails under `:compact` and
-completes under `:gaussian`, and its plateau is better under `:gaussian` across the sweep.
+entropy error is deposited. The plateau of the spherical case is better under `:gaussian`
+across the sweep.
 **Three dimensions are neutral.** Under either smoother the filter still dominates the
 Taylor–Green sink at 64³. The μ\* share of that sink moves from 4.0% to 4.5%, so `C_mu` is
 not refitted.
@@ -550,10 +568,9 @@ recovers eleven of the points the smoother change cost, and the Shu–Osher trai
 Woodward–Colella peak density is the one regression. The CFL ladder splits (the sensor-field
 table below): `:d8` raises the planar and cylindrical ceilings past 1.0 and lowers the
 spherical one. The `1.0+` is not a table edge, since the plateau under `:d8` is flat to four
-digits from 0.15 to 1.0 in both geometries. The spherical failure is at the origin cell, the
-symmetry-cell startup mechanism of [the CFL
-restriction](#the-cfl-restriction-and-the-symmetry-cell), with `:d8` moving its threshold
-and not its character.
+digits from 0.15 to 1.0 in both geometries. The spherical failure is at the origin cell and
+belongs to [the origin's stiffness](#the-origins-diffusive-stiffness): with that removed both
+detectors complete to the same CFL number.
 
 **Selectivity depends on the sensor field**, and is available to the κ\* and D\* channels
 and largely unavailable to μ\* and β\*. `bench/artcal.jl response` puts a velocity sine of
@@ -610,9 +627,8 @@ C_beta    :d4  :d8   :d4     :d8          :d4   :d8
 No `C_beta` in the sample recovers the spherical origin under `:d8`. The best available
 ceiling, at `C_beta = 2`, stays below the one `:delta4` reaches at the default constant, and
 it raises the spherical plateau error to 2.33%, against 0.49% at the default constant.
-**`C_beta = 1.0` is retained under `:d8`**, and the detector decision falls to the origin
-cell alone. One measurement is in the detector's favour: at the default constant the worst
-geometry's ceiling rises under `:d8`, 0.2 to 0.25.
+**`C_beta = 1.0` is retained under `:d8`**. One measurement is in the detector's favour: at
+the default constant the worst geometry's ceiling rises under `:d8`, 0.2 to 0.25.
 
 **A failure that gets worse as the timestep falls.** Two cells of the `:d8` ladder are not
 ceilings, since the cylindrical case fails below a CFL at which it completes:
@@ -631,12 +647,13 @@ dissipation](filter.md#the-filters-dissipation)). The sign of the dependence is 
 accumulation itself has not been measured step by step.
 
 **Recommendation:** δ⁴ for the sensors of μ\*, β\* and κ\*, which the default `:species_d8`
-keeps on every field but the mass and mole fractions. The battery favours `:d8`, as do the
-planar and cylindrical ceilings, but the general guidance for converging shocks rests on the
-spherical case, where `:d8` costs 40% of the timestep. The four constants are also the δ⁴
-fit, and a detector that changes the sensor's spatial support by this much has no claim on
-them. Nothing is shown wrong with `:d8`; `:delta4` survives the origin excursion at a larger
-timestep. The species fields under `:d8` are measured under [false activation on smooth
+keeps on every field but the mass and mole fractions. The battery favours `:d8`, and the
+timestep it cost at the origin, the reason for keeping δ⁴, is gone: under the default
+constant both detectors complete the same ladder there, `:d8` with the smaller plateau error.
+What remains is that the four constants are the δ⁴ fit, and a detector that changes the
+sensor's spatial support by this much has no claim on them; under `C_beta = 0.25` the origin
+still fails at the default CFL number with `:d8`. The default is open to a refit. The
+species fields under `:d8` are measured under [false activation on smooth
 fields](#false-activation-on-smooth-fields).
 
 ### The sensor fields and the compression switch
@@ -1362,10 +1379,12 @@ less dissipation per unit time.
 julia --project=. -t 1 bench/archive/nohprobe.jl 1 cfl=0.15 nmax=5000 every=2000 floor=1e-8 scope=representable
 ```
 
-No setting of the four constants stabilizes a converging strong shock at the default `cfl =
-0.5`. The restriction is a symmetry-plane startup problem: the wall, axis or origin cell,
-not the shock front. The planar and cylindrical ceilings were the unprimed first step and
-are gone; the spherical origin's stands at 0.5.
+The CFL number at which a strong shock at a symmetry point completes was limited by three
+separate defects, none of them the shock front or the four constants: the unprimed first
+step at the planar wall and the cylindrical axis, the stiffness of the artificial bulk
+stress at the spherical origin, and the missing rate of the shear stress there. Each is
+corrected, and the ladders at the origin now end above a CFL number of 0.8 for each resolved
+start.
 
 ### The first step of a run
 
@@ -1374,15 +1393,15 @@ right-hand-side evaluation left them, and a fresh solver has none, so an unprime
 is sized on the acoustic and advective rates alone. Planar and cylindrical Noh start with
 u = −1 against the wall or the axis, where the strain sensor is largest. `run!` primes that
 step by evaluating the right-hand side of the initial state once beforehand. Priming
-removes the planar and cylindrical ceilings and leaves the spherical one. The highest CFL
-reaching the final time with a correct plateau, under the defaults:
+removes the planar and cylindrical ceilings. The highest CFL reaching the final time with a
+correct plateau, under the defaults:
 
 ```
-N = 400 / 256 / 256, the ν = 3 warm start, to t = 0.6
-                    nu = 1 wall          nu = 2 axis          nu = 3 origin
-unprimed            0.25 (0.3 wrong)     0.2  (0.25 fails)    0.5 (0.6 fails @71)
-primed              none to 0.9          none to 0.9          0.5 (0.6 fails @71)
-primed, first dt    1.04e-3 at 0.9       1.77e-3 at 0.9       unchanged
+N = 400 / 256, to t = 0.6
+                    nu = 1 wall          nu = 2 axis
+unprimed            0.25 (0.3 wrong)     0.2  (0.25 fails)
+primed              none to 0.9          none to 0.9
+primed, first dt    1.04e-3 at 0.9       1.77e-3 at 0.9
 ```
 
 Primed, the plateaus hold across the ladder:
@@ -1398,36 +1417,220 @@ plateau on the wall cell. The failing axis run is over-dense and cold from step 
 at step 110. Under `detector = :d8` the wall and
 the axis complete through cfl 1.0 even unprimed.
 
-The origin does not move, because its excursion lands well after the first step, at
-t ≈ 0.39 from the warm start at t₀ = 0.3. Every CFL above the ceiling fails in the
-excursion, primed or not:
+The spherical origin does not depend on the first step, because its excursion lands well
+after it, at t ≈ 0.39 from the warm start at t₀ = 0.3. The ladders of all three geometries
+read the same under `filter_cfl = 0`, 0.35 and 0.7.
 
-```
-ν = 3, primed or not    cfl 0.6   0.7   0.8   0.9
-fails at step               71    60    52    47
-0.7 to 0.9 each fail at t = 0.386 to 0.387
-```
+### The origin's diffusive stiffness
 
-In the area form of the radial pressure term ([grid-scale
-growth](walls.md#grid-scale-growth-at-the-r-z-axis)) the ceiling is 0.3, and the two explanations
-below were measured and rejected in that form. **The density proportionality of β\***:
-rebuilt as `C_beta · ρ̃ · sensor` with ρ̃ the Gaussian-smoothed density, β\* rises at the
-origin during the excursion and no ceiling moves:
-
-```
-area form                                   β* on ρ              β* on ρ̃
-origin β*/line max, cfl 0.4, step 100       0.43                 0.61
-wall, cfl 0.3                               completes wrong      fails at step 659
-axis, cfl 0.25                              fails at step 110    fails at step 386
-origin, cfl 0.4                             fails at step 106    fails at step 109
+```text
+julia --project=. -t 1 bench/archive/originladder.jl part=operator
 ```
 
-**The per-step filter strength**: the ladders read the same under `filter_cfl = 0`, 0.35
-and 0.7 in all three geometries.
+The transcript is `bench/archive/results/originladder.txt`. The step is sized on the
+diffusive rate `2ν Σ_d 1/h_d²`, which bounds the operator of a Cartesian line. At the
+spherical origin two operators exceeded it on a mode of the first node, r = h/2. The
+eigenvalue of largest magnitude of the momentum operator on gas at rest, on the radial line
+with 32 nodes, in units of the diffusivity over h². The area-form row is the same reading of
+the form the solver carried before, and the conduction rows are that of the energy equation;
+the script reproduces the others:
+
+```
+                                                      C6       C10
+β* ∇·u in the area form less its hoop part, origin   −44.4     −65.6
+β* ∇·u differenced with the pressure, origin          −4.1      −5.5
+β* ∇·u, Cartesian line                                −3.9      −5.3
+shear stress, origin                                 −27.4     −52.9
+shear stress, Cartesian line                          −5.2      −7.0
+conduction, origin                                    −6.4      −7.7
+conduction, Cartesian line                            −3.9      −5.3
+```
+
+The Runge–Kutta scheme is stable on the negative real axis to −4.657, so a run whose β\* set
+the step was unstable at the first node above the CFL numbers below. The artificial bulk
+stress now enters through the gradient of `p − β* ∇·u` at an origin with φ collapsed
+(`_isotropic_gradient`), which leaves it as stiff as on a line. The shear stress keeps the
+area form and carries the rate `1.2 (μ + μ*)/(ρ r²)` beside the sum
+(`_curvature_diffusion_rate`):
+
+```
+the largest CFL number inside the real-axis limit     C6             C10
+β* ∇·u in the area form                               0.21           0.14
+β* ∇·u differenced with the pressure                  2.28           1.68
+shear stress on 2ν Σ 1/h², then with 1.2/r²           0.34  1.16     0.18  0.60
+```
+
+The coefficient is the one that holds the radial line with a margin of a fifth over the
+default CFL number under C10. With θ, φ or both resolved, at the origin and at a pole, the
+angular spacing at the first node is itself short and the sum bounds the operator without
+the added rate. On a shell the rate matters only where the inner radius lies within about a
+spacing of zero, and from four spacings on it adds less than 4% to a viscous step:
+
+```
+the same ceiling for the shear stress    without / with 1.2/r²
+                                          C6             C10
+origin, r-θ, 24 × 12 and 24 × 24          1.12 / 1.17    0.96 / 0.99
+                                          1.14 / 1.15    1.00 / 1.01
+origin, r-φ, 24 × 12                      1.40 / 1.62    0.98 / 1.13
+origin, r-θ-φ, 16 × 12 × 12 and × 24      1.36 / 1.36    1.05 / 1.05
+                                          1.57 / 1.57    1.21 / 1.21
+poles of a shell, r-θ, r_in = h/2         1.13 / 1.15    0.99 / 1.01
+poles of a shell, r-θ-φ, r_in = h/2       1.36 / 1.36    1.05 / 1.05
+shell, r, r_in = h/2                      0.38 / 1.29    0.37 / 1.27
+shell, r, r_in = h                        0.93 / 1.49    0.92 / 1.47
+shell, r, r_in = 4h                       1.78 / 1.85    1.32 / 1.37
+```
+
+The bulk stress keeps the area form on a shell, where its ceiling at an inner radius of half
+a spacing is 0.30 and the added rate counts μ and not β\*. A shell whose inner wall lies
+within a spacing of r = 0 therefore still has a ceiling below the default CFL number, where a
+grid folded at the origin has none.
+
+**With φ resolved the area form is kept.** The angular spacing sets the step there, and the
+gradient form gives the bulk operator growing modes at the first nodes. The largest real part
+of its eigenvalues, in units of β\* over ρh²; the gradient row is a reading of the
+form without the condition on φ, which the script does not reproduce:
+
+```
+                              r-φ, θ collapsed, C6    r-θ-φ, 10 × 10 × 10, C6
+gradient of p − β* ∇·u        0.075 to 0.19           0.60
+area form less hoop part      0.0006 to 0.0012        0.02
+the area form's CFL ceiling   1.68                    2.62
+```
+
+An off-centre blast on 48 × 24 nodes in r and φ, unretried at the default CFL number, has
+nearly the same density at the first four nodes under C6 and C10 in the area form. Under the
+gradient form it had a density contrast of twenty there under C6 and lost positivity at
+t = 0.074 under C10. In three dimensions the gradient form raised β\* at the first nodes
+where the number of φ nodes is twice an odd one, and shortened the step by a fifth.
+
+**The coefficient is measured for a uniform viscosity.** The mode of the first node reads the
+viscosity over several nodes and the rate there reads only its own, so a kinematic viscosity
+that rises away from the origin lowers the ceiling. For a Gaussian of the radius on the radial
+line, with centre r₀ and width w in spacings, the ceilings with the added rate are:
+
+```
+                 C6                                    C10
+w \ r₀    0.5   1.5   2.5   3.5   4.5   6.0      0.5   1.5   2.5   3.5   4.5   6.0
+1       3.35  0.59  0.69  1.28  2.19  2.47     3.19  0.42  0.38  0.51  0.78  1.10
+2       1.82  1.03  0.53  0.66  1.20  2.33     1.29  0.66  0.29  0.29  0.41  0.76
+3       1.47  1.11  0.82  0.58  0.70  1.55     0.94  0.66  0.44  0.28  0.29  0.48
+4       1.34  1.14  0.95  0.79  0.65  0.90     0.81  0.65  0.51  0.39  0.29  0.35
+```
+
+C6 stays above the default CFL number throughout, and C10 does not. A viscosity-limited run
+under C10 whose viscosity grows with temperature, with a hot shell a few spacings from the
+centre in gas of uniform density, fails on its fourth step at the default. Its first 60 steps
+are stable at half of it, the setting such a run needs.
+
+### The ladder at the origin
+
+```text
+julia --project=. -t 1 bench/archive/originladder.jl part=blast,deposit,noh,retries,constants
+```
+
+A blast is a top hat of the Sedov deposit's energy within r₀, its tanh edge w spacings wide,
+run without retries. The entry is the step count, or the time of failure:
+
+```
+N = 256 over (0, 1.2], to t = 0.2
+r0     w    cfl 0.2   0.3     0.5     0.8     1.0          1.2         1.5
+0.1    1    1549      1033    621     406     327          t = 0.047   0.045
+0.1    4    1285      857     516     324     t = 0.050    0.050       0.050
+0.03   1    3437      2264    1359    886     t = 0.0019   0.0019      0.0009
+```
+
+Peak density and front position agree along each row to about two percent from 0.2 to 0.8. A
+sharp edge, a hundredfold energy and twice the nodes complete at the default CFL number as
+well. With `retries = 4` each blast that fails at 1.2 completes at half of it.
+
+**The limit that remains is the resolution of the deposit**, which neither a smaller step nor
+the retries reliably remove. A top hat of N = 256 against its radius, first with an edge one
+spacing wide and then with none, the pressure falling from one node to the next:
+
+```
+w = 1
+r0/h          cfl 0.5   0.4    0.3    0.2    0.1    0.05
+4.5           no        no     no     no     no     no
+4.8           no        yes    yes    yes    yes    yes
+4.9           yes       yes    yes    yes    yes    yes
+5             no        no     no     yes    no     no
+5.2, 5.5      no        no     no     no     no     no
+5.7           yes       no     no     no     no     no
+5.8           yes       yes    no     no     no     no
+5.9           yes       yes    yes    no     no     no
+6             yes       yes    yes    yes    no     no
+6.1 to 12     yes       yes    yes    yes    yes    yes
+
+w = 0
+5             yes       yes    yes    yes    yes    no
+6, 6.5        yes       yes    yes    yes    no     no
+7, 7.5        yes       no     no     no     no     yes
+8             yes       yes    yes    no     no     no
+8.5           yes       yes    yes    no     no     no
+9 to 16       yes       yes    yes    yes    yes    yes
+```
+
+Below about six spacings with the one edge and nine with the other, completion is irregular in
+both the radius and the CFL number, and the run loses positivity as the rarefaction refocuses
+on the origin. With the bulk stress in the area form the same range was irregular as well, and
+the runs that completed there were not a subset of those that complete now:
+
+```
+r0/h, area form   cfl 0.5   0.4    0.3    0.2    0.1    0.05
+w = 1
+4.5 to 5.5        no        no     no     no     no     no
+5.7               no        no     no     yes    no     no
+5.8               no        no     no     no     yes    yes
+5.9               no        no     no     yes    yes    yes
+6, 6.1, 6.5, 12   no        no     yes    yes    yes    yes
+7, 8, 10          no        no     no     yes    yes    yes
+
+w = 0
+5                 no        no     no     no     no     no
+6                 no        yes    no     yes    no     no
+6.5               no        yes    no     yes    yes    no
+7, 7.5            no        no     no     no     no     no
+8, 8.5            no        no     no     no     no     yes
+9, 10             no        no     yes    yes    yes    yes
+
+of the runs made in both forms    completed in the area form    now    lost    gained
+w = 1, 16 radii from 4.5 to 12    31 of 96                      58     8       35
+w = 0, 9 radii from 5 to 10       15 of 54                      35     3       23
+```
+
+With an edge four spacings wide a deposit of five spacings completes at every CFL number of
+the table. A deposit should therefore have a radius of at least nine spacings, or a smooth
+edge.
+
+**Spherical Noh** from the warm start, N = 256, without retries:
+
+```
+cfl                0.2     0.5     0.8     1.0     1.2     1.5     1.8     2.0
+plateau/exact      0.9781  0.9781  0.9782  0.9782  0.9782  0.9782  0.9780  fails, step 22
+wall deficit       26%     26%     26%     27%     26%     28%     44%
+pre-shock L1 (e-3) 1.9     1.9     2.6     4.1     5.2     7.8     12
+:d8, plateau/exact 0.9978  0.9974  0.9973  0.9975  0.9976  0.9978  0.9983  fails
+:compact smoother  0.9768  0.9767  0.9762  0.9765  0.9740  0.9654  fails   fails
+```
+
+The ladder ends near the acoustic limit of the radial line, 1.68 for the Runge–Kutta scheme
+under C6, and the solution degrades ahead of the origin before it fails. The largest CFL
+number below the first failure against the constants:
+
+```
+C_beta             0.25    0.5     1.0     2.0     4.0
+:species_d8        1.2     1.5     1.8     2.0     2.0
+:d8                0.3     1.2     1.8     1.5     1.5
+
+C_mu               0.002   0.008   0.02    0.05
+:species_d8        1.8     1.5     1.8     1.8
+```
 
 ### Where the restriction originates
 
-Five explanations were measured wrong. Do not reopen them without new evidence.
+The explanations below were measured and rejected in search of the planar and spherical
+ceilings, before the unprimed first step and the origin's stiffness were found.
 
 **Not the timestep predictor.** Linear extrapolation with `StepControl(predict = n)` and a
 cap on the step's growth only delay the failure:
@@ -1449,8 +1652,6 @@ step    dt        rate    ρ_min
 25      2.1e-4    1418    0.951
 125     1.8e-4    1718    0.398
 ```
-
-The cause is spatial, not temporal.
 
 **Not insufficient β\* reach, and not insufficient β\* magnitude.** Over a complete ν = 1
 run at `cfl = 0.15`, the furthest cell ahead of the front carrying above a thousandth of the
@@ -1474,31 +1675,18 @@ from the start (the table's last line).
 
 **Not the fold closure**, which is sixth to seventh order and the most accurate region of
 the line ([fold order](walls.md#fold-order-and-geometry-limits)). **Not sensor blindness at the
-fold**: during the excursion that fails, β\* at the origin reaches the line maximum under
-both detectors.
+fold**: during the excursion that failed in the area form, β\* at the origin reached the line
+maximum under both detectors, which is the state in which its stiffness there set the step.
 
-The failure starts at the symmetry plane. In the planar case the wall cell degrades first,
-and the density hole then opens between the wall and the front while the pre-shock field is
-still undisturbed:
+The planar failure of the unprimed run starts at the symmetry plane. The wall cell degrades
+first, and the density hole then opens between the wall and the front while the pre-shock
+field is still undisturbed:
 
 ```
 ν = 1, cfl = 0.3
 step 5      the wall cell, i = 1, has negative internal energy
 step 125    density hole at i = 3, front at cell 4.4, pre-shock field within 1% of unity
             from cell 11 outward
-```
-
-The spherical origin fails the same way, more abruptly. One step before the failure the
-line's density is still above the ambient, while the origin cell flows outward against the
-inflow with a large positive internal energy beside a negative one, under a β\* far above
-the front's:
-
-```
-ν = 3, one step before the failure    origin cell    neighbour    front
-density minimum over the line         1.92
-u                                     +5.6, against an inflow of −1
-e/e₀                                  +2.6e5         −1.6e4
-β*                                    5.7                         0.06
 ```
 
 `:gated_strain` at ν = 2, `cfl = 0.2`, the one setting that raised a ceiling before `run!`
@@ -1521,11 +1709,13 @@ under both: reach/h 6–11 cells, n_e<0 7–9
 Under `:compact` the cell being damaged carries about 30% of the domain maximum on one
 sample and under 1% on the next. Under `:gaussian` it never falls below 0.100. Reach and the
 count of negative-energy cells are the same under both smoothers (the table's last line), so
-reach is not the discriminating quantity. The same signature precedes the failure at
-`cfl = 0.3`.
+reach is not the discriminating quantity. The samples were taken with the artificial bulk
+stress in its area form, in which the step at the origin was unstable whenever β\* there set
+it, so an intermittent β\* and an unstable first node cannot be told apart in them. The two
+smoothers now complete the same ladder to a CFL number of 1.5
+([the ladder](#the-ladder-at-the-origin)).
 
-Sensor roughness, not β\* magnitude, discriminates, and the restriction at the fold is set
-by the continuity of β\*. The undivided δ⁴ applied to |S| produces a spiky field, and the
+The undivided δ⁴ applied to |S| produces a spiky field, and the
 damaged cell, drifting outward over the run, lands alternately on spikes and in troughs
 under a smoother close to the identity across the resolved band, while a nine-point Gaussian
 spreads each spike widely enough that no trough remains. A measurement of the detector must
@@ -1534,61 +1724,6 @@ narrower spikes; Pyranda pairs `:d8` with the Gaussian and never with a near-ide
 filter. The planar probe above is sampled too coarsely for an alternation of this period,
 so its steady 0.14–0.19 is consistent with either a steady sensor or the average of an
 alternation; re-running it at `every = 25` would settle that and has not been done.
-
-### The origin cell is a startup transient
-
-`bench/archive/nohprobe.jl` reports the symmetry cell on every line, since the argmin columns track
-the front and hide it. Spherical Noh, N = 256, `rho1/rho2` is that cell over its neighbour:
-
-```
-                  :d8, cfl 0.3 (fails)     :delta4, cfl 0.3 (survives)
-step   rho1/rho2   b*1/max            step   rho1/rho2   b*1/max
-  85     1.0021      0.001              80     0.9993      0.004
-  90     0.9879      0.009             120     0.9808      0.172
- 110     0.8930      0.043             140     0.7469      0.964
- 115     1.0532      0.101             160     0.9652      1.000
- 120     1.3089      0.304             180     0.9223      0.346
- 125     0.2257      0.018             200     0.9530      0.010
- 128     FAILED
-```
-
-The table was taken with the radial pressure term in the area form, where the ceiling was
-0.3. Under ∂p/∂r the same excursion ends the run at cfl 0.6 under the default detector:
-
-```
-∂p/∂r, default detector, cfl 0.6, fails at step 71
-step   rho1/rho2   b*1/max
- 60     0.9788      0.230
- 65     1.0509      0.901
- 70     0.5764      0.662
-```
-
-The symmetry cell is quiescent for most of the run, so whatever sets the ceiling does not
-act gradually from the start; during the excursion β\* at the origin reaches the domain
-maximum in both surviving configurations. Every configuration has the excursion, and the
-ceiling is whether the cell survives it. The excursion is physical, not grid-scale. Under
-refinement the peak of `b*1/max` lands at t ≈ 0.394 on every grid, so the step number scales
-with N while the time does not, a resolved feature of the warm start at t₀ = 0.3:
-
-```
-:delta4, cfl 0.3    N = 128   256   512
-step of the peak         58   160   342
-the peak weakens from 1.000 to 0.950 under refinement
-```
-
-At the moment of failure the regularization is suppressed by the evacuation itself. Since
-β\* is proportional to density by construction (`src/physics/artificial.jl`), it falls with the
-symmetry cell's density over the last rows of the `:d8` column above, and the profile at
-the failing step shows the evacuated origin with its velocity reversed:
-
-```
-:d8, cfl 0.3, the failing step    origin   next cell   the one after
-ρ                                 38.1     136.7       162.1
-u                                 +1.19
-```
-
-The mechanism is consistent with the numbers but not demonstrated: a β\* that does not
-vanish with the density was run and the ceiling did not move.
 
 ### Negative internal energy in completed runs
 
@@ -1676,50 +1811,55 @@ solution error. The mass-fraction side of the same check has its own
 
 ### Recovery strategy
 
-Rollback retains a larger CFL after the excursion because the restriction is confined to it.
-`StepControl(retries = 4)` from an initial `cfl = 0.9` under the current defaults, with the
-first step primed and the coefficient arrays banked beside the savepoint:
+`StepControl(retries = 4)` under the current defaults, with the first step primed and the
+coefficient arrays banked beside the savepoint:
 
 ```
 nu   start cfl   recovered cfl   retries   steps   plateau/exact
 1    0.9         0.9             0          582    0.9990
 2    0.9         0.9             0          364    0.9381
-3    0.9         0.45            1          333    0.9779
-3    0.15 fixed  –               –         1080    0.9778
-3    0.5         0.5             0          323    0.9777
+3    0.9         0.9             0          177    0.9782
+3    2.0         1.0             1          160    0.9782
+3    0.15 fixed  –               –         1077    0.9781
+3    0.5         0.5             0          322    0.9781
 ```
 
-The planar and cylindrical cases need no retry. The spherical case fails in the excursion,
-rolls back and completes at the halved CFL with the plateau of the fixed low-CFL run in a
-third of its steps, and `solver.cfl` records the accepted value. The coefficient arrays have
-to be banked with the state: a restore leaving the failed trajectory's coefficients in place
-throttled each retry's first step, and the ν = 3 case then ended in `:no_progress` sized by
-coefficients of order 1e57.
+No geometry needs a retry from 0.9. From 2.0 the spherical case fails in the excursion,
+rolls back and completes at the halved CFL, and `solver.cfl` records the accepted value. The
+coefficient arrays have to be banked with the state: a restore leaving the failed
+trajectory's coefficients in place throttled each retry's first step, and the ν = 3 case then
+ended in `:no_progress` sized by coefficients of order 1e57.
 
-**Recommendation:** the default `cfl = 0.5` with `StepControl(retries = 4)` for automatic
-recovery; the warm-started origin completes at 0.5 without a retry. Under `detector = :d8`
-the origin's ceiling is 0.4, and the default CFL fails at step 78.
+**Recommendation:** the default `cfl = 0.5` with `StepControl(retries = 4)` at an
+`OriginBC`. The warm and the singular start of Noh and the blasts above complete without a
+retry at the default, and the retries remain for a configuration outside the ladder.
 
 ### The singular start and the warm start
 
 The spherical case is warm-started at t₀ = 0.3 from the exact solution with a tanh blend of
-width 4h at the shock. Primed, the singular t = 0 start completes only at a low CFL, as it
-does in the area form of the radial pressure term, and the retry ladder recovers it:
+width 4h at the shock. The singular t = 0 start completes at the default CFL number, and with
+the same plateau at each CFL number:
 
 ```
-singular t = 0 start, primed    result
-cfl 0.15                        completes
-cfl 0.2                         fails at step 5
-cfl 0.3 and 0.5                 fail at step 2
-retries = 4 from 0.5            completes at 0.125 in 2586 steps
-area form, cfl 0.15             fails at step 36
-area form, cfl 0.05             completes
+singular t = 0 start     plateau/exact   deficit   shock
+cfl 0.15                 0.8225          77%       0.2151
+cfl 0.3                  0.8223          77%       0.2151
+cfl 0.5                  0.8223          77%       0.2151
+cfl 0.8                  fails at step 16
+cfl 1.0                  fails at step 13
+cfl 1.2                  0.8233          80%       0.2151
+cfl 1.5                  fails at step 2
+retries = 4 from 0.8     0.8222, completes at 0.4 in 814 steps
 ```
 
-Either way the plateau is 18% low and the wall deficit 77%. The start time and the blend at
-N = 256, cfl 0.15:
+The warm start is therefore a matter of accuracy and no longer of stability: the plateau of
+the singular start is 18% low, an error of the first steps that a smaller step does not
+reduce. The table varies the start time and the blend. Its spherical rows were read with the
+artificial bulk stress in its area form, whose replacement moves the plateaus of the
+singular start and of the default warm start by less than 0.1%:
 
 ```
+cfl 0.15
 nu  t0    blend   N      steps   plateau/exact   deficit   shock
 3   0     4h      256    2155    0.8220          77%       0.2151
 3   0.1   4h      256    1802    0.7597          10%       0.2181
@@ -1743,8 +1883,7 @@ smaller at every resolution. Halving the blend width from 4h lowers the plateau 
 doubling it raises the plateau by a third of a percent at the cost of the shock position.
 The width of 4h is therefore retained. The battery starts the cylindrical case singular at
 t = 0, which the axis takes, and its plateau of 0.938 is a startup error of the same kind.
-The warm start at t₀ = 0.3 returns the shock position exact (the last row) and completes
-through cfl 0.5 even unprimed.
+The warm start at t₀ = 0.3 returns the shock position exact (the last row).
 
 ## Negative internal energy ahead of a shock
 
@@ -2006,7 +2145,8 @@ cases: the cell bound lets cells settle below that minimum, where κ\* sizes the
 
 `part=src cases=sedov,noh2,noh3` runs the radial cases of the validation battery through the
 fold. The limiter leaves no inadmissible point on any of them, at most about a fifth more steps,
-and moves the plateaus and the peak density by under half a percent:
+and moves the plateaus and the peak density by under half a percent. The spherical rows here
+and below were read with the artificial bulk stress in its area form at the origin:
 
 ```
 limiter on (off)   steps         metric                                                bad unlimited
@@ -3042,12 +3182,12 @@ split   1    |                                                                  
 split   3    |                                                                                           | 0.0047  −0.0032 | 0.01868 | 5.32e-7  1.22e-7
 ```
 
-The split keeps what the full `:d8` loses at the origin: the spherical plateau and the
-`cfl = 0.3` completion are those of δ⁴ to the fourth digit, so the origin ceiling belongs to
-β\*'s detector. The κ\* half of the split moves the single-species rows, two to four points
-of wall heating on the planar wall and the axis, 0.2% on the Woodward–Colella peak and
-0.1% on the Shu–Osher train; the
-D\* half cannot, since it is not computed without species. At `C_D = 0.1` the split
+The split keeps what the full `:d8` lost at the origin under the area form of the artificial
+bulk stress: the spherical plateau and the `cfl = 0.3` completion are those of δ⁴ to the
+fourth digit, so the ceiling read there followed β\*'s detector. The κ\* half of the split
+moves the single-species rows, two to four points of wall heating on the planar wall and the
+axis, 0.2% on the Woodward–Colella peak and 0.1% on the Shu–Osher train; the D\* half cannot,
+since it is not computed without species. At `C_D = 0.1` the split
 detector passes the period-four trail behind the shocked interface that δ⁴ damps, and TV − 1
 rises tenfold. At `C_D = 1` the split holds the shocked interface
 tighter than the default in both TV − 1 and worst Y and narrows the passive width by 10%.

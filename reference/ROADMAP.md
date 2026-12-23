@@ -210,26 +210,19 @@ magnetized target; I2–I5 for a low-Mach mixing case.
     and the N20 budgets;
   - `test/validation.jl` baselines explained.
 
-- [ ] **N24 — Remove the grid-scale growth at the coordinate folds.**
-  The area form of a fold's pressure term differs from the gradient at the
-  grid scale, and the fold's one-step map grows at a rate per step
-  independent of N
-  ([grid-scale growth at the r-z axis](appendix/walls.md#grid-scale-growth-at-the-r-z-axis)).
-  Delivered: the gradient form on θ-collapsed r-z (commit `17b0e44`) and on
-  the spherical radial and polar momenta (commit `da0c733`); the axis runaway,
-  the αf dependence of Noh's axis deficit and the origin's resolution
-  requirement are gone, and Noh's origin ceiling rises from 0.3 to 0.5.
-  Remaining: a strong blast through the origin has a CFL ceiling of 0.2 to
-  0.3 in either form, by a mechanism still open. A blast at the axis or the
-  plane runs at 0.5. The unstretched resolved-θ axis keeps the area form,
-  and with the filter off the isentropic vortex of the Axis-crossing vortex
+- [ ] **N24 — Remove the vortex runaway at the resolved-θ axis.**
+  The unstretched resolved-θ axis keeps the area form of the radial pressure
+  term. With the filter off the isentropic vortex of the Axis-crossing vortex
   tutorial (`docs/literate/axis_crossing_vortex.jl`) runs away from the
   first rings until its step collapses before t = 0.9. Under ∂p/∂r it
   grows more slowly but still runs away, and filtered its largest error is 2%
   larger; on a Cartesian square and on an annulus without the axis the same
   vortex completes unfiltered, so the runaway belongs to the axis and its
-  mechanism is open (`bench/archive/axisvortex.jl`).
-  **Gate:** the origin blast at `cfl = 0.5` without retries.
+  mechanism is open (`bench/archive/axisvortex.jl`,
+  [grid-scale growth at the r-z axis](appendix/walls.md#grid-scale-growth-at-the-r-z-axis)).
+  **Depends on:** nothing. **Gate:** the vortex completes its crossing with the
+  filter off, to t = 1.6 at `cfl = 0.5`, its largest density error no more than
+  twice the annulus's, and the filtered tutorial's errors do not rise.
 
 - [ ] **N26 — Keep the internal energy positive ahead of a strong shock.**
   Measured (`bench/archive/shockfoot.jl`, commit `105f787`;

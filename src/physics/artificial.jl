@@ -146,10 +146,9 @@ given keywords replaced, keeping its element type.
   collective. `:compact` reuses the state filter's scheme and was the smoother before this
   option existed; it retains 99% of the amplitude at four points per wavelength
   where the Gaussian retains 19%, which leaves the β\\* field rough enough to
-  drop out intermittently at a symmetry cell. The default was changed on that
-  measurement: it raises the spherical-origin CFL ceiling from 0.15 to 0.4 and
-  the cylindrical from 0.15 to 0.2, and makes the sensor phase 29% cheaper, at
-  the cost of about seven points of planar wall heating. The four constants
+  drop out intermittently at a symmetry cell. The Gaussian also makes the
+  sensor phase 29% cheaper, at the cost of about seven points of planar wall
+  heating. The four constants
   above are calibrated per setting.
 - `species_flux`: how the artificial species diffusivity enters the
   equations. `:partial_density` (default) diffuses each partial density with

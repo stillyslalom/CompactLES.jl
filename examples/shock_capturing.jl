@@ -304,10 +304,9 @@ nothing #hide
 #
 # The spherical case starts from the exact solution at ``t = 0.3``, with the
 # shock at ``r = 0.1`` spread over four cells. From the singular start at
-# ``t = 0`` it fails within five steps at a CFL number of 0.2, with a negative
-# density, and at 0.15 it completes with a plateau 18% low. From the warm
-# start it completes at CFL numbers up to 0.5, and at 0.6 it fails near
-# ``t = 0.39``.
+# ``t = 0`` it completes as well, with a plateau 18% low: the exact solution
+# requires a compression of 64 to appear at the origin at once, and the error
+# of the first steps stays in the gas behind the shock.
 
 noh_runs = [named(noh_case(ν; nmax)) for ν in 1:3]
 geometry = ("planar", "cylindrical", "spherical")
@@ -356,7 +355,7 @@ nothing #hide
 # ## Wall heating
 #
 # The largest error in each geometry is the low density at the center: 24%
-# below the exact value at the plane, 55% at the axis and 25% at the origin.
+# below the exact value at the plane, 55% at the axis and 26% at the origin.
 # This is *wall heating*, a known error of shock-capturing schemes at a
 # reflecting wall, an axis or a center of symmetry. While the shock forms at
 # the center it is spread over a few cells, and the gas there is compressed
@@ -400,7 +399,7 @@ nothing #hide
 # to 20% at ``6.3 \times 10^{-4}``. At the axis the region narrows and the
 # deficit falls from 58% to 50% over the four grids. At the origin the region
 # narrows while the deficit grows, from 26% at
-# ``\Delta r = 7.8 \times 10^{-3}`` to 32% at ``9.8 \times 10^{-4}``.
+# ``\Delta r = 7.8 \times 10^{-3}`` to 31% at ``9.8 \times 10^{-4}``.
 
 # ## What this checks
 #

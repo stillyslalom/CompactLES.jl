@@ -700,7 +700,8 @@ assuming boundary conditions have been enforced on `Q`. Step by step:
    q = p − β\*∇·u, whose halos are exchanged once more, and the hoop stresses
    omit β\*∇·u (`_isotropic_gradient`). In the area form that stress is
    several times stiffer at the first node than on a line, which the diffusive
-   rate of `max_rate` does not represent.
+   rate of `max_rate` does not represent
+   ([the origin's stiffness](appendix/shocks.md#the-origins-diffusive-stiffness)).
    The shear stress, its dilatational part included, stays in the area form,
    and so does the bulk stress where φ is resolved, since the gradient form
    has growing modes at the first nodes there. A stretched cylindrical radial

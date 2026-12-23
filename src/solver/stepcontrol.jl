@@ -40,12 +40,10 @@
 #      recorded to prevent duplicate work. It changes the step sequence of
 #      stable runs without a measured benefit.
 #   3. Retry restores a savepoint, with the coefficient arrays banked beside
-#      it, and lowers the CFL. Spherical Noh from cfl 0.9 rolls back twice
-#      through the origin's excursion near t = 0.39 and completes at 0.225 in
-#      635 steps with plateau 0.9768 of exact, where the fixed cfl 0.15 run
-#      takes 1113 steps for 0.9766. The lower CFL is required through the
-#      excursion and not after it, which a rollback can represent without
-#      reducing every step.
+#      it, and lowers the CFL. Spherical Noh from cfl 2.0 rolls back once
+#      from the origin's excursion near t = 0.39 and completes at 1.0 in 160
+#      steps with plateau 0.9782 of exact, where the fixed cfl 0.15 run takes
+#      1077 steps for 0.9781.
 #   4. The state floor repairs the state, where the first three detect failure,
 #      and is disabled by default. The first three mechanisms read reduced
 #      scalars. `bench/archive/nohprobe.jl` measured six to eight interior cells with
@@ -147,10 +145,9 @@ this file.
 ## Recovery
 
 - `retries = 0`: number of times to roll back to the last savepoint and retry
-  with a reduced CFL; 0 disables recovery. Spherical Noh from `cfl = 0.9`
-  recovers through the origin's excursion in about half the steps of the
-  complete calculation at the fixed stable CFL; the planar and cylindrical
-  cases complete from 0.9 without a retry.
+  with a reduced CFL; 0 disables recovery. Spherical Noh from `cfl = 2.0`
+  recovers at 1.0 through the origin's excursion; the planar, cylindrical and
+  spherical cases complete from 0.9 without a retry.
 - `cfl_backoff = 0.5`: multiplier applied to the solver's current CFL on each
   retry, so successive retries compound. It must lie in (0, 1).
 - `savepoint_interval = 25`: steps between savepoints, counted on the solver's

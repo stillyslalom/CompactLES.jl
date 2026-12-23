@@ -13,8 +13,7 @@
 # that way the run loses positivity above cfl 0.25 at the wall and 0.2 at the
 # axis, and sized from the coefficients the first evaluation produces it
 # completes at cfl 0.9 in both geometries with the plateau of the cfl 0.15
-# run. The spherical origin's ceiling of 0.3 is set by a later excursion and
-# does not move. The rollback recovery that appeared to lift the wall ceiling
+# run. The rollback recovery that appeared to lift the wall ceiling
 # rested on the same effect from the other side: the failed trajectory's
 # coefficients, then left in place by the restore, throttled the retry's
 # first step. So the first evaluation is made once more here, into the

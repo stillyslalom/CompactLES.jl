@@ -224,12 +224,12 @@ when artificial properties remain enabled.
 Larger artificial coefficients increase diffusive stability rates and can make
 the explicit timestep much smaller. `run!` evaluates the initial RHS before
 choosing its first step, so startup estimates already include the artificial
-coefficients. In the current converging-shock calibration, planar and
-cylindrical cases complete from `cfl = 0.9` without retry; the spherical
-origin requires a lower accepted CFL during the shock excursion. For a
-converging shock at that origin, use `cfl = 0.5` or less under the default
-detector, or allow retry control to reduce a larger initial CFL only when
-needed:
+coefficients. In the current converging-shock calibration, planar, cylindrical
+and warm-started spherical cases complete from `cfl = 0.9` without retry. The
+singular start of the spherical case fails at 0.8. The default of 0.5
+leaves a margin for stronger regularization or a less resolved start, and
+retry control, the default for a problem with an [`OriginBC`](@ref), reduces a
+larger CFL only when needed:
 
 ```julia
 Numerics(
@@ -240,11 +240,13 @@ Numerics(
 )
 ```
 
-The spherical-origin limit depends on the detector and the initial profile;
-under `detector = :d8` the measured ceiling is 0.4. The singular start of Noh
-completes up to `cfl = 0.15` and a top-hat blast through the origin up to
-0.2, with the first RHS primed; the retries recover both from the default
-CFL.
+At a spherical origin with ``\varphi`` collapsed the artificial bulk stress is
+differenced together with the pressure, since its area-weighted form would be
+unstable at the first node at the CFL number of the rest of the grid (see
+[Curvilinear coordinates](@ref)). An energy deposit there must be resolved: a
+top hat with a sharp edge and a radius below about nine spacings can lose
+positivity at any CFL number, and the retries need not recover it. An edge
+spread over four spacings lowers that radius to about five.
 
 ## Selecting coefficients
 

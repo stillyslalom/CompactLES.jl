@@ -23,7 +23,7 @@ that reproduces each.
 - [The shock battery](appendix/shocks.md#the-shock-battery)
   (`bench/artcal.jl`, `bench/archive/soundvortices.jl`, `test/cases.jl`)
 - [The CFL restriction and the symmetry cell](appendix/shocks.md#the-cfl-restriction-and-the-symmetry-cell)
-  (`bench/archive/nohprobe.jl`)
+  (`bench/archive/nohprobe.jl`, `bench/archive/originladder.jl`)
 - [Negative internal energy ahead of a shock](appendix/shocks.md#negative-internal-energy-ahead-of-a-shock)
   (`bench/archive/shockfoot.jl`)
 - [Directional bulk viscosity](appendix/shocks.md#directional-bulk-viscosity)

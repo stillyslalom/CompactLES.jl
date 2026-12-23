@@ -275,10 +275,11 @@ negative and the timestep collapses. A lower CFL did not help (0.2 failed too). 
 foot runs at CFL 0.4 with no retry (so does `ArtificialProperties(C_kappa = 0.1)`, which
 smears the contact), and the negative-energy cells are then the ordinary ones at the
 shock in the cold ablator. Its mass is about 1 % of the ablator's. The run is now one
-`run!` call to past peak velocity. `StepControl(retries = 4)` recovers one or two
+`run!` call to past peak velocity. `StepControl(retries = 4)` recovered one or two
 timestep collapses near 7.3 ns, when the first shock converges on the origin through
-the 0.3 mg/cc gas, as in spherical Noh. The run takes 5–8 minutes on one thread, down
-from 30 on four. The 2 µm grid now runs too.
+the 0.3 mg/cc gas. The run predates the present form of the artificial bulk stress at
+the origin (see [Curvilinear coordinates](@ref)) and has not been repeated since. It
+takes 5–8 minutes on one thread, down from 30 on four. The 2 µm grid now runs too.
 
 *Calibration.* The mass ablation rate's prefactor `A` (`ṁ = A T³`) is set by the
 ablator remaining at peak DT velocity. That is the ablator inside the front,

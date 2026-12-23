@@ -236,7 +236,7 @@ Choose each face's condition from its physics, as described in
 | [`NoSlipWallBC`](@ref) | closure rows: 3, evolution 4 | neutral, viscosity damps every closure's wall mode | the wall flux contract | adiabatic by default; a wall temperature makes it isothermal |
 | [`DirichletBC`](@ref) | closure rows | neutral under every closure option | none | shock tubes and supersonic inflow |
 | [`NSCBCInflowBC`](@ref), [`NSCBCOutflowBC`](@ref) | closure rows | depends on the relaxation scale | two to four compact solves per face per stage, six for a 3-D inflow carrying its transverse terms, and those of the mass-fraction gradients where the right-hand side skips them | faces with a unit scale factor only; both carry the transverse coupling of Yoo and Im, weighted by `beta_t` |
-| folds ([`AxisBC`](@ref), [`OriginBC`](@ref), [`PoleBC`](@ref)) | 3 | neutral | the fold exchange | a strong shock at the spherical origin needs a CFL of 0.5 or less, 0.15 from a singular start and 0.2 for a blast |
+| folds ([`AxisBC`](@ref), [`OriginBC`](@ref), [`PoleBC`](@ref)) | 3 | neutral | the fold exchange | a sharp-edged deposit at the spherical origin should have a radius of at least nine spacings |
 
 When the problem's symmetry permits a periodic or folded dimension, use it
 instead of adding a wall at the symmetry plane. This avoids the wall's
@@ -259,7 +259,7 @@ filtering even when artificial properties are enabled. Use
 | `StateFilter` `cfl` | 0.35, the reference CFL at which a pass is full strength | 0 applies every pass at full strength; dissipation per unit time then depends on the timestep |
 | `smoother` | `:gaussian`, explicit | `:compact`, one pass of the state filter per sensor: a quarter of the right-hand side in the multicomponent case, and one sweep per species |
 | `beta_sensor` | `:strain`, which also damps resolved sound where vortices are marginally resolved (below) | `:gated_strain` where such sound matters, in compressible turbulence or a reshocked mixing layer; `:dilatation` on an inviscid wall or wherever the strain cusp costs order |
-| `detector` | `:species_d8`: `:d8` on the mass and mole fractions, `:delta4` elsewhere | `:d8` on every field separates shocks from smooth flow only with a cusp-free sensor field, and lowers the spherical-origin CFL ceiling on Noh from 0.5 to 0.4; `:delta4` with `C_D = 0.1` is the earlier default and Cook's form of the Fickian channel |
+| `detector` | `:species_d8`: `:d8` on the mass and mole fractions, `:delta4` elsewhere | `:d8` on every field separates shocks from smooth flow only with a cusp-free sensor field, and the constants were fitted under `:delta4`; `:delta4` with `C_D = 0.1` is the earlier default and Cook's form of the Fickian channel |
 | `species_flux` | `:partial_density`, one diffusivity on the partial densities with the mass flux carried into momentum and energy | `:bulk` where an added viscosity and conduction at the interface are wanted, at about a seventh more per step, on a Cartesian grid only; `:fickian`, Cook's per-species flux, costs about the same as the default and moves the pressure at an interface of unequal molecular weight (see [Filtering and artificial properties](@ref)) |
 
 The filter's strength per step is set once per direction for the whole domain,
@@ -310,11 +310,12 @@ At ``\Delta x = 1/95`` on a unit line, a single derivative's wall error is
 about 9e-5 in either precision. Keep the default closures in Float32: the
 Brady–Livescu rows have a higher wall-derivative error floor, near 1e-3.
 
-The default `cfl = 0.5` completes every case in the regression battery. It
-is the limit of a converging strong shock at the spherical origin at every
-tested resolution, and a singular start or a strong blast at the origin has
-a lower one. `StepControl(retries = 4)` recovers those cases by rolling back
-and retrying at a lower CFL; the same mechanism handles startup transients.
+The default `cfl = 0.5` completes every case in the regression battery,
+converging shocks and resolved blasts at the spherical origin included.
+`StepControl(retries = 4)`, the default for a problem with an
+[`OriginBC`](@ref), rolls back a run that loses positivity and retries it at a
+lower CFL, which recovers a startup transient or a CFL chosen too large. It
+need not recover an unresolved deposit at the origin.
 
 The three-dimensional CFL uses a Euclidean bound over the three directions.
 For the same timestep, its value is smaller than a per-direction CFL
@@ -334,5 +335,5 @@ below covers those regimes and others, with the reasoning for each choice.
 | periodic turbulence box | C8 or C10 | not used | default | default | Float64, or Float32 on a device | every dimension retains the formal order; choose based on resolving power per point and step cost |
 | wall-bounded channel or cavity | C6 | `:brady_livescu` for a sixth-order viscous wall; `:neutral3` for inviscid walls or a shocked start at a high CFL number | default `:onesided` rows | `:dilatation` if the walls are inviscid | Float64 | wall closure coefficients determine the wall order |
 | shock tube, Dirichlet ends | C6 | `:neutral3` | default | default | either | the ends are neutral and the shock sets the resolution |
-| converging shock on a cylindrical axis or spherical origin | C6 | `:neutral3` | default | default; not `:d8` at the origin | Float64 | the fold is third order; at the origin keep the default `cfl = 0.5` and the retries |
+| converging shock on a cylindrical axis or spherical origin | C6 | `:neutral3` | default | default | Float64 | the fold is third order; at the origin start from a resolved shock or deposit and keep the default retries |
 | long inviscid run between slip walls | any | `:neutral3` | default | default | either | the neutral rows hold the round-off seed of a uniform state; the cascade and Brady–Livescu rows do not |

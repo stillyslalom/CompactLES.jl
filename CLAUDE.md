@@ -230,9 +230,10 @@ The 1-D cases run single-threaded by design.
 
 Each took time to establish; read the cited file before re-deriving one.
 
-- A strong shock at the spherical origin has a lower CFL ceiling than at a
-  planar wall or the cylindrical axis; `StepControl(retries = 4)` recovers each
-  case measured (`reference/appendix/shocks.md`).
+- A sharp-edged deposit at the spherical origin with a radius below about nine
+  spacings can lose positivity at any CFL number, and retries need not recover
+  it; a resolved blast or converging shock completes at the default CFL number
+  (`reference/appendix/shocks.md`).
 - The compact filter, not the artificial properties, holds the solver
   together, and its fit is joint with `C_mu`: a change to either reopens the
   other (roadmap N4; `reference/appendix/filter.md`).

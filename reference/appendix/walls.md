@@ -3077,43 +3077,35 @@ calculation differentiates at the origin. A face-centred symmetry plane reads th
 fold-window orders bitwise ([the face-centred symmetry
 plane](#the-face-centred-symmetry-plane)).
 
-**A blast at the spherical origin carries a lower CFL ceiling than at the axis.** Under
-∂p/∂r the ceiling is 0.2 to 0.3 on the larger blast, which fails at the same time in either
-form of the pressure term, well after the start. On the smaller blast it is 0.3 to 0.5.
-The area form of the radial pressure term requires initial data resolved over three cells
-or more ([grid-scale growth](#grid-scale-growth-at-the-r-z-axis)): in that form the small
-top hat fails within tens of steps at every edge width to three cells, and under ∂p/∂r a
-sharp edge completes. `test/cases.jl` initializes Sedov with a Gaussian deposit.
-
-The case is a top hat of the Sedov deposit's energy with a tanh edge of w cells, run without
-retries; "area form" restores the area form of the radial pressure term through
-`bench/archive/axisvariant.jl`, and the axis and the plane take the same p_in over the same line.
-With retries both blasts complete, at half the starting CFL.
+**A blast at the spherical origin completes at the default CFL number**, as it does at the
+axis and at a plane, once the artificial bulk stress is differenced with the pressure
+([the origin's stiffness](shocks.md#the-origins-diffusive-stiffness)). The case is a top hat
+of the Sedov deposit's energy with a tanh edge of w cells, run without retries, and its
+ladder in the CFL number and in the radius of the deposit is under [the ladder at the
+origin](shocks.md#the-ladder-at-the-origin). The area form of the radial pressure term
+additionally required initial data resolved over three cells or more ([grid-scale
+growth](#grid-scale-growth-at-the-r-z-axis)). `test/cases.jl` initializes Sedov with a
+Gaussian deposit. The two stages:
 
 ```
-p = 1e-5 + p_in inside r₀; N = 256 over (0, 1.2]; t = 0.2
-r0     w        cfl    origin                    area form               axis, plane
-0.03   0        0.3    completes                 fails at step 3
-0.03   0        0.15                             fails at step 144
-0.03   1, 2, 3  0.3    completes (w = 1)         fails at 42, 32, 46
-0.03   1        0.5    fails at step 18          fails at step 11        complete
-0.1    1        0.15   completes                 completes
-0.1    1        0.2    completes
-0.1    1, 4     0.3    fails at t = 0.046, 0.050 fails at t = 0.046      complete
-0.1    8        0.3    completes
-0.1    1        0.5    fails at t = 0.045        fails at t = 0.045      complete
-
-with retries = 4     from cfl    completes at
-larger blast         0.3         0.15
-smaller blast        0.5         0.25
+N = 256 over (0, 1.2], to t = 0.2
+                 ∂p/∂r and ∂(β* ∇·u)/∂r    ∂p/∂r, β* ∇·u in     both in the          axis,
+r0     w   cfl                              the area form        area form            plane
+0.03   1   0.3    completes                 completes            fails at step 42
+0.03   1   0.5    completes                 fails at step 18     fails at step 11     complete
+0.1    1   0.2    completes                 completes
+0.1    1   0.3    completes                 fails at t = 0.046   fails at t = 0.046   complete
+0.1    4   0.3    completes                 fails at t = 0.050   fails at t = 0.049   complete
+0.1    1   0.5    completes                 fails at t = 0.045   fails at t = 0.045   complete
 ```
 
-**The singular t = 0 start of Noh completes at the origin at cfl 0.15**. It returns a
-plateau 18% low ([the singular start](shocks.md#the-singular-start-and-the-warm-start)), since the
-exact solution requires 64× compression to appear at the origin instantaneously. In the area
-form it completes only at cfl 0.05. A warm start from the exact solution at t = 0.3
-integrates to 0.6, testing maintenance of the solution through the origin without the
-initialization singularity. The cylindrical axis accepts the cold start at 16× compression.
+**The singular t = 0 start of Noh completes at the origin at the default CFL number** and
+returns a low plateau
+([the singular start](shocks.md#the-singular-start-and-the-warm-start)), since the
+exact solution requires 64× compression to appear at the origin instantaneously. A warm start
+from the exact solution at t = 0.3 integrates to 0.6, testing maintenance of the solution
+through the origin without the initialization singularity. The cylindrical axis accepts the
+cold start at 16× compression.
 
 ### Mass through the cylindrical axis face
 

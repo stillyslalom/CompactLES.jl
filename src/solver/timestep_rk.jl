@@ -1926,8 +1926,8 @@ end
 # The artificial coefficient arrays banked beside the state. `max_rate` sizes
 # the first step after a rollback from them, so restoring the state alone
 # leaves that step sized by the coefficients of the trajectory that failed. A
-# failure that ends finite but enormous, as the spherical Noh does from
-# cfl = 0.9, then drives the retry's first dt to zero and `:no_progress`
+# failure that ends finite but enormous, as spherical Noh can above the CFL
+# it completes at, then drives the retry's first dt to zero and `:no_progress`
 # follows before a single retried step is taken; a NaN failure re-fails the
 # same way. With the arrays restored the retry starts as a checkpoint restart
 # of the savepoint's instant would (`art_block`). Nothing is banked when the

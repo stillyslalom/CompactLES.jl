@@ -379,12 +379,12 @@ error raised for each one that is not.
   halves state storage, with a conservation error that depends on the
   precision. See
   [Precision and step size](docs/src/how-to/numerics-choices.md#precision-and-step-size).
-- A strong shock converging on a spherical origin limits the CFL number to
-  0.5, through an excursion of the origin cell as the shock forms; a singular
-  start or a strong blast at the origin limits it further.
-  `StepControl(retries=4)` recovers these runs automatically. The planar wall
-  and the cylindrical axis have no such limit and complete the Noh problem at
-  CFL 0.9.
+- A strong shock through a spherical origin completes at the default CFL
+  number, as it does at a planar wall and the cylindrical axis. An energy
+  deposit at the origin with a sharp edge and a radius below about nine
+  spacings can lose positivity at any CFL number. `StepControl(retries=4)`,
+  the default for a problem with an `OriginBC`, recovers a run started at too
+  large a CFL number but not an unresolved deposit.
 - Converging-shock runs contain cells of negative internal energy at the
   front, while density, total energy, and the Noh plateau remain accurate
   (within 0.07%). An optional floor repairs those cells.

@@ -24,17 +24,17 @@ Numerics(deriv = lele_d1_6(closures = :neutral3),
 
 | Setting | Default | Status | Basis |
 |---|---|---|---|
-| `C_beta` | 1.0 | keep | Accuracy optimum near 0.4; 1.0 maximizes the spherical-origin CFL ceiling and is the one value viable under both detectors ([battery](appendix/shocks.md#the-shock-battery)). |
-| `C_kappa` | 0.01 | keep | The wall-heating trough under the default smoother sits at 0.01; zero loses spherical Noh under `:compact` ([battery](appendix/shocks.md#the-shock-battery)). |
-| `C_mu` | 0.002 | open (N4) | Inert in one dimension; above 0.008 spherical Noh fails. Taylor-Green at Re = 1600 fits best at 0 at 64³ and 128³ and selects no positive value; the evidence for 0.002 is decaying turbulence under a different filter ([Taylor-Green](appendix/filter.md#taylor-green), [where 0.002 comes from](appendix/filter.md#c_mu-the-shear-viscosity)). |
+| `C_beta` | 1.0 | keep | Accuracy optimum near 0.4; 1.0 is a robustness margin and the one value viable under both detectors in the sweep ([battery](appendix/shocks.md#the-shock-battery)). |
+| `C_kappa` | 0.01 | keep | The wall-heating trough under the default smoother sits at 0.01; the loss of spherical Noh at zero under `:compact` belonged to the origin's stiffness and is gone ([battery](appendix/shocks.md#the-shock-battery)). |
+| `C_mu` | 0.002 | open (N4) | Inert in one dimension. Taylor-Green at Re = 1600 fits best at 0 at 64³ and 128³ and selects no positive value; the evidence for 0.002 is decaying turbulence under a different filter ([Taylor-Green](appendix/filter.md#taylor-green), [where 0.002 comes from](appendix/filter.md#c_mu-the-shear-viscosity)). |
 | `C_D` | 1.0 | keep | The lowest value of a decade sweep that removes the lump of heavy gas behind a shocked interface, on the air/SF6 case and on the He/CO2 tube; the ringing changes little from 1 to 3 on both and at density ratio 100, while the width and the smooth deposit keep growing. It is the default under every detector; the `:delta4` measurements used 0.1. Under `:fickian` the interface pressure error grows with it ([C_D](appendix/shocks.md#c_d-the-species-diffusivity), [species-only split](appendix/shocks.md#the-species-only-split), [channels](appendix/shocks.md#the-partial-density-species-channel)). |
 | `C_Y` | 100 | keep | At the default `C_D` the bound takes a third off a shocked 2h interface's worst excursion and more than half at Mach 3, for a fraction of a percent more steps; at Cook's `C_D = 0.01` it is what holds the interface inside the species band. Larger values hold it tighter at a few more steps ([C_Y](appendix/shocks.md#c_y-the-mass-fraction-bound)). |
 | `Y_tolerance` | 1e-4 | keep | A dead band that restores the unbounded order on a smooth profile touching 0 or 1 ([battery](appendix/shocks.md#the-shock-battery)). |
 | `mu_sensor`, `beta_sensor`, `reduction` | `:strain`, `:strain`, `:sum` | keep | The alternatives move no battery column past the fourth digit, or lose a converging geometry. The battery is one-dimensional and does not show that `:strain` damps resolved sound crossing marginally resolved vortices; `:gated_strain` does not, and is the setting for compressible turbulence, reshocked mixing layers and acoustics ([sensor fields](appendix/shocks.md#the-sensor-fields-and-the-compression-switch)). |
-| `smoother` | `:gaussian` | keep | Raises the spherical-origin ceiling from 0.15 to 0.4 in its sweep, runs 29% cheaper, and costs seven points of planar wall heating ([battery](appendix/shocks.md#the-shock-battery)). |
-| `detector` | `:species_d8` | keep for the species fields, provisional elsewhere | `:d8` on the mass and mole fractions, δ⁴ on the other sensors. At `C_D = 1` it cuts the ringing at density ratio 100 from TV − 1 = 0.32 to 0.002 and the smooth-slab deposit 13 to 300-fold, with a volume-fraction width equal to δ⁴'s, for 4 to 8% of the right-hand side; single-species runs are unchanged ([species-only split](appendix/shocks.md#the-species-only-split), [interface width](appendix/shocks.md#interface-width-against-brill-olson-and-bokman)). `:d8` on every field improves six of seven battery columns and lowers the origin ceiling from 0.5 to 0.4 ([battery](appendix/shocks.md#the-shock-battery)). |
+| `smoother` | `:gaussian` | keep | Runs 29% cheaper than `:compact` and keeps β\* continuous at a symmetry cell, for seven points of planar wall heating ([battery](appendix/shocks.md#the-shock-battery)). |
+| `detector` | `:species_d8` | keep for the species fields, provisional elsewhere | `:d8` on the mass and mole fractions, δ⁴ on the other sensors. At `C_D = 1` it cuts the ringing at density ratio 100 from TV − 1 = 0.32 to 0.002 and the smooth-slab deposit 13 to 300-fold, with a volume-fraction width equal to δ⁴'s, for 4 to 8% of the right-hand side; single-species runs are unchanged ([species-only split](appendix/shocks.md#the-species-only-split), [interface width](appendix/shocks.md#interface-width-against-brill-olson-and-bokman)). `:d8` on every field improves six of seven battery columns, and the origin's ceiling, the reason it was not adopted, no longer separates the two ([battery](appendix/shocks.md#the-shock-battery)). |
 | `species_flux` | `:partial_density` | keep | Holds a uniform (u, p, T) state to round-off on a Cartesian grid like `:bulk`, reproduces the Fickian roll-up of a shocked He/CO2 interface where `:bulk` damps it, and costs no more per right-hand side than `:fickian`, against `:bulk`'s 14% more ([channels](appendix/shocks.md#the-partial-density-species-channel)). At a contact with a temperature jump its drift of p and u is what its continuous model's volume flux calls for, as under `:bulk`, and a third of the Fickian drift ([contact](appendix/transport.md#the-contact-with-a-temperature-jump)). |
-| `cfl` | 0.5 | keep | A converging shock at a spherical origin completes at 0.5; keep `StepControl(retries = 4)` for a singular start or a strong blast through the origin, whose ceilings are 0.15 and 0.2; walls and axes carry none ([CFL](appendix/shocks.md#the-cfl-restriction-and-the-symmetry-cell)). |
+| `cfl` | 0.5 | keep | A converging shock and a resolved blast complete at 0.5 at a wall, an axis and a spherical origin; `StepControl(retries = 4)` stays the default at an `OriginBC` ([CFL](appendix/shocks.md#the-cfl-restriction-and-the-symmetry-cell)). |
 | `StepControl.substep_cfl` | 0 (disabled) | opt-in | An absolute ceiling on refreshed refined-stage CFL, with collective rollback. Qualify a positive ceiling for the case; accepted startup transients can exceed the root target ([substep rates](appendix/amr.md#bencharchivesubstepratesjl-refreshed-refined-level-rates)). |
 | `StepControl.validity` | `:strict` | keep | The species cases, the shock tubes and both examples pass strict; only a shock converging into a cold or near-vacuum ambient ends on cells of negative internal energy, which an ideal gas does not admit at any threshold, and those six cases opt out with bounded counts ([species band](appendix/transport.md#the-species-validity-band)). |
 | `StepControl.species_band` | 0.05 | keep | A grid-scale species interface carries about 1% outside [0, 1] at every resolution under the mass-fraction bound and 5 to 7% at its worst without it; the band sits between the two, is also the threshold of the failsafe's composition clip, and is separate from the bound's dead band `Y_tolerance` ([species band](appendix/transport.md#the-species-validity-band)). |
@@ -62,11 +62,12 @@ number sets stability more than any constant in the list.
 Each entry gives the symptom, the setting to move and in which direction, and the
 cost. The link is to the section holding the evidence.
 
-- **A shock loses positivity at the spherical origin.** A converging shock
-  completes at `cfl = 0.5`; a singular start or a strong blast through the
-  origin does not, and `StepControl(retries = 4)`, which `setup` takes for a
-  problem with an `OriginBC` when the deck gives no `control`, recovers both.
-  Do not lower `C_beta` below 0.5 for the origin
+- **A shock loses positivity at the spherical origin.** At the default CFL
+  number or a smaller one a sharp-edged deposit with a radius below about nine
+  spacings can do so: refine, widen the deposit or smooth its edge. A run at a
+  larger CFL number is recovered by `StepControl(retries = 4)`, which `setup`
+  takes for a problem with an `OriginBC` when the deck gives no `control`. Do
+  not lower `C_beta` below 0.5 under `detector = :d8`
   ([CFL](appendix/shocks.md#the-cfl-restriction-and-the-symmetry-cell),
   [fold limits](appendix/walls.md#fold-order-and-geometry-limits)).
 - **A resolved or smooth solution is over-dissipated.** Weaken the filter with
@@ -83,8 +84,8 @@ cost. The link is to the section holding the evidence.
   set `polar_truncation` on a cylindrical grid
   ([filter dissipation](appendix/filter.md#the-filters-dissipation)).
 - **A smooth wave train or a contact is over-damped.** `C_beta = 0.5` keeps
-  0.7% more Shu-Osher amplitude and an 18% narrower contact than the default, at the
-  cost of half the spherical origin's timestep; `detector = :d8` keeps 1.1% more
+  0.7% more Shu-Osher amplitude and an 18% narrower contact than the default;
+  `detector = :d8` keeps 1.1% more
   amplitude ([battery](appendix/shocks.md#the-shock-battery)).
 - **Lowering the CFL or writing output more often changes the solution.** Keep
   the default `filter_cfl = 0.35`, under which the filter's dissipation per unit
@@ -209,8 +210,8 @@ cost. The link is to the section holding the evidence.
   ([filter dissipation](appendix/filter.md#the-filters-dissipation)).
 - **The geometry ahead is unknown and a converging shock is possible.**
   `detector = :d8` improves most of the battery and both Cartesian ceilings;
-  δ⁴ stays on the non-species sensors of the default only because the
-  guidance for converging shocks rests on the spherical case
+  δ⁴ stays on the non-species sensors of the default because the four
+  constants were fitted under it
   ([battery](appendix/shocks.md#the-shock-battery)).
 - **The sensor phase is a large share of the step.** `compute_artificial!` is a
   quarter of the multicomponent right-hand side under the default `:gaussian`
@@ -278,9 +279,11 @@ cost. The link is to the section holding the evidence.
 - At two species the per-species sensor machinery is a measurable no-op, and
   the species constants earn their cost only at three or more
   ([battery](appendix/shocks.md#the-shock-battery)).
-- A converging strong shock at the spherical origin is limited to `cfl` 0.3, at
-  every resolution, by an excursion of the origin cell
-  ([CFL](appendix/shocks.md#the-cfl-restriction-and-the-symmetry-cell)).
+- The sweeps that chose between the detectors, the smoothers and the values of
+  `C_beta` read a CFL ceiling at the spherical origin that belonged to the
+  discretization of the artificial bulk stress there and is gone; the defaults
+  were not refitted without it
+  ([the origin's stiffness](appendix/shocks.md#the-origins-diffusive-stiffness)).
 - `filter_state!` is not conservative on non-Cartesian metrics under either
   weighting
   ([non-uniform volumes](appendix/filter.md#filtering-on-non-uniform-volumes)).

@@ -114,7 +114,9 @@ C_mu      | Noh1 plat  deficit | Noh3 plat | Lax L1  contact | Shu train
 0.032     |  0.9992       +58% |      NaN  | 5.0e-3   0.0052 |    1.6206
 ```
 
-`C_mu` above about 0.008 destabilizes the spherical origin. The three-dimensional sweep
+The two losses of spherical Noh were read with the artificial bulk stress in its area form at
+the origin, and at the default CFL number the case completes at every value now
+([the ladder at the origin](shocks.md#the-ladder-at-the-origin)). The three-dimensional sweep
 holds the filter fixed at 128³ under `:compact`:
 
 ```

@@ -225,10 +225,8 @@ if want("beta")
     end
     # C_beta and the CFL ceiling are not separable. The accuracy table above is
     # read at NOH_CFL, and a constant that looks worse there can still be the one
-    # that holds a geometry at a larger timestep. That is the whole question
-    # under `detector = :d8`, where the planar and cylindrical ceilings are gone
-    # and the spherical one falls to 0.25. Run the ladder per constant for the
-    # same reason the sensor and detector sweeps run it per setting.
+    # that holds a geometry at a larger timestep. The ladder therefore runs per
+    # constant, as the sensor and detector sweeps run it per setting.
     println("\n--- the Noh CFL ceiling, per C_beta ---")
     println("C_beta      cfl  | Noh1 plat/exact | Noh2 plat/exact | Noh3 plat/exact")
     hr()
@@ -328,9 +326,7 @@ if want("filter")
 
     # Completing each case at its own CFL is the weaker question. The filter is
     # what holds a converging shock together at the symmetry cell, so the
-    # binding test of a weaker one is whether the CFL ceiling moves: under the
-    # Gaussian smoother it sits at 0.4 for the spherical origin and 0.2 for the
-    # cylindrical axis and the planar wall.
+    # binding test of a weaker one is whether the CFL ceiling moves.
     println("\n--- the same, against the CFL ceiling ---")
     println("cfl    alphaf | Noh1 plat  deficit | Noh2 plat | Noh3 plat | WC peak")
     hr()

@@ -141,13 +141,14 @@ Changing any of those invalidates a claim of unchanged calibration.
 
 Current evidence includes two important limits:
 
-- a converging strong shock at a spherical origin needs `cfl = 0.5` or
-  less under the default detector, or retry control from a larger initial
-  CFL; the planar wall and cylindrical axis complete the current calibrated
-  cases from `cfl = 0.9` with the initial RHS primed; and
-- from a singular start, or with a strong blast, the spherical origin needs
-  a lower CFL again: 0.15 for the singular start of Noh and 0.2 for a
-  top-hat blast.
+- a sharp-edged energy deposit at a spherical origin needs a radius of at
+  least nine spacings. A smaller one can lose positivity at any CFL number,
+  while resolved blasts complete at 0.8. Converging shocks complete at 0.9 at a
+  planar wall and a cylindrical axis, and at a spherical origin from a warm
+  start; and
+- the singular start of spherical Noh completes at the default CFL number with
+  a plateau 18% low, so a converging spherical calculation should start from a
+  resolved shock.
 
 ## Verifying a new scientific calculation
 

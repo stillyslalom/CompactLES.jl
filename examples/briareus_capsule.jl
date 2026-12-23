@@ -99,8 +99,9 @@ end
 s0 = shell(solver, Q)
 best = Ref((v=0.0, t=0.0, mS=s0.mS, mC=s0.mC, KE=0.0))
 # One run! call; a callback samples the shell every 20 ps and stops the run well past
-# peak velocity. The retries (StepControl) recover the first shock's convergence on the
-# origin near 7.3 ns, which collapses the timestep once at CFL 0.4.
+# peak velocity. The retries (StepControl) recovered the first shock's convergence on the
+# origin near 7.3 ns, which collapsed the timestep once at CFL 0.4. That run predates the
+# present form of the artificial bulk stress at the origin (docs/src/explanation/geometry.md).
 sample = (solver, Q) -> begin
     s = shell(solver, Q)
     -s.v > best[].v && (best[] = (v=-s.v, t=solver.t, mS=s.mS, mC=s.mC, KE=s.KE))

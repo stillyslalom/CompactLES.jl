@@ -93,8 +93,10 @@
 # went from 5.1403 to 5.1408, and spherical Noh from plateau 62.581, wall
 # deficit 25.3% and pre-shock L1 1.93e-3 to 62.598, 26.0% and 1.90e-3. R_s,
 # the shock position and the counts of inadmissible cells held to the digits
-# printed, and the planar and cylindrical rows are bit-identical. No guard
-# moved.
+# printed, and the planar and cylindrical rows are bit-identical. The rate
+# `max_rate` charges for the shear stress on a spherical grid then moved the
+# last digit of the first and the last of these, to 5.1409 and 1.88e-3. No
+# guard moved.
 #
 # Every row was re-measured when the default filter strength went from
 # αf = 0.45 to 0.47, and both STORED references were regenerated with it.
@@ -284,14 +286,12 @@
 # them are in reference/CALIBRATION_APPENDIX.md.
 #
 #   * The Noh cases run at cfl 0.15, the value they were calibrated at. The
-#     planar wall and the cylindrical axis complete from cfl 0.9 now that
-#     run! sizes the first step from the initial data's artificial
-#     coefficients; the spherical origin is limited to 0.5 by an excursion
-#     of the origin cell near t = 0.39, which StepControl(retries = 4)
-#     recovers. reference/CALIBRATION_APPENDIX.md has the ladders.
-#   * The singular t = 0 start of spherical Noh completes at cfl 0.15 and not
-#     at 0.2, and returns a plateau 18% low; a top-hat blast at the origin
-#     completes at 0.2. The cylindrical axis takes both at 0.5.
+#     planar wall, the cylindrical axis and the warm-started spherical origin
+#     complete from cfl 0.9. reference/CALIBRATION_APPENDIX.md has the ladders.
+#   * The singular t = 0 start of spherical Noh completes at the default CFL
+#     number and returns a plateau 18% low at any, so the case starts warm. A
+#     sharp-edged top-hat blast at the origin with a radius below about nine
+#     spacings can fail at any CFL number.
 #
 # --- What has been checked against something other than this code ------------
 #

@@ -1,0 +1,251 @@
+
+largest eigenvalue λ h_r² of unit ν, the rates × h_r², and the CFL ceilings
+                                         λ       2Σ1/h²   +1.2/r²  ceilings
+C6   shear origin, r                     -27.38       2.00       6.80     0.34     1.16
+C6   shear origin, r-θ 24x12            -492.36     118.72     123.52     1.12     1.17
+C6   shear origin, r-θ 24x24           -1922.84     468.89     473.69     1.14     1.15
+C6   shear origin, r-φ 24x12            -103.42      31.18      35.98     1.40     1.62
+C6   shear origin, 3-D 16x12x12        -6285.05    1831.49    1836.29     1.36     1.36
+C6   shear origin, 3-D 16x12x24       -20664.45    6969.78    6974.58     1.57     1.57
+C6   shear shell, r, r_in = 0.5h         -24.47       2.00       6.80     0.38     1.29
+C6   shear shell, r, r_in = 1h            -9.97       2.00       3.20     0.93     1.49
+C6   shear shell, r, r_in = 2h            -5.25       2.00       2.30     1.77     2.04
+C6   shear shell, r, r_in = 4h            -5.22       2.00       2.07     1.78     1.85
+C6   shear poles, r-θ, r_in = 0.5h      -866.64     209.51     214.31     1.13     1.15
+C6   shear poles, r-θ, r_in = 0.4h     -1536.31     370.90     379.43     1.12     1.15
+C6   shear poles, 3-D, r_in = 0.5h    -11148.96    3246.81    3251.61     1.36     1.36
+C10  shear origin, r                     -52.93       2.00       6.80     0.18     0.60
+C10  shear origin, r-θ 24x12            -578.80     118.72     123.52     0.96     0.99
+C10  shear origin, r-θ 24x24           -2193.21     468.89     473.69     1.00     1.01
+C10  shear origin, r-φ 24x12            -148.23      31.18      35.98     0.98     1.13
+C10  shear origin, 3-D 16x12x12        -8124.75    1831.49    1836.29     1.05     1.05
+C10  shear origin, 3-D 16x12x24       -26857.53    6969.78    6974.58     1.21     1.21
+C10  shear shell, r, r_in = 0.5h         -24.90       2.00       6.80     0.37     1.27
+C10  shear shell, r, r_in = 1h           -10.12       2.00       3.20     0.92     1.47
+C10  shear shell, r, r_in = 2h            -7.12       2.00       2.30     1.31     1.50
+C10  shear shell, r, r_in = 4h            -7.08       2.00       2.07     1.32     1.37
+C10  shear poles, r-θ, r_in = 0.5h      -985.44     209.51     214.31     0.99     1.01
+C10  shear poles, r-θ, r_in = 0.4h     -1746.32     370.90     379.43     0.99     1.01
+C10  shear poles, 3-D, r_in = 0.5h    -14407.11    3246.81    3251.61     1.05     1.05
+C6   bulk  origin, r                      -4.09       2.00       6.80     2.28     7.75
+C6   bulk  origin, r-θ 24x12            -256.86     118.72     123.52     2.15     2.24
+C6   bulk  origin, r-θ 24x24            -981.01     468.89     473.69     2.23     2.25
+C6   bulk  origin, r-φ 24x12             -86.57      31.18      35.98     1.68     1.94
+C6   bulk  origin, 3-D 16x12x12        -3482.07    1831.49    1836.29     2.45     2.46
+C6   bulk  origin, 3-D 16x12x24       -13597.97    6969.78    6974.58     2.39     2.39
+C6   bulk  shell, r, r_in = 0.5h         -30.63       2.00       6.80     0.30     1.03
+C6   bulk  shell, r, r_in = 1h            -8.74       2.00       3.20     1.07     1.71
+C6   bulk  shell, r, r_in = 2h            -3.97       2.00       2.30     2.34     2.70
+C6   bulk  shell, r, r_in = 4h            -3.93       2.00       2.07     2.37     2.46
+C6   bulk  poles, r-θ, r_in = 0.5h      -642.76     209.51     214.31     1.52     1.55
+C6   bulk  poles, r-θ, r_in = 0.4h     -1145.13     370.90     379.43     1.51     1.54
+C6   bulk  poles, 3-D, r_in = 0.5h     -6147.98    3246.81    3251.61     2.46     2.46
+C10  bulk  origin, r                      -5.54       2.00       6.80     1.68     5.72
+C10  bulk  origin, r-θ 24x12            -344.25     118.72     123.52     1.61     1.67
+C10  bulk  origin, r-θ 24x24           -1330.84     468.89     473.69     1.64     1.66
+C10  bulk  origin, r-φ 24x12            -103.21      31.18      35.98     1.41     1.62
+C10  bulk  origin, 3-D 16x12x12        -4689.94    1831.49    1836.29     1.82     1.82
+C10  bulk  origin, 3-D 16x12x24       -18082.42    6969.78    6974.58     1.80     1.80
+C10  bulk  shell, r, r_in = 0.5h         -31.15       2.00       6.80     0.30     1.02
+C10  bulk  shell, r, r_in = 1h            -8.94       2.00       3.20     1.04     1.67
+C10  bulk  shell, r, r_in = 2h            -5.37       2.00       2.30     1.73     1.99
+C10  bulk  shell, r, r_in = 4h            -5.32       2.00       2.07     1.75     1.82
+C10  bulk  poles, r-θ, r_in = 0.5h      -728.07     209.51     214.31     1.34     1.37
+C10  bulk  poles, r-θ, r_in = 0.4h     -1296.79     370.90     379.43     1.33     1.36
+C10  bulk  poles, 3-D, r_in = 0.5h     -8288.41    3246.81    3251.61     1.82     1.83
+
+shear stress on the radial line, ν = exp(−((r − r₀)/w)²), lengths in spacings
+C6   w = 1  r0 = 0.5  λ h²    -9.45  ceilings  0.99  3.35
+C6   w = 1  r0 = 1.5  λ h²   -20.11  ceilings  0.46  0.59
+C6   w = 1  r0 = 2.5  λ h²   -14.70  ceilings  0.63  0.69
+C6   w = 1  r0 = 3.5  λ h²    -7.63  ceilings  1.22  1.28
+C6   w = 1  r0 = 4.5  λ h²    -4.38  ceilings  2.13  2.19
+C6   w = 1  r0 = 6.0  λ h²    -3.00  ceilings  2.42  2.47
+C6   w = 2  r0 = 0.5  λ h²   -17.42  ceilings  0.53  1.82
+C6   w = 2  r0 = 1.5  λ h²   -23.93  ceilings  0.39  1.03
+C6   w = 2  r0 = 2.5  λ h²   -22.17  ceilings  0.42  0.53
+C6   w = 2  r0 = 3.5  λ h²   -14.82  ceilings  0.63  0.66
+C6   w = 2  r0 = 4.5  λ h²    -8.01  ceilings  1.16  1.20
+C6   w = 2  r0 = 6.0  λ h²    -3.83  ceilings  2.29  2.33
+C6   w = 3  r0 = 0.5  λ h²   -21.61  ceilings  0.43  1.47
+C6   w = 3  r0 = 1.5  λ h²   -25.48  ceilings  0.37  1.11
+C6   w = 3  r0 = 2.5  λ h²   -24.76  ceilings  0.38  0.82
+C6   w = 3  r0 = 3.5  λ h²   -20.00  ceilings  0.47  0.58
+C6   w = 3  r0 = 4.5  λ h²   -13.63  ceilings  0.68  0.70
+C6   w = 3  r0 = 6.0  λ h²    -5.96  ceilings  1.52  1.55
+C6   w = 4  r0 = 0.5  λ h²   -23.71  ceilings  0.39  1.34
+C6   w = 4  r0 = 1.5  λ h²   -26.21  ceilings  0.36  1.14
+C6   w = 4  r0 = 2.5  λ h²   -25.83  ceilings  0.36  0.95
+C6   w = 4  r0 = 3.5  λ h²   -22.75  ceilings  0.41  0.79
+C6   w = 4  r0 = 4.5  λ h²   -17.96  ceilings  0.52  0.65
+C6   w = 4  r0 = 6.0  λ h²   -10.34  ceilings  0.89  0.90
+C10  w = 1  r0 = 0.5  λ h²    -9.94  ceilings  0.94  3.19
+C10  w = 1  r0 = 1.5  λ h²   -27.86  ceilings  0.33  0.42
+C10  w = 1  r0 = 2.5  λ h²   -26.97  ceilings  0.35  0.38
+C10  w = 1  r0 = 3.5  λ h²   -19.07  ceilings  0.49  0.51
+C10  w = 1  r0 = 4.5  λ h²   -12.33  ceilings  0.76  0.78
+C10  w = 1  r0 = 6.0  λ h²    -6.73  ceilings  1.08  1.10
+C10  w = 2  r0 = 0.5  λ h²   -24.52  ceilings  0.38  1.29
+C10  w = 2  r0 = 1.5  λ h²   -37.26  ceilings  0.25  0.66
+C10  w = 2  r0 = 2.5  λ h²   -40.28  ceilings  0.23  0.29
+C10  w = 2  r0 = 3.5  λ h²   -33.49  ceilings  0.28  0.29
+C10  w = 2  r0 = 4.5  λ h²   -23.32  ceilings  0.40  0.41
+C10  w = 2  r0 = 6.0  λ h²   -11.75  ceilings  0.74  0.76
+C10  w = 3  r0 = 0.5  λ h²   -33.59  ceilings  0.28  0.94
+C10  w = 3  r0 = 1.5  λ h²   -42.68  ceilings  0.22  0.66
+C10  w = 3  r0 = 2.5  λ h²   -45.64  ceilings  0.20  0.44
+C10  w = 3  r0 = 3.5  λ h²   -41.69  ceilings  0.22  0.28
+C10  w = 3  r0 = 4.5  λ h²   -33.15  ceilings  0.28  0.29
+C10  w = 3  r0 = 6.0  λ h²   -19.13  ceilings  0.47  0.48
+C10  w = 4  r0 = 0.5  λ h²   -39.30  ceilings  0.24  0.81
+C10  w = 4  r0 = 1.5  λ h²   -45.88  ceilings  0.20  0.65
+C10  w = 4  r0 = 2.5  λ h²   -48.24  ceilings  0.19  0.51
+C10  w = 4  r0 = 3.5  λ h²   -45.87  ceilings  0.20  0.39
+C10  w = 4  r0 = 4.5  λ h²   -39.65  ceilings  0.23  0.29
+C10  w = 4  r0 = 6.0  λ h²   -27.02  ceilings  0.34  0.35
+
+largest real part of the bulk operator, in units of β*/(ρh²)
+C6   24x12x1         2.8e-06
+C6   24x1x12         6.3e-04
+C6   10x10x10        2.1e-02
+C6   10x10x12        3.1e-07
+C10  24x12x1         1.7e-05
+C10  24x1x12         1.3e-03
+C10  10x10x10        2.9e-02
+C10  10x10x12        1.1e-08
+
+top-hat blasts of the Sedov deposit, to t = 0.2, no retries
+r0 = 0.10  w = 1  N = 256  energy x1    cfl 0.2  completes  1549 steps  peak 4.5028 at 0.4157  front 0.4263
+r0 = 0.10  w = 1  N = 256  energy x1    cfl 0.3  completes  1033 steps  peak 4.5035 at 0.4157  front 0.4263
+r0 = 0.10  w = 1  N = 256  energy x1    cfl 0.5  completes   621 steps  peak 4.5314 at 0.4157  front 0.4261
+r0 = 0.10  w = 1  N = 256  energy x1    cfl 0.8  completes   406 steps  peak 4.5770 at 0.4157  front 0.4258
+r0 = 0.10  w = 1  N = 256  energy x1    cfl 1.0  completes   327 steps  peak 4.6039 at 0.4157  front 0.4256
+r0 = 0.10  w = 1  N = 256  energy x1    cfl 1.2  fails at t = 0.0465, step 89
+r0 = 0.10  w = 1  N = 256  energy x1    cfl 1.5  fails at t = 0.0454, step 68
+r0 = 0.10  w = 1  N = 256  energy x1    cfl 1.8  fails at t = 0.0455, step 59
+r0 = 0.10  w = 1  N = 256  energy x1    cfl 2.0  fails at t = 0.0464, step 55
+r0 = 0.10  w = 4  N = 256  energy x1    cfl 0.2  completes  1285 steps  peak 4.4305 at 0.4250  front 0.4324
+r0 = 0.10  w = 4  N = 256  energy x1    cfl 0.3  completes   857 steps  peak 4.4294 at 0.4250  front 0.4324
+r0 = 0.10  w = 4  N = 256  energy x1    cfl 0.5  completes   516 steps  peak 4.4376 at 0.4250  front 0.4323
+r0 = 0.10  w = 4  N = 256  energy x1    cfl 0.8  completes   324 steps  peak 4.4408 at 0.4250  front 0.4321
+r0 = 0.10  w = 4  N = 256  energy x1    cfl 1.0  fails at t = 0.0498, step 91
+r0 = 0.10  w = 4  N = 256  energy x1    cfl 1.2  fails at t = 0.0497, step 72
+r0 = 0.10  w = 4  N = 256  energy x1    cfl 1.5  fails at t = 0.0499, step 57
+r0 = 0.10  w = 4  N = 256  energy x1    cfl 1.8  fails at t = 0.0498, step 54
+r0 = 0.10  w = 4  N = 256  energy x1    cfl 2.0  fails at t = 0.0494, step 45
+r0 = 0.03  w = 1  N = 256  energy x1    cfl 0.2  completes  3437 steps  peak 4.4952 at 0.4250  front 0.4330
+r0 = 0.03  w = 1  N = 256  energy x1    cfl 0.3  completes  2264 steps  peak 4.4953 at 0.4250  front 0.4330
+r0 = 0.03  w = 1  N = 256  energy x1    cfl 0.5  completes  1359 steps  peak 4.5090 at 0.4250  front 0.4329
+r0 = 0.03  w = 1  N = 256  energy x1    cfl 0.8  completes   886 steps  peak 4.5124 at 0.4250  front 0.4326
+r0 = 0.03  w = 1  N = 256  energy x1    cfl 1.0  fails at t = 0.00194, step 32
+r0 = 0.03  w = 1  N = 256  energy x1    cfl 1.2  fails at t = 0.00186, step 29
+r0 = 0.03  w = 1  N = 256  energy x1    cfl 1.5  fails at t = 0.000885, step 12
+r0 = 0.03  w = 1  N = 256  energy x1    cfl 1.8  fails at t = 0.000709, step 7
+r0 = 0.03  w = 1  N = 256  energy x1    cfl 2.0  fails at t = 0.00106, step 10
+a sharp edge, a hundredfold energy, and twice the nodes
+r0 = 0.10  w = 0  N = 256  energy x1    cfl 0.5  completes   648 steps  peak 4.4383 at 0.4110  front 0.4223
+r0 = 0.10  w = 1  N = 256  energy x100  cfl 0.5  completes   621 steps  peak 4.5317 at 0.4157  front 0.4261
+r0 = 0.10  w = 1  N = 512  energy x1    cfl 0.5  completes  1433 steps  peak 5.0986 at 0.4188  front 0.4232
+r0 = 0.03  w = 0  N = 256  energy x1    cfl 0.5  completes  1427 steps  peak 4.5552 at 0.4016  front 0.4119
+r0 = 0.03  w = 1  N = 256  energy x100  cfl 0.5  completes  1359 steps  peak 4.5090 at 0.4250  front 0.4329
+r0 = 0.03  w = 1  N = 512  energy x1    cfl 0.5  completes  3405 steps  peak 5.1933 at 0.4211  front 0.4260
+
+completion against the deposit's radius in spacings, N = 256, no retries
+w  r0/h    cfl 0.5  cfl 0.4  cfl 0.3  cfl 0.2  cfl 0.1  cfl 0.05 
+0  5       yes      yes      yes      yes      yes      no       
+0  6       yes      yes      yes      yes      no       no       
+0  6.5     yes      yes      yes      yes      no       no       
+0  7       yes      no       no       no       no       yes      
+0  7.5     yes      no       no       no       no       yes      
+0  8       yes      yes      yes      no       no       no       
+0  8.5     yes      yes      yes      no       no       no       
+0  9       yes      yes      yes      yes      yes      yes      
+0  10      yes      yes      yes      yes      yes      yes      
+0  12      yes      yes      yes      yes      yes      yes      
+0  16      yes      yes      yes      yes      yes      yes      
+1  4.5     no       no       no       no       no       no       
+1  4.8     no       yes      yes      yes      yes      yes      
+1  4.9     yes      yes      yes      yes      yes      yes      
+1  5       no       no       no       yes      no       no       
+1  5.2     no       no       no       no       no       no       
+1  5.5     no       no       no       no       no       no       
+1  5.7     yes      no       no       no       no       no       
+1  5.8     yes      yes      no       no       no       no       
+1  5.9     yes      yes      yes      no       no       no       
+1  6       yes      yes      yes      yes      no       no       
+1  6.1     yes      yes      yes      yes      yes      yes      
+1  6.5     yes      yes      yes      yes      yes      yes      
+1  7       yes      yes      yes      yes      yes      yes      
+1  8       yes      yes      yes      yes      yes      yes      
+1  10      yes      yes      yes      yes      yes      yes      
+1  12      yes      yes      yes      yes      yes      yes      
+4  5       yes      yes      yes      yes      yes      yes      
+4  6       yes      yes      yes      yes      yes      yes      
+4  8       yes      yes      yes      yes      yes      yes      
+4  10      yes      yes      yes      yes      yes      yes      
+
+spherical Noh to t = 0.6, N = 256, no retries
+warm, t0 = 0.3         cfl 0.20  completes plateau/exact 0.9781  deficit 26%  shock 0.2089  pre-shock L1 1.88e-03
+warm, t0 = 0.3         cfl 0.30  completes plateau/exact 0.9781  deficit 26%  shock 0.2089  pre-shock L1 1.88e-03
+warm, t0 = 0.3         cfl 0.50  completes plateau/exact 0.9781  deficit 26%  shock 0.2089  pre-shock L1 1.90e-03
+warm, t0 = 0.3         cfl 0.80  completes plateau/exact 0.9782  deficit 26%  shock 0.2089  pre-shock L1 2.65e-03
+warm, t0 = 0.3         cfl 1.00  completes plateau/exact 0.9782  deficit 27%  shock 0.2088  pre-shock L1 4.09e-03
+warm, t0 = 0.3         cfl 1.20  completes plateau/exact 0.9782  deficit 26%  shock 0.2089  pre-shock L1 5.20e-03
+warm, t0 = 0.3         cfl 1.50  completes plateau/exact 0.9782  deficit 28%  shock 0.2088  pre-shock L1 7.76e-03
+warm, t0 = 0.3         cfl 1.80  completes plateau/exact 0.9780  deficit 44%  shock 0.2089  pre-shock L1 1.20e-02
+warm, t0 = 0.3         cfl 2.00  fails at t = 0.0883, step 22
+cold, t0 = 0           cfl 0.15  completes plateau/exact 0.8225  deficit 77%  shock 0.2151  pre-shock L1 2.32e-03
+cold, t0 = 0           cfl 0.20  completes plateau/exact 0.8224  deficit 77%  shock 0.2151  pre-shock L1 2.31e-03
+cold, t0 = 0           cfl 0.30  completes plateau/exact 0.8223  deficit 77%  shock 0.2151  pre-shock L1 2.16e-03
+cold, t0 = 0           cfl 0.50  completes plateau/exact 0.8223  deficit 77%  shock 0.2151  pre-shock L1 2.25e-03
+cold, t0 = 0           cfl 0.80  fails at t = 0.00204, step 16
+cold, t0 = 0           cfl 1.00  fails at t = 0.0107, step 13
+cold, t0 = 0           cfl 1.20  completes plateau/exact 0.8233  deficit 80%  shock 0.2151  pre-shock L1 5.57e-03
+cold, t0 = 0           cfl 1.50  fails at t = 0.00213, step 2
+cold, t0 = 0           cfl 1.80  fails at t = 0.00471, step 4
+cold, t0 = 0           cfl 2.00  fails at t = 0.00102, step 3
+warm, :d8              cfl 0.20  completes plateau/exact 0.9978  deficit 29%  shock 0.2072  pre-shock L1 2.26e-03
+warm, :d8              cfl 0.30  completes plateau/exact 0.9977  deficit 29%  shock 0.2072  pre-shock L1 2.26e-03
+warm, :d8              cfl 0.50  completes plateau/exact 0.9974  deficit 27%  shock 0.2072  pre-shock L1 2.23e-03
+warm, :d8              cfl 0.80  completes plateau/exact 0.9973  deficit 28%  shock 0.2072  pre-shock L1 5.49e-03
+warm, :d8              cfl 1.00  completes plateau/exact 0.9975  deficit 32%  shock 0.2072  pre-shock L1 7.90e-03
+warm, :d8              cfl 1.20  completes plateau/exact 0.9976  deficit 34%  shock 0.2072  pre-shock L1 1.08e-02
+warm, :d8              cfl 1.50  completes plateau/exact 0.9978  deficit 29%  shock 0.2070  pre-shock L1 1.67e-02
+warm, :d8              cfl 1.80  completes plateau/exact 0.9983  deficit 2%  shock 0.2070  pre-shock L1 1.78e-02
+warm, :d8              cfl 2.00  fails at t = 0.0859, step 19
+warm, :compact         cfl 0.20  completes plateau/exact 0.9768  deficit 27%  shock 0.2089  pre-shock L1 1.64e-03
+warm, :compact         cfl 0.30  completes plateau/exact 0.9767  deficit 26%  shock 0.2089  pre-shock L1 1.63e-03
+warm, :compact         cfl 0.50  completes plateau/exact 0.9767  deficit 26%  shock 0.2090  pre-shock L1 1.63e-03
+warm, :compact         cfl 0.80  completes plateau/exact 0.9762  deficit 26%  shock 0.2090  pre-shock L1 1.64e-03
+warm, :compact         cfl 1.00  completes plateau/exact 0.9765  deficit 26%  shock 0.2090  pre-shock L1 1.71e-03
+warm, :compact         cfl 1.20  completes plateau/exact 0.9740  deficit 22%  shock 0.2092  pre-shock L1 1.94e-03
+warm, :compact         cfl 1.50  completes plateau/exact 0.9654  deficit 65%  shock 0.2093  pre-shock L1 4.78e-03
+warm, :compact         cfl 1.80  fails at t = 0.0344, step 10
+warm, :compact         cfl 2.00  fails at t = 0.0526, step 16
+
+retries = 4, the CFL number accepted
+blast r0 = 0.1, w = 1, N = 256, from cfl 1.2: completes at 0.600 in 440 steps
+blast r0 = 0.1, w = 4, N = 256, from cfl 1.2: completes at 0.600 in 384 steps
+blast r0 = 0.03, w = 1, N = 256, from cfl 1.2: completes at 0.600 in 1176 steps
+blast r0 = 0.1, w = 1, N = 64, from cfl 0.5: fails at t = 0.0232, step 57
+blast r0 = 0.03, w = 1, N = 128, from cfl 0.5: fails at t = 0.00171, step 97
+Noh from t0 = 0.3, cfl 2.0: completes at 1.000 in 160 steps, plateau/exact 0.9782
+Noh from t0 = 0.3, cfl 2.4: completes at 1.200 in 133 steps, plateau/exact 0.9782
+Noh from t0 = 0.0, cfl 0.8: completes at 0.400 in 814 steps, plateau/exact 0.8222
+Noh from t0 = 0.0, cfl 1.5: completes at 0.750 in 431 steps, plateau/exact 0.8230
+
+the largest CFL number of the ladder below the first failure, warm start
+C_beta = 0.25, species_d8: 1.2 (plateau/exact 1.0101)
+C_beta = 0.25, d8: 0.3 (plateau/exact 1.0233)
+C_beta = 0.5, species_d8: 1.5 (plateau/exact 0.9938)
+C_beta = 0.5, d8: 1.2 (plateau/exact 1.0109)
+C_beta = 1.0, species_d8: 1.8 (plateau/exact 0.9780)
+C_beta = 1.0, d8: 1.8 (plateau/exact 0.9983)
+C_beta = 2.0, species_d8: 2.0 (plateau/exact 0.9618)
+C_beta = 2.0, d8: 1.5 (plateau/exact 0.9821)
+C_beta = 4.0, species_d8: 2.0 (plateau/exact 0.9446)
+C_beta = 4.0, d8: 1.5 (plateau/exact 0.9638)
+C_mu = 0.002: 1.8 (plateau/exact 0.9780)
+C_mu = 0.008: 1.5 (plateau/exact 0.9788)
+C_mu = 0.02: 1.8 (plateau/exact 0.9797)
+C_mu = 0.05: 1.8 (plateau/exact 0.9822)
