@@ -117,7 +117,9 @@ kg/mol; it is never entered independently of the coefficients.
   it to read another file in the same fixed-column CEA format.
 - `reference`: enthalpy gauge. The default `:sensible` shifts every interval's
   `b1` by the same constant so `h(T_ref) = 0`, reducing cancellation in
-  non-reacting flow. Use `:formation` to preserve the tabulated gauge.
+  non-reacting flow. Use `:formation` to preserve the tabulated gauge. The
+  artificial conductivity of a [`Nasa9Mixture`](@ref) does not depend on the
+  choice.
 - `T_ref`: positive reference temperature for the sensible-enthalpy shift.
   Default: `298.15` K. It does not alter coefficients when
   `reference=:formation`, but it must still be positive.

@@ -205,8 +205,9 @@ end
 #
 #   Derived fields. `_record_fields` also drops fields computed from others at
 #   construction (an `IdealMixture`'s coefficient vectors, a `Nasa9Mixture`'s
-#   interval table and seed values), which would repeat a difference or, where
-#   the derivation calls `log`, could differ in the last bit between builds.
+#   interval table, seed values and energy zeros), which would repeat a
+#   difference or, where the derivation calls `log`, could differ in the last
+#   bit between builds.
 #
 # The groups divide into two classes. `thermodynamics` (the EOS, its model
 # identity, the species order) and `layout` (the equation set, the precision,

@@ -51,7 +51,10 @@ it from explicit [`Nasa9Species`](@ref) records when supplying a custom table.
 gas constants from molar mass. Its default `reference=:sensible` shifts the
 enthalpy gauge so each species has zero enthalpy at 298.15 K. Use
 `reference=:formation` when absolute formation enthalpy is required by a model
-that interprets it.
+that interprets it. The choice does not enter a non-reacting flow: the energy
+zeros of the species are removed from the energy the artificial conductivity is
+sensed on, since they would otherwise appear as a jump at every composition
+gradient.
 
 The database fit has finite temperature intervals. Extrapolating far outside
 them is not a validated thermodynamic model even if polynomial evaluation

@@ -1212,7 +1212,7 @@ function _compute_artificial!(f, eos, art, eqi, Q, @nospecialize(ops),
     _sense_stage!(f, art, slots)
     _strain_sensed(art) && exchange_halos!(slots[1], decomp)
     _dilatation_sensed(art) && exchange_halos!(slots[2], decomp)
-    _detect_stage!(f, art, eqi, Q, ops, slots, false)
+    _detect_stage!(f, eos, art, eqi, Q, ops, slots, false)
     _mask_sensors!(ops, sync, mask_child)
     for d in 1:3
         decomp.active[d] && _smooth_sensors!(ops, sync, d)
@@ -1255,9 +1255,11 @@ end
 # components (`_velocity_sensor!`), and β* from the dilatation
 # (`_dilatation_point!`). The κ* sensor is Σ_d Δ_d |D_d e|; κ* = C_κ ·
 # scale(EOS) · sensor, with the scale ρc/T_ion for the gas models. Internal
-# energy comes straight from Q, so the sensor itself is EOS-agnostic; the
-# scale is an EOS query (see the note in physics.jl on why it is the weaker of
-# the two abstractions and what it is still singular in).
+# energy comes straight from Q, less the species' energy zeros where the EOS
+# declares any (`energy_gauge`), so that the sensor does not read the enthalpy
+# reference as structure at a composition gradient; the scale is an EOS query
+# (see the note in physics.jl on why it is the weaker of the two abstractions
+# and what it is still singular in).
 #
 # Per-species D*_k = c · G[max(C_D Σ_d Δ_d |D_d Y_k|, C_Y Δ_g (Y_k's excursion
 # outside [0, 1] beyond Y_tolerance))]. The bound is folded into the ringing
@@ -1268,7 +1270,7 @@ end
 # despite unequal D_k. Only meaningful with more than one species. Under
 # `species_flux = :partial_density` or `:bulk` one sensor serves every species
 # (`_bulk_species_sensor!`).
-function _detect_stage!(f, art, eqi, Q, @nospecialize(ops), slots, ghosts::Bool)
+function _detect_stage!(f, eos, art, eqi, Q, @nospecialize(ops), slots, ghosts::Bool)
     n_species, _, i_energy, (m1, m2, m3) = eqi
     decomp = f.decomp
     o1, o2, o3 = decomp.n_halo_d
@@ -1280,6 +1282,11 @@ function _detect_stage!(f, art, eqi, Q, @nospecialize(ops), slots, ghosts::Bool)
     nxf, nyf, nzf = padded_extent(decomp)
     pointwise!(_internal_energy_point!, f.tmp_a, nxf, nyf, nzf,
                f.tmp_a, Q, f.rho, m1, m2, m3, i_energy)
+    # A pass of its own, so that without energy zeros to remove the sensed
+    # energy keeps every bit of the stored one.
+    has_energy_gauge(eos) &&
+        pointwise!(_energy_gauge_point!, f.tmp_a, nxf, nyf, nzf,
+                   f.tmp_a, eos, Q, f.rho, n_species)
     exchange_halos!(f.tmp_a, decomp)
     _detect!(slots[3], f.tmp_a, ops, 1, true)
     n_species > 1 || return nothing
@@ -1509,6 +1516,18 @@ end
         ke = (Q[i,j,k,m1]^2 + Q[i,j,k,m2]^2 + Q[i,j,k,m3]^2) /
              (oftype(ρ, 2) * ρ)
         tmp_a[i, j, k] = (Q[i, j, k, i_energy] - ke) / ρ
+    end
+    return nothing
+end
+
+@inline function _energy_gauge_point!(tmp_a, eos, Q, rho, n_species, i, j, k)
+    @inbounds begin
+        ρ = positive_floor(rho[i, j, k])
+        zero_point = zero(ρ)
+        for sp in 1:n_species
+            zero_point += Q[i, j, k, sp] * energy_gauge(eos, sp)
+        end
+        tmp_a[i, j, k] -= zero_point / ρ
     end
     return nothing
 end

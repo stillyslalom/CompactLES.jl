@@ -817,7 +817,8 @@ end
     # internal energies at the interface.
     function level_case(backend)
         N = 72
-        eos = Nasa9Mixture(["N2", "CO2"])
+        # The formation reference adds the energy-zero pass of the κ* sensor.
+        eos = Nasa9Mixture(["N2", "CO2"]; reference=:formation)
         s = build_solver(
             Problem(domain=((0.0, 0.1), (0.0, 1.0), (0.0, 1.0)), eos=eos,
                     bcs=(per, per, per), transport=ConstantTransport(mu0=2e-5), ic=nothing),
@@ -1103,7 +1104,8 @@ const POINTWISE_BODIES = (
     :_copy_interior_point!, :_delta4_interior_point!, :_delta4_point!,
     :_delta4_signed_point!,
     :_dilatation_point!, :_edge_fill_point!,
-    :_edge_fill_z_point!, :_energy_split_point!, :_extrapolation_point!,
+    :_edge_fill_z_point!, :_energy_gauge_point!, :_energy_split_point!,
+    :_extrapolation_point!,
     :_face_pick_point!,
     :_face_put_point!, :_face_save_point!, :_fill_fallback_point!,
     :_fine_shell_point!, :_fluxes_point!, :_fold_fill_point!, :_fold_fill_z_point!,

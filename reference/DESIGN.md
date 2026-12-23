@@ -766,8 +766,9 @@ Concretely, `compute_artificial!`:
   μ\* = C_μ·ρ·sensor and β\* = C_β·ρ·sensor. Directions combine by Σ_d or,
   under `ArtificialProperties.reduction = :max`, by Pyranda's MAX;
   the two are the same operation in one dimension.
-- Computes the internal energy directly from `Q` (EOS-agnostic), takes its δ⁴
-  sensor, smooths, and sets κ\* = C_κ·(ρc/T_ion)·sensor.
+- Computes the internal energy directly from `Q`, less the species' energy zeros
+  where the EOS declares any (`energy_gauge`), takes its δ⁴ sensor, smooths, and
+  sets κ\* = C_κ·(ρc/T_ion)·sensor.
 - For each species, takes the species detector's sensor of Y_k, smooths, and sets
   D\*_k = C_D·c·sensor_k under `ArtificialProperties.species_flux = :fickian`; under the
   default `:partial_density` and under `:bulk`, one diffusivity D_b for the
@@ -1283,6 +1284,10 @@ is checked there as well as serially.
   index, for the shared-D_b species channels' sensor
 - `state_admissibility(eos, ρ, e, Yat, n_species)` → whether a point lies in the
   model's thermodynamic domain, as flags (see below)
+- `has_energy_gauge(eos)`, `energy_gauge(eos, k)` → optionally, the zero of
+  species k's energy, which the κ\* sensor removes: a constant added to one
+  species' enthalpy acts on nothing in a non-reacting flow, and in the sensed
+  energy it would appear as a jump at every composition gradient
 
 Three implementations exercise the contract: `IdealMixture` (per-species γ_k
 and R_k), `Nasa9Mixture` (piecewise temperature-dependent cp), and

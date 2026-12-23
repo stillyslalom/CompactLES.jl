@@ -209,7 +209,7 @@ function _unit_sensed!(ps, Q, prepared::Bool)
     return nothing
 end
 function _unit_detect!(ps, Q, mask_child::Bool)
-    _detect_stage!(patch_fields(ps), ps.art, equation_layout(ps.equations), Q, ps,
+    _detect_stage!(patch_fields(ps), ps.eos, ps.art, equation_layout(ps.equations), Q, ps,
                    _sensor_slots(ps, LevelSensors()), true)
     _mask_sensors!(ps, LevelSensors(), mask_child)
     return nothing

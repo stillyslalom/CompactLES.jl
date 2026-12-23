@@ -25,6 +25,7 @@ Subtype [`EOS`](@ref) and implement the following methods:
 | `eos_dphi_dY(eos, k, rho, p, T_ion, cp_mix)` | Composition derivative of `eos_phi` |
 | `eos_denergy_drho(eos, k, rho, p, T_ion, cp_mix)` | Energy carried by a change of the partial density of species `k` at fixed pressure, beyond the two terms above; required on an NSCBC face |
 | `artificial_conductivity_scale(eos, rho, c, T_ion, cp_mix)` | Conductivity scale per artificial sensor |
+| `CompactLES.has_energy_gauge(eos)`, `CompactLES.energy_gauge(eos, k)` | Optional: the energy zero of species `k`, removed from the artificial-conductivity sensor |
 | `wall_internal_energy(eos, Q, I, n_species, Twall)` | Internal energy at an isothermal wall |
 | `state_admissibility(eos, rho, e, Yat, n_species)` | Whether a point lies in the model's thermodynamic domain; [`setup`](@ref) calls it on the initial state |
 | `CompactLES.mole_fraction(eos, k, Y, I, n_species)` | Mole fraction of species `k`, read by the shared artificial species diffusivity of a multispecies run |
@@ -57,6 +58,8 @@ eos_phi
 eos_dphi_dY
 eos_denergy_drho
 artificial_conductivity_scale
+has_energy_gauge
+energy_gauge
 wall_internal_energy
 ```
 

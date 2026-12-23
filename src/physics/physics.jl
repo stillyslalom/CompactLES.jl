@@ -34,6 +34,10 @@
 #   artificial_conductivity_scale(eos,   κ* per unit sensor in
 #                          ρ, c,         compute_artificial!
 #                          T_ion, cp)
+#   has_energy_gauge(eos),               whether the zeros of the species
+#   energy_gauge(eos, k)                 energies are to be removed from the κ*
+#                                        sensor's input, and that of species k.
+#                                        Optional: `false` by default.
 #   wall_internal_energy(eos, Q, I,      ρe at a wall held at Twall (boundary.jl)
 #                        n_species, Twall)
 #   mole_fraction(eos, k, Y, I,          mole fraction X_k at index I from the
@@ -171,6 +175,28 @@ Return the EOS-dependent factor multiplying the artificial-conductivity sensor.
 Custom [`EOS`](@ref) implementations provide this hook.
 """
 function artificial_conductivity_scale end
+
+"""
+    has_energy_gauge(eos) -> Bool
+
+Whether the artificial-conductivity sensor subtracts [`energy_gauge`](@ref)
+from the internal energy it is built from. The default is `false`, for an
+[`EOS`](@ref) whose species energies share one zero to the accuracy the sensor
+needs, and the energy is then sensed as stored.
+"""
+has_energy_gauge(::EOS) = false
+
+"""
+    energy_gauge(eos, k)
+
+The constant that places the zero of species `k`'s specific internal energy,
+defined where [`has_energy_gauge`](@ref) is `true`. Adding a constant to a
+species' enthalpy leaves a non-reacting flow unchanged but gives the mixture
+energy a jump at every composition gradient, so the artificial-conductivity
+sensor takes `e - Σ_k Y_k energy_gauge(eos, k)`, which such a constant does not
+enter. Evaluated per point on the device form of the EOS.
+"""
+function energy_gauge end
 
 """
     wall_internal_energy(eos, Q, I, n_species, Twall)
@@ -828,6 +854,11 @@ every setting, since successful evaluation of the polynomial is not evidence
 that the state lies in the model's domain. The setting is part of a
 checkpoint's thermodynamics record, so a checkpoint loads only into a mixture
 with the same `extrapolate`.
+
+The enthalpy gauge of the records does not enter the artificial conductivity:
+where the species' energy zeros differ, as they do under
+`read_nasa9(...; reference = :formation)`, its sensor removes them
+(`CompactLES.energy_gauge`).
 """
 struct Nasa9Mixture{T} <: EOS
     sp::Vector{Nasa9Species{T}}
@@ -839,6 +870,9 @@ struct Nasa9Mixture{T} <: EOS
     # per-species fits behind it need evaluating only once per mixture.
     e_guess::Vector{T}
     cv_guess::Vector{T}
+    # The energy zero of each species (`_nasa9_energy_gauge`), zero throughout
+    # where the records' own zeros agree.
+    gauge::Vector{T}
     # Every species' intervals in one isbits matrix, column k holding species
     # k's in order, padded to the longest count by repeating its last interval,
     # which leaves the interval search's result unchanged. The per-point
@@ -852,6 +886,39 @@ function _nasa9_interval_table(sp::Vector{Nasa9Species{T}}) where {T}
     width = maximum(length(x.intervals) for x in sp)
     return Nasa9Interval{T}[x.intervals[min(i, length(x.intervals))]
                             for i in 1:width, x in sp]
+end
+
+# The specific energies that `energy_gauge` returns: h_k at 298.15 K, the
+# temperature at which the default `:sensible` records of `read_nasa9` are
+# zero. A record of one interval of constant cp is measured from zero
+# temperature instead, the zero e = cv T of an `IdealSpecies` and of
+# `nasa9_constant_cp`, whose temperatures need not be kelvins. The single
+# interval tells such a record from the table's monatomic ions and the electron,
+# which are constant in each of three and are shifted like every other record.
+# A constant added to a record's enthalpy adds to its entry here under either
+# rule.
+#
+# The shift of a `:sensible` record leaves h(298.15 K) at round-off of the
+# fit's terms, not at zero. An entry below the tolerance is therefore stored as
+# zero, and the sensor of a mixture of default records then reads the stored
+# energy unchanged. A common constant of one species cancels in every
+# difference, so a single species takes none.
+function _nasa9_energy_gauge(::Type{T}, species) where {T}
+    T_ref = 298.15
+    gauge = map(species) do item
+        interval = _nasa9_interval(item, T_ref)
+        analytic = length(item.intervals) == 1 &&
+                   all(i -> i == 3 || iszero(interval.a[i]), 1:7)
+        analytic && return T(item.R * interval.b1)
+        # The polynomial itself, as in `_nasa9_reference`: most records begin at
+        # 300 K, and the linear extension below that is not zero here.
+        h_over_R = _nasa9_h_over_R(interval, T_ref)
+        cp_over_R = _nasa9_cp_over_R(interval, T_ref)
+        tolerance = max(1e-9, 1000 * eps(typeof(item.R)))
+        return abs(h_over_R) <= tolerance * cp_over_R * T_ref ? zero(T) :
+               T(item.R * h_over_R)
+    end
+    return length(species) == 1 ? T[0] : T[g for g in gauge]
 end
 
 function _nasa9_mixture(::Type{T}, species; T_guess=300.0,
@@ -869,7 +936,7 @@ function _nasa9_mixture(::Type{T}, species; T_guess=300.0,
     e_guess = T[x.R * h - x.R * Tg for (x, (h, _)) in zip(sp, seed)]
     cv_guess = T[x.R * cp - x.R for (x, (_, cp)) in zip(sp, seed)]
     return Nasa9Mixture{T}(sp, [x.R for x in sp], Tg, extrapolate,
-                           e_guess, cv_guess, table)
+                           e_guess, cv_guess, _nasa9_energy_gauge(T, species), table)
 end
 
 function Nasa9Mixture(species::AbstractVector{<:Nasa9Species}; T_guess=300.0,
@@ -927,7 +994,7 @@ species_names(eos::Nasa9Mixture) = [x.name for x in eos.sp]
 # against tuples, with the same arithmetic.
 #
 # The mirror is a kernel argument, so its size counts against the backend's
-# kernel-parameter limit: 10 values per interval, 3 per species, in the
+# kernel-parameter limit: 10 values per interval, 4 per species, in the
 # coefficient type. Four species of three-interval fits come to about 1.1 kB
 # in Float64.
 struct Nasa9Table{I,W,N,L} <: AbstractMatrix{I}
@@ -943,6 +1010,7 @@ struct Nasa9MixtureCoeffs{T,N,Tab<:Nasa9Table}
     T_guess::T
     e_guess::NTuple{N,T}
     cv_guess::NTuple{N,T}
+    gauge::NTuple{N,T}
     intervals::Tab
     # `extrapolate` as the two questions the per-point code asks of it.
     linear::Bool
@@ -953,7 +1021,8 @@ function _nasa9_coeffs(eos::Nasa9Mixture{T}) where {T}
     W, N = size(eos.intervals)
     table = Nasa9Table{Nasa9Interval{T},W,N,W * N}((eos.intervals...,))
     return Nasa9MixtureCoeffs{T,N,typeof(table)}(
-        (eos.Rk...,), eos.T_guess, (eos.e_guess...,), (eos.cv_guess...,), table,
+        (eos.Rk...,), eos.T_guess, (eos.e_guess...,), (eos.cv_guess...,),
+        (eos.gauge...,), table,
         _nasa9_linear(eos), eos.extrapolate === :missing)
 end
 
@@ -967,6 +1036,9 @@ Adapt.adapt_structure(to, eos::Nasa9Mixture) = _nasa9_coeffs(eos)
 
 # The host `Nasa9Mixture` and its device mirror, which share every per-point method.
 const Nasa9Model = Union{Nasa9Mixture,Nasa9MixtureCoeffs}
+
+has_energy_gauge(eos::Nasa9Mixture) = any(!iszero, eos.gauge)
+@inline energy_gauge(eos::Nasa9Model, k::Int) = @inbounds eos.gauge[k]
 
 @inline function _nasa9_interval(species::Nasa9Species, T_ion)
     intervals = species.intervals

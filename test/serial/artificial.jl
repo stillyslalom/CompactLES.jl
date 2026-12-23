@@ -29,6 +29,43 @@
     @test all(isfinite, solver.D_art[1]) && all(isfinite, solver.D_art[2])
 end
 
+# A constant added to one species' enthalpy does not act on a non-reacting
+# flow, so κ* at an isothermal contact between two gases is the same under
+# either enthalpy reference, and under the default one the sensed energy is the
+# stored one.
+@testset "artificial conductivity does not depend on the enthalpy reference" begin
+    peak(eos) = begin
+        s = build_solver(
+            Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), eos=eos,
+                    bcs=(SlipWallBC(), PeriodicBC(), PeriodicBC()), ic=nothing),
+            Numerics(n_global=(65, 1, 1), art=ArtificialProperties(enabled=true)))
+        Q = allocate_state(s)
+        initialize!(s, Q, (x, y, z) -> begin
+            θ = tanh_blend(x, 0.5, 0.03)
+            Prim(Y=(1 - θ, θ), p=101325.0, T_ion=300.0)
+        end)
+        compute_rhs!(s, Q, zero(Q))
+        maximum(s.kappa_art)
+    end
+    names = ["CO2", "N2"]
+    sensible = Nasa9Mixture(names)
+    formation = Nasa9Mixture(names; reference=:formation)
+    @test peak(formation) ≈ peak(sensible) rtol = 1e-6
+    @test !CL.has_energy_gauge(sensible) && CL.has_energy_gauge(formation)
+    @test CL.energy_gauge(formation, 1) ≈ -393510.0 / 44.0095e-3 rtol = 1e-4
+    @test !CL.has_energy_gauge(Nasa9Mixture(Float32, names))
+    # H+ has a constant cp and a nonzero b1 in the table, and the record of SF6
+    # begins above the reference temperature.
+    others = ["N2", "H+", "SF6"]
+    @test !CL.has_energy_gauge(Nasa9Mixture(others))
+    @test CL.energy_gauge(Nasa9Mixture(others; reference=:formation), 2) ≈
+          1536245.928 / 1.0073914e-3 rtol = 1e-4
+    @test !CL.has_energy_gauge(Nasa9Mixture(["CO2"]; reference=:formation))
+    @test !CL.has_energy_gauge(Nasa9Mixture([nasa9_constant_cp("a", 1.0, 3.5),
+                                             nasa9_constant_cp("b", 0.2, 2.4)]))
+    @test !CL.has_energy_gauge(IdealMixture([IdealSpecies{Float64}("a", 1.0, 1.4)]))
+end
+
 @testset "artificial-property weights are the local physical spacing" begin
     # Every sensor weight is h[d] / inv_h[d][I], the arclength of one
     # computational cell, and the mass-fraction bound is the geometric mean of
