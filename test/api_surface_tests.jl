@@ -52,7 +52,7 @@ volume_average volume_integral
 const EXPECTED_PUBLIC = Set(Symbol.(split("""
 Regions DiffusionData
 enforce! correct_flux! correct_rhs! validate_bc sensor_mirror isperiodic
-eos_phi eos_dphi_dY artificial_conductivity_scale wall_internal_energy
+eos_phi eos_dphi_dY eos_denergy_drho artificial_conductivity_scale wall_internal_energy
 state_admissibility conserved_parity species_enthalpy Metric EquationSet
 NavierStokes1T fired! next_time rewind! fires_at_start add_source!
 MM_NS_MG ablation_rate drive_temperature drive_modes drive_factor
@@ -99,8 +99,8 @@ const ADVANCED_QUALIFIED_API = (
 
 const EXTENSION_API = (
     :recover_primitives!, :species_enthalpy, :eos_phi,
-    :eos_dphi_dY, :artificial_conductivity_scale, :wall_internal_energy,
-    :state_admissibility,
+    :eos_dphi_dY, :eos_denergy_drho, :artificial_conductivity_scale,
+    :wall_internal_energy, :state_admissibility,
     :conserved_parity, :enforce!, :correct_flux!, :correct_rhs!, :validate_bc, :sensor_mirror,
     :isperiodic,
     :fired!, :next_time, :rewind!,

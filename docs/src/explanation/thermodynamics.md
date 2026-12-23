@@ -236,7 +236,8 @@ its fluxes do not sum to zero, and each species carries its internal energy; see
 A new EOS must define the complete closure used by the solver: the species
 count and names, the bulk conserved-to-primitive recovery, the
 primitive-to-conserved conversion, the species enthalpy, the pressure-to-energy
-derivative and its composition derivatives used by NSCBC, the
+derivative, its composition derivatives and the energy of a density change at
+fixed pressure used by NSCBC, the
 artificial-conductivity scale, and the internal energy at an isothermal wall.
 [Extending CompactLES](@ref) lists the hook for each of these with its
 signature; the comment at the top of `src/physics/physics.jl` records the mathematical

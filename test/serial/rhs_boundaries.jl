@@ -484,7 +484,59 @@ end
     @test full / face_rate(1.0, 48) > 8
 end
 
+@testset "NSCBC faces: NASA-9 rates follow the imposed waves in either gauge" begin
+    # Uniform gas at rest, off the outflow's p∞ and the inflow's temperature and
+    # composition targets, so that every rate at the two faces is an imposed
+    # one: ∂p/∂t = −K(p − p∞)/2 at the outflow, and at the inflow ∂p/∂t = 0 with
+    # T relaxing at η_T c/L and, at fixed p and ρ, following R_m of the
+    # relaxing composition. Without `eos_denergy_drho` the energy of the density
+    # change enters the pressure, by an amount that depends on the enthalpy
+    # reference.
+    P, T0, L = 101325.0, 300.0, 1.0
+    Y0, Y∞, T∞ = (0.3, 0.7), (0.35, 0.65), 315.0
+    for reference in (:sensible, :formation)
+        eos = Nasa9Mixture(read_nasa9(["He", "CO2"]; reference))
+        solver, Q = setup(
+            Problem(domain=((0.0, L), (0.0, 1.0), (0.0, 1.0)), eos=eos,
+                    bcs=((NSCBCInflowBC(u=(0.0, 0.0, 0.0), T_ion=T∞, Y=collect(Y∞)),
+                          NSCBCOutflowBC(pinf=P / 1.001)), per3[2], per3[3]),
+                    ic=(x, y, z) -> Prim(p=P, T_ion=T0, Y=Y0)),
+            Numerics(n_global=(16, 1, 1), art=ArtificialProperties(enabled=false)))
+        dQ = zero(Q)
+        compute_rhs!(solver, Q, dQ)
+        # (∂p/∂t, ∂T/∂t) of the gas at rest from the conserved rates.
+        function rates(i)
+            I = padded_index(solver, i, 1, 1)
+            ρ, T = solver.rho[I], solver.T_ion[I]
+            dρ = (dQ[I, 1], dQ[I, 2])
+            Rm = P / (ρ * T)
+            dT = (dQ[I, solver.equations.i_energy] -
+                  sum(CL.species_energy(eos, k, T) * dρ[k] for k in 1:2)) /
+                 (ρ * (solver.cp_mix[I] - Rm))
+            return T * sum(eos.Rk .* dρ) + ρ * Rm * dT, dT
+        end
+        c = solver.c[padded_index(solver, 1, 1, 1)]
+        dp, _ = rates(16)
+        @test dp ≈ -0.25 * c / L * (P - P / 1.001) / 2 rtol = 1e-8
+        dp, dT = rates(1)
+        dR = 0.28 * c / L * sum(eos.Rk .* (Y∞ .- Y0))
+        @test abs(dp) < 1e-9 * P * c / L
+        @test dT ≈ 0.28 * c / L * (T∞ - T0) - T0 * dR / sum(eos.Rk .* Y0) rtol = 1e-8
+    end
+end
+
+# An equation of state without the energy hook of the NSCBC faces.
+struct PhiOnlyGas <: CL.EOS end
+CL.nspecies(::PhiOnlyGas) = 1
+CL.eos_phi(::PhiOnlyGas, ρ, p, T_ion, cp_mix) = 2.5
+CL.eos_dphi_dY(::PhiOnlyGas, k::Int, ρ, p, T_ion, cp_mix) = 0.0
+
 @testset "validate_bc: NSCBC restrictions are setup errors" begin
+    for bc in (NSCBCOutflowBC(pinf=1.0), NSCBCInflowBC(u=(0.0, 0.0, 0.0), T_ion=1.0))
+        @test validate_bc(bc, CartesianMetric(), StiffenedGas(), 1, 2) === nothing
+        @test_throws "defines no method of CompactLES.eos_denergy_drho" validate_bc(
+            bc, CartesianMetric(), PhiOnlyGas(), 1, 2)
+    end
     # Both restrictions are setup errors rather than documented caveats: left
     # unchecked, an angular face would fail nothing, since the wave analysis
     # drops the curvature terms carried by grad_u[d,d], and the run would

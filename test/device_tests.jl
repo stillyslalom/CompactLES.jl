@@ -724,6 +724,7 @@ function _nasa9_probe_point!(out, eos, e, Y, Tq, n_species, i, j, k)
         out[9, i] = CL.eos_phi(eos, one(T), p, T, cp)
         out[10, i] = CL.eos_dphi_dY(eos, n_species, one(T), p, T, cp)
         out[11, i] = CL.artificial_conductivity_scale(eos, one(T), one(T), T, cp)
+        out[12, i] = CL.eos_denergy_drho(eos, n_species, one(T), p, T, cp)
     end
     return nothing
 end
@@ -761,11 +762,11 @@ end
         Ym = T[states[i][1][k] for k in 1:3, i in 1:n]
         Tq = T[s[2] for s in states]
         e = T[s[3] for s in states]
-        host = zeros(T, 11, n)
+        host = zeros(T, 12, n)
         for i in 1:n
             _nasa9_probe_point!(host, eos, e, Ym, Tq, 3, i, 1, 1)
         end
-        dev = zeros(T, 11, n)
+        dev = zeros(T, 12, n)
         CL.pointwise_ka!(_nasa9_probe_point!, cpu_ka, n, 1, 1, dev, eos, e, Ym,
                          Tq, 3)
         @test isequal(host, dev)

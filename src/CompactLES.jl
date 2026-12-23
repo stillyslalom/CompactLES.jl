@@ -165,8 +165,8 @@ export TurbulentInflow
 @static if VERSION >= v"1.11.0-DEV.469"
     eval(Meta.parse("""public Regions, DiffusionData,
         enforce!, correct_flux!, correct_rhs!, validate_bc, sensor_mirror, isperiodic,
-        eos_phi, eos_dphi_dY, artificial_conductivity_scale, wall_internal_energy,
-        state_admissibility, conserved_parity, species_enthalpy,
+        eos_phi, eos_dphi_dY, eos_denergy_drho, artificial_conductivity_scale,
+        wall_internal_energy, state_admissibility, conserved_parity, species_enthalpy,
         Metric, EquationSet, NavierStokes1T,
         fired!, next_time, rewind!, fires_at_start, add_source!,
         MM_NS_MG, ablation_rate, drive_temperature, drive_modes, drive_factor,

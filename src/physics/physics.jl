@@ -10,7 +10,7 @@
 #
 # --- The contract ----------------------------------------------------------
 #
-# A new EOS supplies these. `eos_phi`, `eos_dphi_dY` and
+# A new EOS supplies these. `eos_phi`, `eos_dphi_dY`, `eos_denergy_drho` and
 # `artificial_conductivity_scale`
 # existed as ideal-gas algebra inlined at their call sites, which left the rest of
 # the solver quietly ideal-gas even though this file was not; the others have been
@@ -28,6 +28,9 @@
 #                                        both faces.
 #   eos_dphi_dY(eos, k, ρ, p, T, cp)     ∂φ/∂Y_k, for the species terms of the
 #                                        characteristic inflow.
+#   eos_denergy_drho(eos, k, ρ, p, T,    ε_k, the energy a change of ρ_k carries
+#                    cp)                 at fixed p beyond the φ terms (below):
+#                                        both NSCBC faces.
 #   artificial_conductivity_scale(eos,   κ* per unit sensor in
 #                          ρ, c,         compute_artificial!
 #                          T_ion, cp)
@@ -60,6 +63,18 @@
 # gas it is 1/(γ−1) with no composition dependence at all; for a table it is a
 # derivative of the table. The wave amplitudes themselves are EOS-independent;
 # only the projection onto the conserved energy is not.
+#
+# φ is not the whole projection. Where ρe = pφ(Y) plus a constant, as for the
+# ideal mixture and the stiffened gas, φ dp + p Σ_k ∂φ/∂Y_k dY_k is d(ρe). A
+# thermally perfect gas with a temperature-dependent cp, or with an energy of
+# formation, has ρe = Σ_k ρ_k e_k(T) with e_k ≠ cv_k T, and p = T Σ_k ρ_k R_k
+# then gives
+#
+#   d(ρe) = φ dp + p Σ_k ∂φ/∂Y_k dY_k + Σ_k ε_k dρ_k,   ε_k = e_k − cv_k T,
+#
+# with φ = cv_m/R_m. `eos_denergy_drho` is ε_k. It carries the enthalpy gauge:
+# an additive constant in e_k changes ρe by that constant times ρ_k and must not
+# change a pressure rate.
 #
 # The κ* scale is the weaker of the two abstractions. Cook's artificial
 # conductivity is κ* = C_κ (ρc/T_ion)·sensor, which is
@@ -131,6 +146,23 @@ fixed temperature. Custom [`EOS`](@ref) implementations provide this hook for
 the composition terms of characteristic inflow.
 """
 function eos_dphi_dY end
+
+"""
+    eos_denergy_drho(eos, k, rho, p, T_ion, cp_mix)
+
+Return the energy `eps_k` that a change of the partial density of species `k`
+carries at fixed pressure and is absent from [`eos_phi`](@ref) and
+[`eos_dphi_dY`](@ref):
+
+    d(rho*e) = phi*dp + p*sum(dphi/dY_k * dY_k) + sum(eps_k * d(rho_k))
+
+It is zero for an ideal mixture and for a stiffened gas, and
+`e_k(T) - cv_k(T)*T` for a thermally perfect gas. Custom [`EOS`](@ref)
+implementations provide this hook for the NSCBC faces. It has no default,
+because a missing term gives a wrong pressure rate and no error; an NSCBC face
+under an EOS without the method is rejected at [`setup`](@ref).
+"""
+function eos_denergy_drho end
 
 """
     artificial_conductivity_scale(eos, rho, c, T_ion, cp_mix)
@@ -342,6 +374,9 @@ end
     return (eos.cvk[k] * Rm - eos.Rk[k] * cvm) / (Rm * Rm)
 end
 
+# e_k = cv_k T: φ and its composition derivatives are the whole of d(ρe).
+@inline eos_denergy_drho(::IdealMixture, ::Int, ρ, p, T_ion, cp_mix) = zero(ρ)
+
 # The temperature floor of Cook's ρc/T_ion. It is an absolute floor in the
 # run's temperature units, not a relative one, and it couples to the
 # internal-energy floor in `_primitives_ideal_point!`: a point with e < 0
@@ -403,6 +438,7 @@ end
     cvm = cp_mix - Rm
     return (eos.cvk[k] * Rm - eos.Rk[k] * cvm) / (Rm * Rm)
 end
+@inline eos_denergy_drho(::IdealMixtureCoeffs, ::Int, ρ, p, T_ion, cp_mix) = zero(ρ)
 
 # ---------------------------------------------------------------------------
 # Stiffened gas: the minimal condensed-matter EOS.
@@ -476,6 +512,7 @@ species_enthalpy(eos::StiffenedGas, ::Int, T_ion) = eos.gamma * eos.cv * T_ion
 # Exact and state-independent: ρe = (p + γp∞)/(γ−1).
 @inline eos_phi(eos::StiffenedGas, ρ, p, T_ion, cp_mix) = 1 / (eos.gamma - 1)
 @inline eos_dphi_dY(::StiffenedGas, ::Int, ρ, p, T_ion, cp_mix) = 0.0
+@inline eos_denergy_drho(::StiffenedGas, ::Int, ρ, p, T_ion, cp_mix) = zero(ρ)
 @inline artificial_conductivity_scale(::StiffenedGas, ρ, c, T_ion, cp_mix) =
     ρ * c / max(T_ion, temperature_floor(typeof(T_ion)))
 
@@ -497,6 +534,7 @@ Adapt.adapt_structure(to, eos::StiffenedGas) =
 @inline eos_phi(eos::StiffenedGasCoeffs, ρ, p, T_ion, cp_mix) =
     1 / (eos.gamma - 1)
 @inline eos_dphi_dY(::StiffenedGasCoeffs, ::Int, ρ, p, T_ion, cp_mix) = 0.0
+@inline eos_denergy_drho(::StiffenedGasCoeffs, ::Int, ρ, p, T_ion, cp_mix) = zero(ρ)
 
 @inline function _primitives_stiffened_point!(Q, ρa, ua, va, wa, pa, T_iona,
                                               ca, cpa, Y1, γ, p_inf, cv, R,
@@ -1266,6 +1304,13 @@ end
     cvm = cp_mix - Rm
     cvk = species_cp(eos, k, T_ion) - eos.Rk[k]
     return (cvk * Rm - eos.Rk[k] * cvm) / (Rm * Rm)
+end
+
+# e_k − cv_k T = h_k − cp_k T, the gas constant cancelling: the part of e_k that
+# is not proportional to T, the energy of formation included.
+@inline function eos_denergy_drho(eos::Nasa9Model, k::Int, ρ, p, T_ion, cp_mix)
+    point = _species_point(eos, T_ion)
+    return species_enthalpy(eos, k, point) - species_cp(eos, k, point) * T_ion
 end
 
 @inline artificial_conductivity_scale(::Nasa9Model, ρ, c, T_ion, cp_mix) =

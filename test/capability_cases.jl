@@ -28,6 +28,8 @@ CompactLES.species_enthalpy(e::_FG, k::Int, T_ion) =
 CompactLES.eos_phi(e::_FG, ρ, p, T_ion, cp) = CompactLES.eos_phi(e.inner, ρ, p, T_ion, cp)
 CompactLES.eos_dphi_dY(e::_FG, k::Int, ρ, p, T_ion, cp) =
     CompactLES.eos_dphi_dY(e.inner, k, ρ, p, T_ion, cp)
+CompactLES.eos_denergy_drho(e::_FG, k::Int, ρ, p, T_ion, cp) =
+    CompactLES.eos_denergy_drho(e.inner, k, ρ, p, T_ion, cp)
 CompactLES.artificial_conductivity_scale(e::_FG, ρ, c, T_ion, cp) =
     CompactLES.artificial_conductivity_scale(e.inner, ρ, c, T_ion, cp)
 CompactLES.wall_internal_energy(e::_FG, Q, I, n::Int, Twall) =

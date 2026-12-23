@@ -23,6 +23,7 @@ Subtype [`EOS`](@ref) and implement the following methods:
 | `species_enthalpy(eos, k, T_ion)` | Species specific enthalpy |
 | `eos_phi(eos, rho, p, T_ion, cp_mix)` | Pressure-to-energy derivative used by NSCBC |
 | `eos_dphi_dY(eos, k, rho, p, T_ion, cp_mix)` | Composition derivative of `eos_phi` |
+| `eos_denergy_drho(eos, k, rho, p, T_ion, cp_mix)` | Energy carried by a change of the partial density of species `k` at fixed pressure, beyond the two terms above; required on an NSCBC face |
 | `artificial_conductivity_scale(eos, rho, c, T_ion, cp_mix)` | Conductivity scale per artificial sensor |
 | `wall_internal_energy(eos, Q, I, n_species, Twall)` | Internal energy at an isothermal wall |
 | `state_admissibility(eos, rho, e, Yat, n_species)` | Whether a point lies in the model's thermodynamic domain; [`setup`](@ref) calls it on the initial state |
@@ -54,6 +55,7 @@ species_names
 species_enthalpy
 eos_phi
 eos_dphi_dY
+eos_denergy_drho
 artificial_conductivity_scale
 wall_internal_energy
 ```

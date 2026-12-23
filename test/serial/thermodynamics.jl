@@ -357,6 +357,43 @@ end
     @test_throws ArgumentError Nasa9Species{Float64}("broken", 287.0, [good, bad])
 end
 
+@testset "EOS: the three energy derivatives are the whole of d(ρe)" begin
+    # ρe(p, ρ₁…ρ_N) from the primitive conversion, differenced along p and along
+    # each partial density, against φ dp + p Σ ∂φ/∂Y_k dY_k + Σ ε_k dρ_k. The
+    # last term separates the models: zero where ρe = pφ(Y), and the whole
+    # enthalpy gauge under NASA-9.
+    ideal = IdealMixture([IdealSpecies("He"; R=2077.0, gamma=1.667),
+                          IdealSpecies("CO2"; R=188.9, gamma=1.29)])
+    nasa(reference) = Nasa9Mixture(read_nasa9(["He", "CO2"]; reference))
+    for eos in (ideal, StiffenedGas(), nasa(:sensible), nasa(:formation))
+        n = nspecies(eos)
+        ρk = n == 1 ? (1000.0,) : (0.05, 0.4)
+        ρ = sum(ρk)
+        p, Y = 2e5, ρk ./ ρ
+        energy(ρk, p) = conserved_from_prim(eos, Prim(rho=sum(ρk), p=p, Y=ρk ./ sum(ρk)))[end]
+        cp, T = if eos isa StiffenedGas
+            eos.gamma * eos.cv, (p + eos.p_inf) / (ρ * CL.gas_constant(eos))
+        else
+            T = p / sum(ρk .* eos.Rk)
+            sum(Y[k] * (eos isa Nasa9Mixture ? CL.species_cp(eos, k, T) : eos.cpk[k])
+                for k in 1:n), T
+        end
+        φ = CL.eos_phi(eos, ρ, p, T, cp)
+        dp = 1e-4 * p
+        @test (energy(ρk, p + dp) - energy(ρk, p - dp)) / 2dp ≈ φ rtol = 1e-6
+        for k in 1:n
+            dρ = 1e-4 * ρk[k]
+            shifted(s) = ntuple(q -> ρk[q] + (q == k ? s * dρ : 0.0), n)
+            slope = (energy(shifted(1), p) - energy(shifted(-1), p)) / 2dρ
+            composition = p * sum(CL.eos_dphi_dY(eos, q, ρ, p, T, cp) *
+                                  ((q == k) - Y[q]) / ρ for q in 1:n)
+            ε = CL.eos_denergy_drho(eos, k, ρ, p, T, cp)
+            @test slope ≈ composition + ε rtol = 1e-6 atol = 1e-6 * p / ρ
+            @test iszero(ε) == !(eos isa Nasa9Mixture)
+        end
+    end
+end
+
 @testset "StiffenedGas: perfect-gas limit, and a real liquid" begin
     # p_inf = 0 must reproduce a perfect gas exactly, which pins the algebra;
     # then a water-like parameter set exercises the nonzero-p_inf branch.
@@ -375,6 +412,7 @@ end
     @test solver.T_ion[I] ≈ 1.7 rtol = 1e-12
     @test solver.c[I] ≈ sqrt(γ * R * 1.7) rtol = 1e-12
     @test CL.eos_phi(sg, 1.0, 0.8, 1.7, γ * cv) ≈ cv / R rtol = 1e-13
+    @test CL.eos_denergy_drho(sg, 1, 1.0, 0.8, 1.7, γ * cv) === 0.0
 
     # Water: γ = 4.4, p∞ = 6e8 Pa. The point of the model is that the sound
     # speed is set by p∞, not by p, so it stays near 1500 m/s at 1 atm where a

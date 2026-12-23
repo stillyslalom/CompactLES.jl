@@ -18,8 +18,12 @@
 # with mass fractions and transverse velocities untouched. The three are −Δd₁,
 # −Δd₂ and −Δd₃ for the LODI deltas listed with the inflow below, and it is Δd₃
 # that the code forms, as sgn·ΔL/(2ρc) with sgn = −1 at the high face. These
-# map onto the conserved components (species scale with Y_k, energy through
-# φ = cv_m / R_m = ∂(ρe)/∂p |_{ρ,Y}, ideal mixtures). Supersonic-outflow
+# map onto the conserved components: species scale with Y_k, and the internal
+# energy follows φ dp + Σ_k ε_k dρ_k, with φ = ∂(ρe)/∂p |_{ρ,Y} and ε_k the
+# energy that a change of ρ_k carries at fixed p (`eos_phi`, `eos_denergy_drho`;
+# physics.jl derives both). ε_k vanishes for the ideal mixture and the stiffened
+# gas. For NASA-9 it holds the heat capacity's variation and the enthalpy gauge,
+# and without it Δ(∂ρ/∂t) enters the pressure rate. Supersonic-outflow
 # points (M ≥ 1) receive no correction: all waves leave the domain. Viscous
 # terms are left as computed: the viscous conditions Poinsot & Lele (1992) add
 # at a subsonic outflow, zero normal derivatives of the tangential stresses and
@@ -306,13 +310,18 @@ _curved_transverse(::SphericalMetric, d::Int) = (d == 1, d == 1)
         # (physics.jl). For an ideal mixture this is cv_m/R_m as before.
         φ = eos_phi(eos, ρ, p, T_a[I], cp_a[I])
         ke = (uv[1]*uv[1] + uv[2]*uv[2] + uv[3]*uv[3]) / T(2)
+        # The energy the mass change carries at fixed p, summed last: it is zero
+        # under e = cv T, whose results it leaves bit-identical.
+        Σε = zero(T)
         for kk in 1:n_species
-            dQ[I, kk] -= Y[kk][I] * Δd1
+            Δρk = Y[kk][I] * Δd1
+            dQ[I, kk] -= Δρk
+            Σε += eos_denergy_drho(eos, kk, ρ, p, T_a[I], cp_a[I]) * Δρk
         end
         for a in 1:3
             dQ[I, m[a]] -= uv[a] * Δd1 + (a == d ? ρ * Δd3 : zero(T))
         end
-        dQ[I, i_energy] -= ke * Δd1 + φ * Δd2 + ρ * un * Δd3
+        dQ[I, i_energy] -= ke * Δd1 + φ * Δd2 + ρ * un * Δd3 + Σε
     end
     return nothing
 end
@@ -389,7 +398,8 @@ end
 #
 # The deltas relative to the physically computed amplitudes then use the
 # outflow mapping to conserved components, with the species terms
-# entering the energy through ρe = p·φ(Y), ∂φ/∂Y_k = (cv_k R_m − R_k cv_m)/R_m².
+# entering the energy through p Σ_k ∂φ/∂Y_k dY_k, ∂φ/∂Y_k = (cv_k R_m − R_k cv_m)/R_m²,
+# and Σ_k ε_k dρ_k with dρ_k = Y_k dρ + ρ dY_k, which vanishes where ρe = p·φ(Y).
 # Supersonic points are skipped (full-state DirichletBC is the right tool
 # there). Targets are constant or a pointwise stage-time function (`target`).
 
@@ -755,21 +765,24 @@ end
         φ = eos_phi(eos, ρ, p, Tp, cpm)
         ke = (uv[1]*uv[1] + uv[2]*uv[2] + uv[3]*uv[3]) / T(2)
         ΣφY = zero(T)
+        Σε = zero(T)      # as at the outflow, summed last
         for kk in 1:n_species
             tr_Y = zero(T)
             act1 && (tr_Y += uv[t1] * grad_Y[t1, kk][I])
             act2 && (tr_Y += uv[t2] * grad_Y[t2, kk][I])
             ΔLs = eta_Y * K * (Y[kk][I] - YT[kk]) - βt * tr_Y -
                   un * grad_Y[d, kk][I]
-            dQ[I, kk] -= Y[kk][I] * Δd1 + ρ * ΔLs
+            Δρk = Y[kk][I] * Δd1 + ρ * ΔLs
+            dQ[I, kk] -= Δρk
             ΣφY += eos_dphi_dY(eos, kk, ρ, p, Tp, cpm) * ΔLs
+            Σε += eos_denergy_drho(eos, kk, ρ, p, Tp, cpm) * Δρk
         end
         for a in 1:3
             extra = a == d ? ρ * Δd3 : a == t1 ? ρ * Δd4 : ρ * Δd5
             dQ[I, m[a]] -= uv[a] * Δd1 + extra
         end
         dQ[I, i_energy] -= ke * Δd1 + φ * Δd2 + p * ΣφY +
-                     ρ * (un * Δd3 + uv[t1] * Δd4 + uv[t2] * Δd5)
+                     ρ * (un * Δd3 + uv[t1] * Δd4 + uv[t2] * Δd5) + Σε
     end
     return nothing
 end
@@ -793,11 +806,30 @@ function _validate_nscbc_face(metric, d::Int, what::String)
           "curvature terms carried by grad_u[$d,$d].")
 end
 
-validate_bc(::NSCBCOutflowBC, metric, eos, d::Int, side::Int) =
+# The EOS hooks of the energy projection have no defaults, since an assumed value
+# gives a wrong pressure rate without an error. A model that lacks one is
+# rejected here by name rather than at its first right-hand side. The test is on
+# the EOS argument alone, whatever types the method takes for the state.
+function _validate_nscbc_eos(eos, what::String, hooks::Function...)
+    for hook in hooks
+        isempty(methods(hook, Tuple{typeof(eos),Vararg{Any}})) || continue
+        error("$what: $(nameof(typeof(eos))) defines no method of " *
+              "CompactLES.$(nameof(hook)), which the characteristic boundary " *
+              "conditions need to map wave amplitudes to total energy (see " *
+              "\"Extending CompactLES\" in the documentation)")
+    end
+    return nothing
+end
+
+function validate_bc(::NSCBCOutflowBC, metric, eos, d::Int, side::Int)
     _validate_nscbc_face(metric, d, "NSCBCOutflowBC")
+    _validate_nscbc_eos(eos, "NSCBCOutflowBC", eos_phi, eos_denergy_drho)
+    return nothing
+end
 
 function validate_bc(bc::NSCBCInflowBC, metric, eos, d::Int, side::Int)
     _validate_nscbc_face(metric, d, "NSCBCInflowBC")
+    _validate_nscbc_eos(eos, "NSCBCInflowBC", eos_phi, eos_dphi_dY, eos_denergy_drho)
     # Checked here, not in correct_rhs!, where it ran once per RHS call
     # per rank for the life of the run to catch a setup mistake.
     length(bc.Y) == nspecies(eos) ||

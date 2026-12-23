@@ -1872,7 +1872,9 @@ components.
   face.
   It maps the
   delta onto ρ, momentum, and energy (species scale with Y_k, energy through
-  φ = ∂(ρe)/∂p|_{ρ,Y}, which is cv_m/R_m for an ideal mixture). It optionally
+  φ = ∂(ρe)/∂p|_{ρ,Y}, which is cv_m/R_m for an ideal mixture, and through the
+  energy ε_k = e_k − cv_k T that a density change carries at fixed p, which is
+  zero for an ideal mixture and holds the enthalpy gauge of NASA-9). It optionally
   carries a β_t-weighted share of the transverse terms (Yoo & Im 2007), with
   the default using the local Mach number. Supersonic
   points get no correction (all waves leave). At the outer radial face of a
@@ -1926,7 +1928,8 @@ components.
   The weights are measured in `reference/CALIBRATION_APPENDIX.md`.
 
 The full LODI algebra (the mapping from wave-amplitude deltas to conserved
-components, including the species contribution to the energy through ∂φ/∂Y_k)
+components, including the species contributions to the energy through ∂φ/∂Y_k and
+ε_k)
 is written out in the file's header comments.
 
 Time-dependent full-state forcing is `DirichletBC((x,y,z,t) -> Prim)`, suitable

@@ -101,9 +101,25 @@ correction to total energy depends on
 \phi=\left.\frac{\partial(\rho e)}{\partial p}\right|_{\rho,Y}.
 ```
 
-Composition relaxation additionally needs derivatives of ``\phi`` with respect
-to mass fractions. These are part of the EOS extension contract, so the
-ideal, NASA-9, and stiffened-gas models share one boundary implementation.
+The full differential of the internal energy is
+
+```math
+d(\rho e)=\phi\,dp+p\sum_k\frac{\partial\phi}{\partial Y_k}\,dY_k
++\sum_k\varepsilon_k\,d\rho_k .
+```
+
+Composition relaxation needs the derivatives of ``\phi`` with respect to mass
+fractions. The last term is the energy that a change of the partial densities
+carries at fixed pressure. It vanishes for ideal and stiffened gases. For a
+thermally perfect gas ``\varepsilon_k=e_k(T)-c_{v,k}(T)\,T``, which holds the
+variation of the heat capacity and the energy of formation. With this term the
+imposed pressure and temperature rates do not depend on the enthalpy reference
+of a [`Nasa9Mixture`](@ref).
+
+The three functions are part of the EOS extension contract, so the ideal,
+NASA-9, and stiffened-gas models share one boundary implementation. An equation
+of state defined outside the package must supply them to be used with an NSCBC
+face, and [`setup`](@ref) rejects one that does not.
 
 ## Parallel ordering
 
