@@ -13,7 +13,9 @@
 # one patch they run inside `add_source!`, reduced over the patch's ranks.
 
 _binned(d::AblationDrive, solver) =
-    d.geometry === :binned || (d.geometry === :auto && !(solver.metric isa SphericalMetric))
+    d.geometry === :binned ||
+    (d.geometry === :auto && (!(solver.metric isa SphericalMetric) ||
+                              _resolves_azimuthal_drive(d, solver)))
 
 const _ABLATION_FOLDS = Union{AxisBC,OriginBC,PoleBC,SymmetryPlaneBC}
 
@@ -349,14 +351,14 @@ function _add_binned_source!(d::AblationDrive{L}, solver, dQ, Q, t) where {L}
     prep = get(d.binned.prepared, getfield(p, :id), nothing)
     if prep === nothing || prep.t != t || eltype(prep.Rf) != T
         prep = _ablation_bins(d, ((solver, Q, G),), G.nμ * G.nφ, T, _patch_comm(solver), t)
-        solver isa Solver && (d.binned.front[] = (; prep.Rf, G.nμ, G.nφ))
+        _single_patch(solver) && (d.binned.front[] = (; prep.Rf, G.nμ, G.nφ))
     end
     decomp = solver.decomp
     o1, o2, o3 = decomp.n_halo_d
     nx, ny, nz = decomp.n_local
     τ = Float64(t) / d.units.time
     P = T(ablation_pressure(d, τ) * d.units.pressure)
-    mdot = T(ablation_rate(d, τ) * d.units.mass_flux / d.units.time)
+    mdot = T(ablation_rate(d, τ) * d.units.mass_flux)
     fmode = !G.polar ? 0 : (G.azim && !isempty(d.harmonics)) ? 2 : L > 0 ? 1 : 0
     rmodes = map(T, drive_modes(d, τ))
     hc = map(T, drive_harmonics(d, τ))

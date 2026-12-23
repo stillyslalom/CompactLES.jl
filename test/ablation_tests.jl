@@ -233,3 +233,59 @@ end
     @test_throws ArgumentError rhs(cyl, (100, 1, 200),
                                    AblationDrive(ts, Tr; units=unit, center=(0.1, 0.0, 0.0)))
 end
+
+# The drive inside a run: `run!` hands a source the patch it works on, not the solver.
+@testset "ablation drive through run!" begin
+    eos = IdealMixture([IdealSpecies{Float64}("abl", 1.0, 5 / 3),
+                        IdealSpecies{Float64}("gas", 2.0, 5 / 3)])
+    # One shell, described with length L, density D and pressure p0 of a unit system.
+    function shell(r, L, D, p0)
+        local b = tanh_blend(r / L, 0.5, 0.03) - tanh_blend(r / L, 0.8, 0.03)
+        local ρa, ρg = D * (b + 1e-6), 0.05D
+        return Prim(rho=ρa + ρg, p=p0, Y=(ρa / (ρa + ρg), ρg / (ρa + ρg)))
+    end
+    # The fraction of the ablator left after 0.05 ns at 100 eV.
+    function ablator_left(L, D, p0, ns; kw...)
+        drive = AblationDrive([0.0, 20.0], [100.0, 100.0]; layer=0.03L, driver=2,
+                              relaxation=0.01ns, kw...)
+        prob = Problem(eos=eos, metric=SphericalMetric(), sources=(drive,),
+                       domain=((0.0, 1.2L), (π / 2, π / 2 + 1), (0.0, 1.0)),
+                       bcs=((OriginBC(), SlipWallBC()), PeriodicBC(), PeriodicBC()),
+                       ic=(r, θ, φ) -> shell(r, L, D, p0))
+        solver, Q = setup(prob, Numerics(n_global=(160, 1, 1), cfl=0.25))
+        o = solver.decomp.n_halo_d[1]
+        mass() = sum(Q[o+i, 1, 1, 1] * CompactLES.xcoord(solver, 1, i)^2 for i in 1:160)
+        before = mass()
+        run!(solver, Q; tfinal=0.05ns, nmax=100)
+        return mass() / before, drive
+    end
+    lines, _ = ablator_left(1.0, 1.0, 1e-4, 1.0)
+    binned, drive = ablator_left(1.0, 1.0, 1e-4, 1.0; geometry=:binned)
+    @test 0.99 < lines < 0.9999
+    @test binned ≈ lines rtol = 1e-12
+    @test drive.binned.front[] !== nothing
+    # The same shell in SI: units.mass_flux holds the time unit, once.
+    si, _ = ablator_left(1e-3, 1e3, 1e11, 1e-9;
+                         units=(pressure=1e11, mass_flux=10.0, time=1e-9))
+    @test si ≈ lines rtol = 1e-10
+
+    # A drive varying in a resolved azimuth is binned, or refused by the per-line form.
+    H = zeros(9, 2)
+    H[1, :] .= 1
+    H[9, :] .= 0.2                       # (2, 2)
+    walls = (SlipWallBC(), SlipWallBC())
+    solver, Q = setup(Problem(eos=eos, metric=SphericalMetric(),
+                              domain=((0.3, 1.0), (π / 4, 3π / 4), (0.0, 2π)),
+                              bcs=(walls, walls, PeriodicBC()),
+                              ic=(r, θ, φ) -> shell(r, 1.0, 1.0, 0.1)),
+                      Numerics(n_global=(48, 12, 16)))
+    y22(geometry) = AblationDrive([0.0, 20.0], [100.0, 100.0]; layer=0.05, harmonics=H,
+                                  geometry, bins=(4, 16), rate=0.0)
+    dQ = zero(Q)
+    CompactLES.add_source!(y22(:auto), solver, dQ, Q, 1.0)
+    o = solver.decomp.n_halo_d
+    m1 = solver.equations.i_mom[1]
+    force = [sum(dQ[o[1]+i, o[2]+6, o[3]+k, m1] for i in 1:48) for k in 1:16]
+    @test all(<(0), force) && minimum(force) < 1.3maximum(force)
+    @test_throws "geometry = :binned" CompactLES.add_source!(y22(:lines), solver, dQ, Q, 1.0)
+end

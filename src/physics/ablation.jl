@@ -9,6 +9,8 @@ Unit factors of the problem system with lengths in mm, times in ns and masses in
 (density g/cm³, velocity 1000 km/s, pressure 10⁴ Mbar, energy MJ): the code value of
 1 Mbar (`pressure`), of 1 g cm⁻² s⁻¹ (`mass_flux`) and of 1 ns (`time`). The default
 `units` of [`AblationDrive`](@ref), and the units of a Briareus `CapsuleDrive` (mm, ns).
+The same factors are `(pressure = 1e11, mass_flux = 10.0, time = 1e-9)` for a problem
+in SI and `(pressure = 1e12, mass_flux = 1.0, time = 1e-9)` for one in cgs.
 """
 const MM_NS_MG = (pressure = 1e-4, mass_flux = 1e-8, time = 1.0)
 
@@ -61,10 +63,13 @@ constant 1; Briareus's `CapsuleDrive.ylm`), `T_eff⁴ = Tr⁴ Σₗₘ bₗₘ �
 `Ŷₗ₀ = Pₗ(cos θ)`, `Ŷₗ,±ₘ = √(2(l−m)!/(l+m)!) Pₗᵐ(cos θ) (cos mφ, sin mφ)` without
 the Condon–Shortley phase, `φ` from +x toward +y. Its `m = 0` rows are the Legendre
 `modes` (`bₗ₀ = aₗ/a₀`), which it replaces. A grid without a resolved azimuth (r–θ,
-r–z) takes the azimuthal average, `m = 0`; a 3-D grid takes every `m`.
+r–z) takes the azimuthal average, `m = 0`; the binned form on a grid with a resolved
+azimuth takes every `m`. The per-line form carries `m = 0` alone, so a drive with a
+nonzero `m ≠ 0` row on a spherical grid of resolved azimuth runs binned under
+`geometry = :auto` and is an error under `:lines`.
 
-**Geometry.** On a `SphericalMetric` (r, θ) grid (`geometry = :auto` or `:lines`)
-the front is searched along each radial line, as below. On a `CylindricalMetric`
+**Geometry.** On a `SphericalMetric` grid (`geometry = :auto` or `:lines`) the front
+is searched along each radial line, as below. On a `CylindricalMetric`
 r–z grid (axis `AxisBC`, θ collapsed or resolved) and a 3-D `CartesianMetric` grid,
 or with `geometry = :binned` on any of the three, the radial direction is measured
 from the capsule `center` (on the axis for cylindrical, the origin for spherical),
@@ -132,11 +137,15 @@ transport: no spectrum, no albedo, no preheat; shock timing and adiabat are not
 predictions.
 
 Requirements of the per-line form: `SphericalMetric`, an unstretched `(r, θ)` grid,
-one patch (no refinement); its sums are reduced over the radial sub-communicator. The
+one patch (no refinement) and no `m ≠ 0` harmonic the grid would resolve; its sums
+are reduced over the radial sub-communicator. The
 binned form takes any decomposition (bins are reduced over the patch's, or the
 level's, ranks), stretching and refinement; its bin sums are taken on the host (a
 device run copies the per-point values over). Both need a problem in the `units`
-system (by default mm, ns, mg, [`MM_NS_MG`](@ref)).
+system (by default mm, ns, mg, [`MM_NS_MG`](@ref)). `time`, `t_on`, `t_ref` and
+`t_min` are in ns in every system, while `layer`, `relaxation` and `center` are in
+the problem's own units: their defaults are 5 µm and 10 ps in mm and ns, and a
+problem in another system must give its own.
 """
 struct AblationDrive{L}
     time::Vector{Float64}
@@ -158,6 +167,7 @@ struct AblationDrive{L}
     units::NamedTuple{(:pressure, :mass_flux, :time),NTuple{3,Float64}}
     scratch::Base.RefValue{Any}       # per-point weights and per-line sums
     harmonics::Matrix{Float64}        # (L+1)² × nt Schmidt ratios, or 0 × nt
+    azimuthal::Bool                   # some row of harmonics with m ≠ 0 is nonzero
     center::NTuple{3,Float64}
     geometry::Symbol                  # :auto, :lines or :binned
     bins::Union{Nothing,NTuple{2,Int}}
@@ -182,6 +192,7 @@ function AblationDrive(time::AbstractVector, Tr::AbstractVector; modes = nothing
     size(M, 2) == nt ||
         throw(ArgumentError("AblationDrive: modes must have one column per time (l = 1…L rows)"))
     H = zeros(0, nt)
+    azimuthal = false
     if harmonics !== nothing
         H = Matrix{Float64}(harmonics)
         Lh = isqrt(size(H, 1)) - 1
@@ -191,6 +202,8 @@ function AblationDrive(time::AbstractVector, Tr::AbstractVector; modes = nothing
         modes === nothing || M == Mh ||
             throw(ArgumentError("AblationDrive: the m = 0 rows of harmonics must equal modes"))
         M = Mh
+        zonal = Set(l^2 + l + 1 for l in 0:Lh)
+        azimuthal = any(q -> !(q in zonal) && any(!iszero, view(H, q, :)), axes(H, 1))
     end
     geometry in (:auto, :lines, :binned) ||
         throw(ArgumentError("AblationDrive: geometry must be :auto, :lines or :binned"))
@@ -210,7 +223,7 @@ function AblationDrive(time::AbstractVector, Tr::AbstractVector; modes = nothing
                                      Int(species), Int(driver), driver_gamma, relaxation,
                                      pressure, pressure_exponent,
                                      time_exponent, rate, rate_exponent, layer, t_on, t_ref,
-                                     t_min, u, Ref{Any}(nothing), H,
+                                     t_min, u, Ref{Any}(nothing), H, azimuthal,
                                      ntuple(i -> Float64(center[i]), 3), geometry,
                                      bins === nothing ? nothing : (Int(bins[1]), Int(bins[2])),
                                      Float64(min_layer), _BinnedState())
@@ -348,9 +361,19 @@ end
 
 # --- The source --------------------------------------------------------------
 
-function _check_ablation_solver(solver)
-    solver isa Solver ||
-        throw(ArgumentError("AblationDrive supports a single-patch solver (no refinement or patches)"))
+# Whether the grid resolves an azimuth along which the drive varies, which the
+# Legendre sum of the per-line form cannot represent.
+_resolves_azimuthal_drive(d::AblationDrive, solver) =
+    d.azimuthal && solver.metric isa SphericalMetric && solver.n_global[3] > 1
+
+function _check_ablation_solver(d::AblationDrive, solver)
+    _single_patch(solver) ||
+        throw(ArgumentError("the per-line form of AblationDrive takes one patch; a refined " *
+                            "or tiled run needs geometry = :binned"))
+    _resolves_azimuthal_drive(d, solver) &&
+        throw(ArgumentError("the per-line form of AblationDrive carries only m = 0; " *
+                            "harmonics with m ≠ 0 on a grid with a resolved azimuth " *
+                            "need geometry = :binned"))
     solver.metric isa SphericalMetric ||
         throw(ArgumentError("AblationDrive needs SphericalMetric (r, θ, φ); got $(typeof(solver.metric))"))
     solver.stretch[1] === nothing && solver.stretch[2] === nothing ||
@@ -480,7 +503,7 @@ end
 
 function add_source!(d::AblationDrive{L}, solver, dQ, Q, t) where {L}
     _binned(d, solver) && return _add_binned_source!(d, solver, dQ, Q, t)
-    _check_ablation_solver(solver)
+    _check_ablation_solver(d, solver)
     decomp = solver.decomp
     o1, o2, o3 = decomp.n_halo_d
     nx, ny, nz = decomp.n_local
@@ -513,7 +536,8 @@ function add_source!(d::AblationDrive{L}, solver, dQ, Q, t) where {L}
     _line_integral!(G, g, h1, decomp)
     τ = Float64(t) / d.units.time
     P = T(ablation_pressure(d, τ) * d.units.pressure)
-    mdot = T(ablation_rate(d, τ) * d.units.mass_flux / d.units.time)
+    # units.mass_flux is the code value of 1 g cm⁻² s⁻¹ and holds the time unit already
+    mdot = T(ablation_rate(d, τ) * d.units.mass_flux)
     angular = decomp.active[2] && L > 0
     rmodes = map(T, drive_modes(d, τ))
     θ0 = T(solver.origin[2] + solver.coord_shift[2])

@@ -512,6 +512,13 @@ _tile_state(raw::ConservedState, slot::Int, stride::Int) =
 # and a routine that branches on it compiles one side.
 @inline _multipatch(::Solver{T,Eq,E,Tr,M,St,Src,P}) where {T,Eq,E,Tr,M,St,Src,P} =
     !isconcretetype(P)
+
+# Whether the run has one patch in all, asked of either type: the right-hand side
+# hands a source the `PatchSolver` of the patch it works on, so the answer lies in
+# the parent solver's layout and not in the argument's type.
+_single_patch(solver::Solver) = !_multipatch(solver)
+_single_patch(ps::PatchSolver) = !_multipatch(getfield(ps, :solver))
+
 function _check_layout_type(solver::Solver)
     several = length(getfield(solver, :patch_regions)) > 1 ||
               length(getfield(solver, :levels)) > 1

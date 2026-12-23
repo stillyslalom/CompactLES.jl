@@ -105,8 +105,10 @@ source itself) and three per-line sums.
   device.
 - **MPI.** The per-line sums are reduced over the radial sub-communicator, so the
   radius may be split across ranks (the reduction stages through a host copy).
-- **Per-line form.** `SphericalMetric`, an unstretched `(r, θ)` grid and one patch.
-  The binned form below takes the rest.
+- **Per-line form.** `SphericalMetric`, an unstretched `(r, θ)` grid, one patch and
+  the `m = 0` part of the drive. The binned form below takes the rest, including a
+  drive with `m ≠ 0` harmonics on a spherical grid with a resolved azimuth, which
+  `geometry = :auto` sends there.
 
 ## Geometry: r–z and 3-D
 
