@@ -111,9 +111,12 @@ Even/odd combinations reduce these mappings to folded compact solves.
 - `OriginBC` handles a spherical origin.
 - `PoleBC` is applied at both spherical polar boundaries.
 
-The mapping reaches its antipode only on a full circle, so a resolved angle
-under a fold must be periodic over ``2\pi``. A sector is not supported at a
-fold; it may be used on a domain that starts at a positive radius. Resolved
+The mapping reaches its antipode only on a full circle, so a resolved azimuth
+under a fold (``\theta`` at a cylindrical axis, ``\phi`` at a spherical origin
+or pole) must be periodic over ``2\pi``. The spherical polar angle is never
+periodic: it spans ``(0, \pi)`` under `PoleBC` and a range symmetric about
+``\pi/2`` under `OriginBC`. A sector is not supported at a fold; it may be used
+on a domain that stays clear of the singularity. Resolved
 antipodal dimensions also impose parity and process-layout constraints; setup
 validates all of these. The full spherical origin-plus-poles path is less mature
 than Cartesian and collapsed-axis calculations and should receive dedicated

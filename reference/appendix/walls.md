@@ -1193,7 +1193,8 @@ injected condition, and the interface baselines are unchanged to every printed d
 within these limits: any CFL number the cascade rows complete a resolved case at, a
 lower ceiling on the singular planar Noh start ([the stable CFL range](#the-stable-cfl-range)),
 which the rows complete at that case's CFL number, Float64 or Float32, block extents no
-smaller than the filter requires, serial or decomposed. Its wall solution is sixth order with
+smaller than the filter requires, serial or decomposed, and a viscous wall for a long run,
+since between inviscid slip walls the rows slowly amplify a wall-normal velocity. Its wall solution is sixth order with
 the artificial properties off and fourth order with them on under the strain sensor, at an
 error fifteen times below the cascade's, and under `beta_sensor = :dilatation` it recovers
 the closure's own order at an error eighty times smaller again. `test/validation.jl` guards

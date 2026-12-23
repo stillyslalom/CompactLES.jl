@@ -127,8 +127,9 @@ no-slip), symmetry planes, coordinate folds or periodic ends.
   relative temperature error, rejecting and subdividing a step whose error
   exceeds `tolerance`. `:temperature` sizes it so that the conduction
   changes the temperature by the fraction `target_change` per step,
-  rejecting a step that changed it by more than twice that. `:none` takes the
-  explicit limit alone.
+  rejecting a step that changed it by more than twice that. `:none` sets no
+  accuracy limit: the step is the explicit one, shortened only after a stage
+  or an interval that failed.
 - `rtol`: the stage residual at which an outer iteration stops, relative to
   the thermal energy `ρ c_v T`, held at or above eight units of round-off of
   the solver's element type: in `Float32` the default stops at about `1e-6`.

@@ -33,8 +33,9 @@ also while `solver.rate_prev` and `solver.dt_prev` are still zero, which holds
 on a freshly built solver and after a rollback but not on a second `run!` of the
 same solver. The extrapolation is one-sided and only ever raises the rate; see
 the comment in the body. A solver built with [`ImplicitConduction`](@ref)
-also caps the result at the accuracy limit its step rule set after the
-previous step. Nothing on the solver is modified here.
+also caps the result at the limit the previous step left, from its accuracy or
+from a stage that failed, and at the cap a rolled-back interval leaves on every
+later step. Nothing on the solver is modified here.
 """
 function predicted_dt(solver::Solver, control::StepControl, rate)
     r = rate
@@ -51,7 +52,8 @@ function predicted_dt(solver::Solver, control::StepControl, rate)
     return _implicit_step_limit(solver, dt)
 end
 
-# The accuracy limit of the implicit half (imex_step.jl); none by default.
+# The step limits of the implicit half: accuracy, convergence and the cap a failed
+# interval leaves (imex_step.jl); none by default.
 @inline _implicit_step_limit(solver::Solver, dt) = dt
 
 # The clock advance `solver.t += dt` performs. The sum is formed in the wider

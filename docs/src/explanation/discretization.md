@@ -161,7 +161,8 @@ plane is discretized at the interior order, and the discrete step is the
 periodic step on the doubled line restricted to data of that parity.
 
 C6 `:brady_livescu` under the default filter rows is the supported
-high-order wall configuration, within measured limits: the CFL numbers
+high-order configuration for a viscous wall (between inviscid slip walls the
+rows are not neutral, as described below), within measured limits: the CFL numbers
 the default closure completes a case at on a resolved start, a lower CFL
 ceiling on the singular start of cold planar Noh, which the rows complete
 at that case's CFL number, Float64 or Float32, the block extents the

@@ -7,17 +7,18 @@ conventions.
 
 ## Operator and step cost
 
+`mpijulia` is the shell function defined in [CLAUDE.md](../../CLAUDE.md#the-gate).
+
 ```text
-MPIEXEC=$(julia --project=. -e 'using MPI; MPI.mpiexec(c -> print(c))')
-"$MPIEXEC" -n 8 julia --project=. -t 1 bench/derivcost.jl 128 30 dims=2,2,2
-"$MPIEXEC" -n 8 julia --project=. -t 1 bench/derivcost.jl 128 10 dims=2,2,2 phases=true cases=periodic
+mpijulia 8 bench/derivcost.jl 128 30 dims=2,2,2
+mpijulia 8 bench/derivcost.jl 128 10 dims=2,2,2 phases=true cases=periodic
 julia --project=. -t 1 bench/phases.jl
 julia --project=. -t 1 bench/archive/reducedsolve.jl 48 derivs=c6,c10
-"$MPIEXEC" -n 2 julia --project=. -t 1 bench/archive/reducedsolve.jl 96 derivs=c6,c10
-"$MPIEXEC" -n 8 julia --project=. -t 1 bench/archive/reducedsolve.jl 96 dims=8,1,1   # also 2, 4
-"$MPIEXEC" -n 16 julia --project=. -t 1 bench/archive/reducedsolve.jl 192 dims=16,1,1
-"$MPIEXEC" -n 8 julia --project=. -t 1 bench/archive/reducedsolve.jl 96 mode=accuracy
-"$MPIEXEC" -n 8 julia --project=. -t 1 bench/archive/reducedsolve.jl 96,192 mode=accuracy operators=filter,pyranda rhs=random
+mpijulia 2 bench/archive/reducedsolve.jl 96 derivs=c6,c10
+mpijulia 8 bench/archive/reducedsolve.jl 96 dims=8,1,1   # also 2, 4
+mpijulia 16 bench/archive/reducedsolve.jl 192 dims=16,1,1
+mpijulia 8 bench/archive/reducedsolve.jl 96 mode=accuracy
+mpijulia 8 bench/archive/reducedsolve.jl 96,192 mode=accuracy operators=filter,pyranda rhs=random
 ```
 
 Run-to-run spread on this workstation is 10–20%, so every ratio below is formed within a
@@ -335,6 +336,8 @@ continuity at the 6000 K join. The criterion eps^(2/3) is met on all of those st
 "$MPIEXEC" -n 4 julia --project=<env with HDF5> -t 1 bench/archive/hdf5xfer.jl 128 5
 "$MPIEXEC" -n 8 julia --project=<env with HDF5> -t 1 bench/archive/hdf5xfer.jl 128 5
 ```
+
+`MPIEXEC` is the launcher of the parallel libhdf5's MPI library.
 
 The MPI transfer mode of the block datasets, `:collective` (the default) against
 `:independent`, on a parallel libhdf5 on the workstation, writing to the WSL virtual disk.

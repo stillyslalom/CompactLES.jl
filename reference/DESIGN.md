@@ -556,8 +556,9 @@ case. `curvature_rate` is dispatched on the metric and returns zero for
 Cartesian and for every resolved angular dimension. `dt_report` is the
 diagnostic companion: it repeats the `compute_dt` sweep while tracking *which*
 node and which term set the limit, and returns `(dt, rank, index, coords, dim,
-kind)` with `kind ∈ (:acoustic, :diffusive, :curvature)`. See the CFL section of
-the README for what the answers mean on polar grids.
+kind)` with `kind ∈ (:acoustic, :diffusive, :curvature, :nonfinite)`, the last
+marking a point whose rate is NaN or infinite. See the CFL section of the README
+for what the answers mean on polar grids.
 
 `Workspace` owns the two low-storage arrays (`dQ`, `du`), one pair per patch
 on a multi-patch solver, which the subcycled step uses as well. Passing a

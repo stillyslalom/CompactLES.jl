@@ -130,8 +130,10 @@ that uses one continues close to the uninterrupted run but not identically:
 - `positivity_limiter = true` takes its bounds from the state each call of
   [`run!`](@ref) starts from, so a restart, a new phase or a second `run!`
   resets them.
-- [`ImplicitConduction`](@ref) limits the next step by its error estimate and
-  by a growth factor; the step after a restart is taken without those limits.
+- [`ImplicitConduction`](@ref) limits the next step, by its error estimate or
+  after a stage that did not converge, and a rollback leaves a cap on every
+  later step. The first step after a restart is taken without the limit, and a
+  run that had rolled back may take longer steps from then on.
 - With `tag_sensor_threshold > 0`, a marginal node may be tagged differently at
   the first regrid check.
 

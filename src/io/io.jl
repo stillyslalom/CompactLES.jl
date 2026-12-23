@@ -650,8 +650,10 @@ not hold:
   crosses a level's face. The restarted run drops it.
 - The bounds of `Numerics(positivity_limiter = true)`. Every call of
   [`run!`](@ref) takes them from the state it starts from.
-- The accuracy and growth limits [`ImplicitConduction`](@ref) sets on the next
-  step. The restarted run may take a different first step.
+- The limit [`ImplicitConduction`](@ref) sets on the next step, from its error
+  estimate or a stage that did not converge, and the cap a rollback leaves on
+  every later step. The restarted run may take a different first step, and
+  longer steps from then on if the run had rolled back.
 - The tag decision of a marginal node under a positive
   `tag_sensor_threshold`, at the first regrid check.
 

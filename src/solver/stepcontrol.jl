@@ -510,6 +510,8 @@ Thrown by [`run!`](@ref) when the timestep or the state fails a
 collective rejection independent of validity policy and without retries),
 `:substep_cfl` (a refreshed refined-level coefficient field exceeded
 `StepControl.substep_cfl`; recoverable through the same savepoint path),
+`:implicit_solve` (an interval the implicit conduction could not cover within
+its attempts, or entered in an invalid state; recoverable through the same path),
 or `:no_progress` (a step the solver's clock cannot represent as an advance;
 a retry cannot help, so the CFL hint below does not fire for it). The
 remaining fields record the state the check rejected: `step`, `t`, `dt`, `cfl`,
