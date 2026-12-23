@@ -120,8 +120,14 @@ given keywords replaced, keeping its element type.
   any resolution, so a sensor built from |S| responds to smooth flow.
 - `beta_sensor`: how the β\\* sensor is built. `:strain` is the Cook (2007) form
   and shares its sensor with `mu_sensor = :strain` when both are selected.
+  It cannot tell shear from compression, so vortices the grid barely resolves
+  deposit a β\\* that damps resolved sound crossing them.
   `:gated_strain` keeps that sensor and multiplies it by a Ducros-style
-  compression switch, for one pointwise pass (`gate_beta!`).
+  compression switch, for one pointwise pass (`gate_beta!`), which removes that
+  damping: choose it for compressible turbulence, reshocked mixing layers and
+  acoustics. The switch falls to zero with the dilatation, to one half where a
+  compression without vorticity changes the velocity by one percent of the
+  sound speed per cell.
   `:ungated_dilatation` rebuilds the sensor from ∇·u, the Cook (2009, appendix A)
   form also exposed by Pyranda, and `:dilatation` applies the compression switch
   to that as well; both cost one further smoothing pass per RHS evaluation
@@ -894,41 +900,45 @@ function _velocity_sensor!(out, solver)
     return out
 end
 
-# Guard against 0/0 in the Ducros ratio where the flow is exactly quiescent. It
-# is an absolute floor, not a fraction of a local scale, and the value is
-# the one used in the source literature. A relative floor scaled to the local |S|
-# was tried and reverted: it moves the twelfth digit on Taylor-Green at 32^3 and
-# nothing else, because the points where the gate fails to suppress a solenoidal
-# flow are the cusps of |S|, where the strain sensor is large because
-# |S| passes through zero, taking any local scale a floor could use with it. See
-# `gate_beta!`.
-# Converted to the state type where used; a separately measured Float32 value
-# is still owed (reference/AMR_GPU.md, precision).
-const DUCROS_EPS = 1e-32
+# The dilatation rate the compression switch treats as unresolved, as a
+# fraction of the grid's own acoustic rate c/Δ. Where the vorticity vanishes, as
+# at a cusp of |S| in a solenoidal flow, the switch compares the dilatation with
+# this rate alone, so it has to stand far above the round-off of a cancelling
+# Δ = ∇·u and far below the dilatation of a captured shock, which is of order
+# c/Δ times the jump in Mach number over the few cells the shock covers. The
+# literature's absolute 1e-32 meets the second condition and not the first. A
+# floor scaled to the local |S| does not either: |S| passes through zero at the
+# cusps.
+const COMPRESSION_RATE_FLOOR = 0.01
 
 """
-    compression_switch(grad_u, I)
+    compression_switch(grad_u, I, rate_floor)
 
-The shock switch H(−Δ)·Δ²/(Δ² + |ω|² + ε) at one point, from the dilatation
+The shock switch H(−Δ)·Δ²/(Δ² + |ω|² + δ²) at one point, from the dilatation
 Δ = ∇·u and the vorticity ω (Ducros et al., JCP 152, 1999; in this form Mani,
 Larsson & Moin, JCP 228, 2009). It is zero in expansion and small wherever
 vorticity dominates dilatation, so multiplying a sensor by it restricts that
-sensor to compression.
+sensor to compression. δ is `rate_floor`, a rate of strain below which a
+compression counts as unresolved. With δ > 0 the switch goes to zero with Δ
+and is continuous there, so the round-off of a dilatation that cancels cannot
+turn β\\* on.
 
 `grad_u[d, j]` is ∂u_j/∂x_d, so the trace is the dilatation and the
 off-diagonal pairs are the curl. Both are available wherever the
 sensors are built, so the switch evaluates no further derivatives. `I` is a
 `CartesianIndex` into the padded arrays.
 """
-@inline function compression_switch(grad_u, I)
+@inline function compression_switch(grad_u, I, rate_floor)
     @inbounds begin
         div = grad_u[1, 1][I] + grad_u[2, 2][I] + grad_u[3, 3][I]
-        div < 0 || return zero(div)
         w1 = grad_u[2, 3][I] - grad_u[3, 2][I]
         w2 = grad_u[3, 1][I] - grad_u[1, 3][I]
         w3 = grad_u[1, 2][I] - grad_u[2, 1][I]
-        return div^2 / (div^2 + w1^2 + w2^2 + w3^2 +
-                        oftype(div, DUCROS_EPS))
+        # The smallest normal number keeps a quiescent point whose sound speed
+        # is zero (an inadmissible state) from reading 0/0.
+        ratio = div^2 / (div^2 + w1^2 + w2^2 + w3^2 + rate_floor^2 +
+                         floatmin(typeof(div)))
+        return ifelse(div < 0, ratio, zero(div))
     end
 end
 
@@ -947,32 +957,51 @@ loses the coordinate folds (see `_dilatation_point!`), so this variant takes the
 first half alone.
 
 Cost is one pointwise pass over the interior of `solver.beta_art`, reading
-`solver.grad_u`. It builds no sensor, smooths nothing, runs no line solve and
-communicates nothing, unlike `:dilatation`.
+`solver.grad_u` and the sound speed of the current primitives. It builds no
+sensor, smooths nothing, runs no line solve and communicates nothing, unlike
+`:dilatation`.
 
-The switch cannot suppress β\\* at a cusp of |S|. The strain sensor is a
+The rate floor of the switch is `COMPRESSION_RATE_FLOOR` · c/Δ, with c the
+local sound speed and Δ the largest local physical spacing among the active
+directions, so without vorticity the switch falls to one half where a
+compression changes the velocity by one percent of c per cell. The largest
+spacing is the choice that leaves a shock along the coarse direction of a
+stretched grid captured: its dilatation scales with the inverse of that
+spacing, and the smallest spacing would raise the floor above it by the aspect
+ratio.
+
+The floor is what suppresses β\\* at a cusp of |S|. The strain sensor is a
 high-pass, so it peaks where |S| passes through zero with a kink, and the
-vorticity generally vanishes there too, leaving only ε in the denominator. On a
-solenoidal Taylor–Green field this leaves 71 of 32768 points carrying β\\*:
-0.6% of the summed total, but the full maximum. A relative ε was measured not
-to remove them.
+vorticity generally vanishes there too, which leaves the switch no other term
+to compare the dilatation with.
 """
 function gate_beta!(solver)
-    o1, o2, o3 = solver.decomp.n_halo_d
-    nx, ny, nz = solver.decomp.n_local
-    pointwise!(_gate_beta_point!, solver.beta_art, nx, ny, nz,
-               solver.beta_art, solver.field_tuples.grad_u, o1, o2, o3)
+    _launch_gate!(solver.beta_art, solver.c, solver.field_tuples.grad_u, solver.inv_h,
+                  solver.h, solver.decomp)
     return solver
+end
+
+function _launch_gate!(beta_art, c, grad_u, inv_h, h, decomp)
+    o1, o2, o3 = decomp.n_halo_d
+    nx, ny, nz = decomp.n_local
+    return pointwise!(_gate_beta_point!, beta_art, nx, ny, nz, beta_art, c, grad_u,
+                      inv_h[1], inv_h[2], inv_h[3], h, decomp.active, o1, o2, o3)
 end
 
 # Whether β* carries the compression switch: `:gated_strain` and `:dilatation`.
 _gated(art::ArtificialProperties) =
     art.beta_sensor === :gated_strain || art.beta_sensor === :dilatation
 
-@inline function _gate_beta_point!(beta_art, grad_u, o1, o2, o3, i, j, k)
+@inline function _gate_beta_point!(beta_art, c, grad_u, ih1, ih2, ih3, h, active,
+                                   o1, o2, o3, i, j, k)
     @inbounds begin
         I = CartesianIndex(i + o1, j + o2, k + o3)
-        beta_art[I] *= compression_switch(grad_u, I)
+        z = zero(c[I])
+        Δ = max(ifelse(active[1], h[1] / ih1[I], z),
+                ifelse(active[2], h[2] / ih2[I], z),
+                ifelse(active[3], h[3] / ih3[I], z))
+        rate_floor = oftype(z, COMPRESSION_RATE_FLOOR) * c[I] / Δ
+        beta_art[I] *= compression_switch(grad_u, I, rate_floor)
     end
     return nothing
 end
@@ -1018,14 +1047,9 @@ supplies both Δ and ω, so the switch itself adds no derivatives.
 The dilatation halo exchange and the distributed solves in `detect_sum!` and
 `smooth!` require every rank to call this function in the same order.
 
-Unlike the strain form, the gated one does not reproduce bit-for-bit under a
-changed decomposition. H(−Δ) is discontinuous at Δ = 0 and, with ε at the
-literature value, the ratio has not yet decayed there, so a point whose
-dilatation is zero to round-off carries either no β\\* or the full C_β·ρ·sensor
-depending on the last bit of a cancelling sum. The measured spread over three
-split axes is 2e-7 relative, against 1e-14 for the strain sensor;
-`test/mpi_tests.jl` holds the guard. The ungated form has no switch and no such
-discontinuity, and reproduces as the strain sensor does.
+Every setting reproduces to round-off under a changed decomposition, the
+switched forms included, because the switch is continuous at Δ = 0
+(`compression_switch`).
 """
 @inline function _dilatation_point!(tmp_a, grad_u, o1, o2, o3, i, j, k)
     @inbounds begin
@@ -1221,12 +1245,7 @@ function _compute_artificial!(f, eos, art, eqi, Q, @nospecialize(ops),
         decomp.active[d] && _smooth_sensors!(ops, sync, d)
     end
     _coefficient_stage!(f, eos, art, eqi, slots)
-    if _gated(art)
-        o1, o2, o3 = decomp.n_halo_d
-        nx, ny, nz = decomp.n_local
-        pointwise!(_gate_beta_point!, f.beta_art, nx, ny, nz,
-                   f.beta_art, f.ft.grad_u, o1, o2, o3)
-    end
+    _gated(art) && _launch_gate!(f.beta_art, f.c, f.ft.grad_u, f.inv_h, f.h, decomp)
     return nothing
 end
 

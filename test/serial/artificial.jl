@@ -390,17 +390,14 @@ end
     # anything to fire on; the strain sensor responds to the vortical structure and
     # fires. :dilatation collapses to round-off because its sensor is built
     # from ∇·u. :gated_strain keeps the firing sensor and leans on the switch
-    # alone, which removes 99.4% of the total but not the maximum: the strain
-    # sensor peaks at the cusps of |S|, and the switch degenerates at exactly
-    # those points, where the vorticity vanishes along with |S| itself. The
-    # test is therefore on the total, with the surviving peak recorded here
-    # rather than asserted away.
-    bsum(s) = sum(s.beta_art[padded_index(s, i, j, k)] for i in 1:32, j in 1:32, k in 1:32)
-    @test maximum(sd.beta_art) < 1e-12 * maximum(ss.beta_art)
-    @test bsum(sg) < 1e-2 * bsum(ss)
+    # alone. The strain sensor peaks at the cusps of |S|, where the vorticity
+    # vanishes too, so the switch has only its rate floor there to hold the
+    # round-off of ∇·u against, and the maximum tests the floor.
     # Over the interior: the ghost layers of a coefficient array that held a
     # sensor keep the sensor's exchanged values, which no reader takes.
     I = CL.interior(ss.decomp)
+    @test maximum(sd.beta_art[I]) < 1e-12 * maximum(ss.beta_art[I])
+    @test maximum(sg.beta_art[I]) < 1e-12 * maximum(ss.beta_art[I])
     @test sd.mu_art[I] == ss.mu_art[I]
     @test sg.mu_art[I] == ss.mu_art[I]
     @test all(isfinite, sd.beta_art) && all(isfinite, sg.beta_art)
@@ -433,6 +430,18 @@ end
     sg2 = ramp(:gated_strain)
     @test all(i -> sg2.beta_art[padded_index(sg2, i, 1, 1)] <=
                    rstrain.beta_art[padded_index(rstrain, i, 1, 1)] + 1e-300, 1:64)
+
+    # The rate floor is one percent of c/Δ on the largest active spacing, which
+    # is the transverse one here, so a compression at that rate without
+    # vorticity is halved.
+    @test sg2.h[2] > sg2.h[1]
+    foreach(g -> fill!(g, 0.0), sg2.grad_u)
+    at = padded_index(sg2, 5, 3, 2)
+    sg2.grad_u[1, 1][at] = -0.01 * sg2.c[at] / sg2.h[2]
+    fill!(sg2.beta_art, 1.0)
+    CL.gate_beta!(sg2)
+    @test sg2.beta_art[at] ≈ 0.5
+    @test sg2.beta_art[padded_index(sg2, 6, 3, 2)] == 0.0
 
     @test_throws ErrorException build_solver(
         Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=per3, ic=nothing),

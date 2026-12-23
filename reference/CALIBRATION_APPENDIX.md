@@ -21,7 +21,7 @@ that reproduces each.
 ### [Shocks and the artificial properties](appendix/shocks.md)
 
 - [The shock battery](appendix/shocks.md#the-shock-battery)
-  (`bench/artcal.jl`, `test/cases.jl`)
+  (`bench/artcal.jl`, `bench/archive/soundvortices.jl`, `test/cases.jl`)
 - [The CFL restriction and the symmetry cell](appendix/shocks.md#the-cfl-restriction-and-the-symmetry-cell)
   (`bench/archive/nohprobe.jl`)
 - [Negative internal energy ahead of a shock](appendix/shocks.md#negative-internal-energy-ahead-of-a-shock)

@@ -51,8 +51,13 @@ Only the two viscosities have a choice of field. Conductivity is always built
 from the specific internal energy and species diffusivity from the mass
 fractions. Two further `beta_sensor` settings, `:gated_strain` and
 `:dilatation`, multiply the strain and dilatation sensors by a Ducros
-compression switch, which is zero in expansion and small where vorticity
-dominates dilatation.
+compression switch, which is zero in expansion, small where vorticity
+dominates dilatation, and goes to zero with the dilatation itself below a
+hundredth of the sound speed per cell. The strain sensor alone cannot tell shear
+from compression: vortices resolved over about ten points deposit a bulk
+viscosity that damps the resolved sound crossing them. `:gated_strain` removes
+that damping at the cost of one pointwise pass ([Choose numerics](@ref) says
+when to select it).
 
 The field and the detector are not independent choices. The strain-rate
 magnitude is a Euclidean norm, so it has a cusp wherever the strain passes

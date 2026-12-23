@@ -793,15 +793,18 @@ across the fold that reverses its axis.
 
 `beta_sensor` additionally offers the compression keying of the Mani, Larsson &
 Moin refinement (JCP 228, 2009), in two separable halves. Write ω for the
-vorticity vector, H for the Heaviside step, and ε for a fixed regularizer at
-the literature value 1e-32. `:gated_strain` multiplies the strain-sensor β\*
-above by the switch H(−Δ)·Δ²/(Δ² + |ω|² + ε), which is zero in expansion and
-small where vorticity dominates; that is one pointwise pass, since `grad_u`
-supplies both Δ and ω. `:ungated_dilatation` instead takes the δ⁴
-sensor of Δ, which is Pyranda's own β\*, and `:dilatation` applies the
-switch to that as well; either costs one more sensor smoothing pass per RHS
-evaluation. The settings behave very differently at a coordinate fold; measured
-effects are in [CALIBRATION_APPENDIX.md](CALIBRATION_APPENDIX.md).
+vorticity vector, H for the Heaviside step, and δ for a hundredth of the sound
+speed over the largest local spacing. `:gated_strain` multiplies the
+strain-sensor β\* above by the switch H(−Δ)·Δ²/(Δ² + |ω|² + δ²), which is zero
+in expansion and small where vorticity dominates; that is one pointwise pass,
+since `grad_u` supplies both Δ and ω. The rate δ replaces the absolute 1e-32 of
+the literature, under which a dilatation of round-off size at a point without
+vorticity switched the whole β\* on or off with its last bit.
+`:ungated_dilatation` instead takes the δ⁴ sensor of Δ, which is Pyranda's own
+β\*, and `:dilatation` applies the switch to that as well; either costs one
+more sensor smoothing pass per RHS evaluation. The settings behave very
+differently at a coordinate fold; measured effects are in
+[CALIBRATION_APPENDIX.md](CALIBRATION_APPENDIX.md).
 
 Constants live in `ArtificialProperties` and should be revisited per
 configuration. Their defaults:

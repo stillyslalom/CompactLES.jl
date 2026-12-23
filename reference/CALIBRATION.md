@@ -30,7 +30,7 @@ Numerics(deriv = lele_d1_6(closures = :neutral3),
 | `C_D` | 1.0 | keep | The lowest value of a decade sweep that removes the lump of heavy gas behind a shocked interface, on the air/SF6 case and on the He/CO2 tube; the ringing changes little from 1 to 3 on both and at density ratio 100, while the width and the smooth deposit keep growing. It is the default under every detector; the `:delta4` measurements used 0.1. Under `:fickian` the interface pressure error grows with it ([C_D](appendix/shocks.md#c_d-the-species-diffusivity), [species-only split](appendix/shocks.md#the-species-only-split), [channels](appendix/shocks.md#the-partial-density-species-channel)). |
 | `C_Y` | 100 | keep | At the default `C_D` the bound takes a third off a shocked 2h interface's worst excursion and more than half at Mach 3, for a fraction of a percent more steps; at Cook's `C_D = 0.01` it is what holds the interface inside the species band. Larger values hold it tighter at a few more steps ([C_Y](appendix/shocks.md#c_y-the-mass-fraction-bound)). |
 | `Y_tolerance` | 1e-4 | keep | A dead band that restores the unbounded order on a smooth profile touching 0 or 1 ([battery](appendix/shocks.md#the-shock-battery)). |
-| `mu_sensor`, `beta_sensor`, `reduction` | `:strain`, `:strain`, `:sum` | keep | The alternatives move no battery column past the fourth digit, or lose a converging geometry. The battery is one-dimensional and does not show that `:strain` damps resolved sound crossing marginally resolved vortices ([battery](appendix/shocks.md#the-shock-battery)). |
+| `mu_sensor`, `beta_sensor`, `reduction` | `:strain`, `:strain`, `:sum` | keep | The alternatives move no battery column past the fourth digit, or lose a converging geometry. The battery is one-dimensional and does not show that `:strain` damps resolved sound crossing marginally resolved vortices; `:gated_strain` does not, and is the setting for compressible turbulence, reshocked mixing layers and acoustics ([sensor fields](appendix/shocks.md#the-sensor-fields-and-the-compression-switch)). |
 | `smoother` | `:gaussian` | keep | Raises the spherical-origin ceiling from 0.15 to 0.4 in its sweep, runs 29% cheaper, and costs seven points of planar wall heating ([battery](appendix/shocks.md#the-shock-battery)). |
 | `detector` | `:species_d8` | keep for the species fields, provisional elsewhere | `:d8` on the mass and mole fractions, δ⁴ on the other sensors. At `C_D = 1` it cuts the ringing at density ratio 100 from TV − 1 = 0.32 to 0.002 and the smooth-slab deposit 13 to 300-fold, with a volume-fraction width equal to δ⁴'s, for 4 to 8% of the right-hand side; single-species runs are unchanged ([species-only split](appendix/shocks.md#the-species-only-split), [interface width](appendix/shocks.md#interface-width-against-brill-olson-and-bokman)). `:d8` on every field improves six of seven battery columns and lowers the origin ceiling from 0.5 to 0.4 ([battery](appendix/shocks.md#the-shock-battery)). |
 | `species_flux` | `:partial_density` | keep | Holds a uniform (u, p, T) state to round-off on a Cartesian grid like `:bulk`, reproduces the Fickian roll-up of a shocked He/CO2 interface where `:bulk` damps it, and costs no more per right-hand side than `:fickian`, against `:bulk`'s 14% more ([channels](appendix/shocks.md#the-partial-density-species-channel)). At a contact with a temperature jump its drift of p and u is what its continuous model's volume flux calls for, as under `:bulk`, and a third of the Fickian drift ([contact](appendix/transport.md#the-contact-with-a-temperature-jump)). |
@@ -239,10 +239,10 @@ cost. The link is to the section holding the evidence.
   A cold ambient changes the count of cells the EOS calls inadmissible,
   since the precursor's negative internal energy is a fixed absolute amplitude
   ([battery](appendix/shocks.md#the-shock-battery)).
-- **Results differ across process grids.** Stay on `beta_sensor = :strain`. The
-  switched forms carry a discontinuous compression switch and reproduce across
-  decompositions eight orders less well than the strain sensor
-  ([battery](appendix/shocks.md#the-shock-battery)).
+- **Sound decays where it crosses vortices.** Select `beta_sensor =
+  :gated_strain`. The default strain sensor deposits bulk viscosity wherever
+  vortices are marginally resolved, and it acts on the resolved sound too
+  ([sensor fields](appendix/shocks.md#the-sensor-fields-and-the-compression-switch)).
 - **A run at a curved coordinate singularity does not conserve under the
   filter.** Keep `filter_weighting = :none`. Neither form conserves on a closed
   line; the volume-weighted one is 17 times less conservative at an axis or a

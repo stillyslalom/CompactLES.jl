@@ -652,14 +652,14 @@ field carries an absolute value. Most of Pyranda's example decks keep μ\* on `r
 select between them. The weight is h_d for a field carrying one velocity derivative fewer
 against h_d² for |S| and ∇·u, and the two coincide at the grid scale, so the four constants
 transfer between sensor fields as they do between detectors. With S the strain-rate tensor,
-δ⁴ the undivided fourth difference, Δ = ∇·u, ω the vorticity and ε a fixed regularizer at
-the literature value 1e-32, `beta_sensor` has four settings:
+δ⁴ the undivided fourth difference, Δ = ∇·u, ω the vorticity and δ a rate floor described
+under the switch's selectivity below, `beta_sensor` has four settings:
 
 ```
 beta_sensor           sensor                                         added cost
 :strain (default)     Cook (2007), Σ_d h_d²|δ⁴_d S|                  –
 :gated_strain         :strain × the compression switch               one pointwise pass,
-                      H(−Δ)·Δ²/(Δ² + |ω|² + ε)                       no line solves
+                      H(−Δ)·Δ²/(Δ² + |ω|² + δ²)                      no line solves
 :dilatation           rebuilt from Δ and gated, the full form of     one further
                       Mani, Larsson and Moin (JCP 228, 2009)         smoothing pass
 :ungated_dilatation   :dilatation without the switch, the reference form
@@ -684,7 +684,8 @@ here is one-dimensional at `C_mu = 0.002`. Under `:d8`, **β\* from the dilatati
 four columns and degrades two**: the spherical plateau error falls from 0.49% to 0.24% and
 the Lax contact sharpens. The Shu–Osher train loses 0.5% and the Woodward–Colella peak 1.5%.
 Under `:delta4` the same change gives up more and gains less. The gated and switched
-forms, under `:delta4` and the `:compact` smoother:
+forms, under `:delta4` and the `:compact` smoother, read with the literature's absolute
+regularizer in place of δ²:
 
 ```
 sensor       | Noh1 plat  deficit | Noh3 plat | Lax L1  contact | Shu train | WC peak
@@ -695,7 +696,8 @@ dilatation   |  0.9990       +59% |      NaN  | 5.0e-3   0.0051 |    1.6226 | 6.
 
 `:gated_strain` is a wash on accuracy, every column moving in the fourth digit and both
 ways, and the Shu–Osher gain belongs to the sensor field and not to the switch. The CFL
-ceilings:
+ceilings, read before `run!` [primed the first step](#the-first-step-of-a-run), which has
+since removed those of the wall and the axis under the default sensors:
 
 ```
                              nu = 1     nu = 2      nu = 3
@@ -744,40 +746,74 @@ The run loses positivity on the first step, and doubling `C_beta` repeatedly up 
 not recover it. This is a property of the fold rather than of the shock capturing, so the
 option is not recommended in converging geometry at any setting of the constants.
 
-**Switch selectivity and decomposition sensitivity.** The gate removes nearly all of β\* on
-a field with no compression but not its maximum, and neither compression-keyed setting
-reproduces to round-off when the process grid changes. On a solenoidal Taylor–Green field at
-32³, where β\* has nothing legitimate to do, `:gated_strain` removes 99.4% of the summed β\*.
-It leaves 71 points above 1e-12. The maximum survives, at 0.42 of the ungated value. Those
-surviving points are the cusps of |S|: the strain sensor is a fourth difference, so it peaks
-where |S| passes through zero with a kink, and the switch degenerates there because the
-vorticity vanishes too. A relative ε scaled to the local |S| was tried and dropped, since
-the scale it would use vanishes with |S|. `:dilatation` has no such points and its β\* falls
-to 1e-15 of the ungated maximum. Summed over the domain, three different split axes agree
-to:
+**Switch selectivity and the rate floor.** The literature regularizes the switch with an
+absolute ε = 1e-32 in place of δ². The strain sensor is a fourth difference, so it peaks at
+the cusps of |S|, and at those of a solenoidal flow the vorticity vanishes with |S|. The
+switch then compares the round-off of a cancelling Δ with ε and returns either zero or
+nearly one, by the last bit. A Taylor–Green field therefore kept 0.6% of the strain
+sensor's summed β\* under `:gated_strain`, and 0.42 of its maximum.
+A floor scaled to the local |S| does not help, since |S| vanishes at the same points.
+
+The floor is δ = 0.01 c/h, with c the local sound speed and h the largest local spacing among
+the active directions. It exceeds the round-off of Δ by many orders and lies well below the
+dilatation of a captured shock, and the switch is continuous at Δ = 0. The largest spacing
+is taken because the dilatation of a shock along the coarse direction of a stretched grid
+scales with the inverse of that spacing. The summed β\* on the two periodic fields of the
+MPI suite's extent, 72³, over ten process grids of one, two and four ranks, three of which
+split two directions:
 
 ```
-beta_sensor     relative spread of the summed β* over three split axes
-strain          1e-14
-gated_strain    2e-6
-dilatation      2e-7
+                 compressible, vortical field       solenoidal Taylor–Green field
+beta_sensor      relative spread   with ε = 1e-32   Σ β*      with ε = 1e-32
+strain           2e-15             2e-15            1.4e+1    1.4e+1
+gated_strain     7e-15             9e-6             2e-29     3.1e-2
+dilatation       1e-13             4e-6             8e-40     5e-14
 ```
 
-The cause is the switch and not a missing halo exchange, since the sensor fields themselves
-reproduce to 1e-14: H(−Δ) is discontinuous at Δ = 0, and with ε at 1e-32 the ratio has not
-decayed by the time Δ reaches round-off, so a point whose dilatation cancels to zero carries
-either no β\* or the full C_β·ρ·sensor depending on the last bit. Anything relying on
-bit-identical results across process grids should stay on `:strain`.
+The first field is that of the phase `artificial decomposition` in `test/mpi/artificial.jl`,
+which holds all four settings to 1e-10. On the shock cases of `test/cases.jl` the floor
+moves the switched forms by less than one percent in each column, and leaves `:strain`
+bit-identical:
 
-**Recommendations.** Retain `:strain`, `:strain` and `:sum`. Reach for `:gated_strain` in
-cylindrical converging geometry, where it buys a 33% larger timestep for one pointwise pass
-and costs nothing measurable elsewhere; the default would move only on a re-baseline across
-the battery and a second geometry showing the same gain, which the symmetry-cell measurement
-constrains: the gate relieves the axis cell, and the planar wall and spherical origin are
-measured not to respond. `:dilatation` suits Cartesian shock-dominated work with no
-coordinate fold, where the Shu–Osher amplitude gain is useful. `mu_sensor = :velocity`
-cannot be judged until `C_mu` is refitted under it, since it moves the μ\* share of the
-Taylor–Green sink by a third with the constant held fixed.
+```
+                          Noh, ν = 1, N = 200    Noh, ν = 2, N = 128    Lax, N = 200   Shu–Osher
+beta_sensor    floor      plateau    deficit     plateau    deficit     peak ρ         peak ρ
+strain         none       3.99929    0.2793      14.1246    0.5842      1.32689        4.67994
+gated_strain   1e-32      3.99930    0.2991      14.1192    0.5881      1.32671        4.68027
+gated_strain   δ²         3.99931    0.2986      14.1249    0.5891      1.32689        4.68027
+dilatation     1e-32      3.99710    0.3206      14.0950    0.6221      1.32686        4.68066
+dilatation     δ²         3.99709    0.3205      14.1015    0.6230      1.32711        4.68052
+```
+
+**Sound crossing vortices.** `bench/archive/soundvortices.jl` runs a periodic square that
+carries a random solenoidal velocity field, reaching down to five points per wavelength, and
+a resolved acoustic wave that spans the domain. The wave is isolated by differencing two runs
+of opposite amplitude. Its fundamental after two acoustic periods over the initial one, with
+the plane's mean β\*:
+
+```
+N = 64, rms Mach number 0.3, wave amplitude 0.01
+beta_sensor            amplitude ratio   mean β*/(ρch)
+:strain                0.945             0.106
+:gated_strain          1.018             0.005
+:dilatation            1.019             0.002
+:ungated_dilatation    1.012             0.012
+C_beta = 0             1.015             0
+```
+
+The vortices feed the wave slightly, so the loss is read against the last row. The strain
+sensor removes about seven percent of a wave the grid resolves with 64 points, and the other
+three settings leave it within a percent of the run without bulk viscosity.
+
+**Recommendations.** Retain `:strain`, `:strain` and `:sum`. Select `:gated_strain` for
+compressible turbulence, a reshocked mixing layer or acoustics, where the strain sensor damps
+resolved sound; it costs one pointwise pass. It has no advantage left in cylindrical
+converging geometry: the higher axis ceiling above was that of an unprimed first step, and
+with the step primed the axis case completes past a CFL number of 0.7 under either sensor.
+The default would move only on a re-baseline across the battery. `:dilatation` suits
+Cartesian shock-dominated work with no coordinate fold, where the Shu–Osher amplitude gain is
+useful. `mu_sensor = :velocity` cannot be judged until `C_mu` is refitted under it, since it
+moves the μ\* share of the Taylor–Green sink by a third with the constant held fixed.
 
 ### The filter strength on the battery
 

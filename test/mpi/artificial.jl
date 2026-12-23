@@ -17,22 +17,12 @@ function test_artificial_decomposition()
     section("artificial properties: coefficients independent of the split axis")
     N = SPLITN
     totals = Dict{Symbol,Vector{Float64}}()
-    # The strain sensor reproduces to round-off. The dilatation sensor does not,
-    # and the reason is in the switch rather than in any halo: H(−Δ) is
-    # discontinuous at Δ = 0, and with the literature ε = 1e-32 the ratio is
-    # still ≈ 1 there, so a point whose dilatation is zero to round-off toggles
-    # its whole β* between 0 and C_β·ρ·sensor depending on which way the last bit
-    # fell. Measured at 2e-6 relative for :gated_strain and 2e-7 for
-    # :dilatation, against 1e-14 for the strain sensor — :gated_strain is the
-    # worse of the two because the sensor it gates is O(1) at the points that
-    # toggle. Each tolerance leaves one to two orders on top of the measured
-    # value and stays two or more below the ~1e-2 an unexchanged halo would
-    # produce. See reference/CALIBRATION_APPENDIX.md.
-    # `:ungated_dilatation` is the same sensor field with no switch on it, so it
-    # goes back into the round-off class the strain sensor is in: the field
-    # itself always reproduced, and only the discontinuity spoiled it.
-    tol_of = Dict(:strain => 1e-10, :gated_strain => 1e-4, :dilatation => 1e-5,
-                  :ungated_dilatation => 1e-10)
+    # Every sensor reproduces to round-off, 1e-13 relative or better. For the
+    # two with a compression switch that holds only because the switch is
+    # continuous at Δ = 0: were it not, a point whose dilatation cancels to
+    # round-off would carry all of its β* or none of it depending on the last
+    # bit, which splits the sums by 1e-6 to 1e-5. An unexchanged halo splits
+    # them by about 1e-2.
     for sensor in (:strain, :gated_strain, :dilatation, :ungated_dilatation)
         sums = Float64[]
         for ax in 1:3
@@ -58,7 +48,7 @@ function test_artificial_decomposition()
         totals[sensor] = sums
         spread = maximum(sums) - minimum(sums)
         check("$sensor: Σ β* spread over the three split axes",
-              spread, tol_of[sensor] * max(maximum(sums), 1e-30))
+              spread, 1e-10 * max(maximum(sums), 1e-30))
     end
     # No two sensors may agree here, or the checks above would also pass with an
     # ignored `beta_sensor`. `check` tests val < tol,
@@ -70,10 +60,10 @@ function test_artificial_decomposition()
         check("β* differs between strain and $sensor", 1e-3 / max(rel, 1e-300), 1.0)
     end
     # The μ* channel, whose two settings are the field it reads and how the
-    # directions combine. Both are plain reductions with no switch, so both
-    # reproduce to round-off; `:max` is the one setting in `ArtificialProperties` that a
-    # one-dimensional test cannot distinguish from the default at all, which
-    # leaves this its only coverage outside Taylor–Green.
+    # directions combine. Both reproduce to round-off; `:max` is the one
+    # setting in `ArtificialProperties` that a one-dimensional test cannot
+    # distinguish from the default at all, which leaves this its only coverage
+    # outside Taylor–Green.
     musums = Dict{Symbol,Vector{Float64}}()
     for (label, art) in ((:strain_sum, ArtificialProperties(enabled=true)),
                          (:velocity_sum,
@@ -115,10 +105,9 @@ end
 #     the exchanged mass fractions, and a second detector pass per species,
 #     all below no early return. One planar two-species step split along each
 #     in-plane axis must integrate to the same state; a forgotten exchange or
-#     a rank-local sensor moves the sums near a rank boundary. The channel has
-#     no discontinuous switch, so it reproduces to round-off like the strain
-#     sensor. The channel must also differ from the Fickian one, or the checks
-#     would pass with the option ignored.
+#     a rank-local sensor moves the sums near a rank boundary. The channel
+#     must also differ from the Fickian one, or the checks would pass with the
+#     option ignored.
 # ---------------------------------------------------------------------------
 function test_bulk_decomposition()
     section("bulk species channel: one planar step independent of the split axis")
@@ -171,8 +160,7 @@ end
 #     is the first time the banded reduced-interface stage — and its
 #     `Allgather` — runs anywhere except the derivative path. It sits below no
 #     early return and must be reached by every rank, so a mistake here hangs
-#     rather than fails. Unlike the compression-keyed sensors this one has no
-#     discontinuous switch in it, so it must reproduce to round-off.
+#     rather than fails.
 # ---------------------------------------------------------------------------
 function test_ring_detector_decomposition()
     section("d8 detector: sensors independent of the split axis")

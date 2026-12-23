@@ -253,7 +253,7 @@ filtering even when artificial properties are enabled. Use
 | filter closure rows | `:onesided`, eighth order along the whole closed line | `:cascade` (second order along the line): only with `:cascade4`, or to damp the cascade rows' wall mode |
 | `StateFilter` `cfl` | 0.35, the reference CFL at which a pass is full strength | 0 applies every pass at full strength; dissipation per unit time then depends on the timestep |
 | `smoother` | `:gaussian`, explicit | `:compact`, one pass of the state filter per sensor: a quarter of the right-hand side in the multicomponent case, and one sweep per species |
-| `beta_sensor` | `:strain`, which also damps resolved sound where vortices are marginally resolved (below) | `:dilatation` on an inviscid wall or wherever the strain cusp costs order |
+| `beta_sensor` | `:strain`, which also damps resolved sound where vortices are marginally resolved (below) | `:gated_strain` where such sound matters, in compressible turbulence or a reshocked mixing layer; `:dilatation` on an inviscid wall or wherever the strain cusp costs order |
 | `detector` | `:species_d8`: `:d8` on the mass and mole fractions, `:delta4` elsewhere | `:d8` on every field separates shocks from smooth flow only with a cusp-free sensor field, and lowers the spherical-origin CFL ceiling on Noh from 0.5 to 0.4; `:delta4` with `C_D = 0.1` is the earlier default and Cook's form of the Fickian channel |
 | `species_flux` | `:partial_density`, one diffusivity on the partial densities with the mass flux carried into momentum and energy | `:bulk` where an added viscosity and conduction at the interface are wanted, at about a seventh more per step, on a Cartesian grid only; `:fickian`, Cook's per-species flux, costs about the same as the default and moves the pressure at an interface of unequal molecular weight (see [Filtering and artificial properties](@ref)) |
 
@@ -279,12 +279,16 @@ diffusivity, which acts on every dilatational motion, sound the grid resolves
 well included. A long-wave acoustic field crossing marginally resolved
 turbulence or a reshocked mixing layer therefore loses amplitude over a few
 acoustic periods. The loss falls as the vortices are resolved. Where such sound
-matters, compare against a run at higher resolution or at a smaller `C_beta`,
-and inspect the `beta_art` field away from the shocks. The other settings of
-`beta_sensor` respond less to vorticity and carry limits of their own: the
-compression switch of `:gated_strain` and `:dilatation` does not reproduce to
-round-off across process grids, and the dilatation fields lose the converging
-cylindrical shock.
+matters, select `ArtificialProperties(beta_sensor = :gated_strain)`: it multiplies
+the same sensor by a switch that is zero in expansion and small where vorticity
+dominates, so the bulk viscosity stays at the shocks, for one pointwise pass per
+right-hand side. The shock-tube and implosion cases read the same under it to
+about a percent, except the wall heating of a reflected shock, which grows
+slightly. The switch falls to one half where a compression changes the velocity by
+one percent of the sound speed per cell, so a pressure wave weaker than that per
+cell receives little bulk viscosity. The two dilatation settings suppress
+vorticity as well, and are not recommended in converging geometry: both have
+lost a cylindrical shock at CFL numbers the strain sensor completes.
 
 Sensor smoothing is the largest single cost in the artificial-property
 calculation. With the default smoother, it takes about a quarter of a
