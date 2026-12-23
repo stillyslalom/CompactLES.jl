@@ -291,7 +291,7 @@ StepControl(; predict=0.0, max_growth=0.0, landing_steps=2,
 | `dt_min` / `dt_min_ratio` | Absolute floor / floor relative to the largest `dt` so far; `0` disables each |
 | `retries` / `cfl_backoff` | Number of rollbacks to the last savepoint, and the factor applied to the CFL number at each |
 | `savepoint_interval` | Steps between rollback savepoints |
-| `floor_ratio` | Strength of the positivity failsafe, relative to the minimum density and internal energy at the start of `run!`; `0` disables |
+| `floor_ratio` | Strength of the positivity failsafe, relative to the minimum density and internal energy at the start of `run!`; density alone for `Nasa9Mixture`; `0` disables |
 | `floor_scope` | What the failsafe repairs: `:representable` (density and total energy) or `:internal_energy` (also internal energy) |
 | `validity` | What a failed state check does: `:strict` raises, `:permissive` reports, `:repair` applies the failsafe first |
 | `species_band` | A mass fraction outside `[-species_band, 1 + species_band]` is rejected, and clipped by the failsafe; default `0.05` |

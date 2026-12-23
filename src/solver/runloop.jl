@@ -390,6 +390,12 @@ function _run!(solver::Solver, Q::SimulationState, workspace::Workspace, tfinal,
                            "minimum density or internal energy of the state " *
                            "entering this run is not positive, so floor_ratio " *
                            "has nothing to scale."
+    elseif rho_floor > 0 && !isfinite(e_floor)
+        rank == 0 && @warn "run!: the positivity failsafe repairs density and " *
+                           "composition only. The internal energy of this " *
+                           "equation of state has no absolute zero to floor " *
+                           "against, so its admissibility is left to the state " *
+                           "validation."
     end
     # Snapshot of the cumulative tally, so the summary below reports this
     # call's own repairs, not everything the solver has accumulated.
@@ -630,8 +636,8 @@ function _run!(solver::Solver, Q::SimulationState, workspace::Workspace, tfinal,
         repaired = ft.cells - floor_0.cells
         @warn "run!: the positivity failsafe was active on " *
               "$(ft.steps - floor_0.steps) of this run's steps, over which it " *
-              "saw $(ft.low_energy - floor_0.low_energy) cell(s) below the " *
-              "internal-energy floor and repaired $repaired. Mass added " *
+              _low_energy_clause(e_floor, ft.low_energy - floor_0.low_energy) *
+              "repaired $repaired cell(s). Mass added " *
               "$(ft.mass - floor_0.mass), energy added " *
               "$(ft.energy - floor_0.energy), momentum removed " *
               "$(ft.momentum - floor_0.momentum)." *
@@ -676,6 +682,11 @@ function _bank_savepoint!(solver, save, Q)
     return nothing
 end
 
+# The part of the failsafe's messages that counts low-energy cells, empty where
+# there is no energy floor to be below.
+_low_energy_clause(e_floor, count) =
+    isfinite(e_floor) ? "saw $count cell(s) below the internal-energy floor and " : ""
+
 function _positivity_failsafe!(solver, Q, rho_floor, e_floor, control, floor_0,
                                rank)
     tally = apply_positivity_floor!(solver, Q, rho_floor, e_floor,
@@ -684,9 +695,10 @@ function _positivity_failsafe!(solver, Q, rho_floor, e_floor, control, floor_0,
     if tally.cells > 0 || tally.low_energy > 0
         ft = record_floor!(solver, tally)
         ft.steps == floor_0.steps + 1 && rank == 0 &&
-            @warn "run!: the positivity failsafe saw $(tally.low_energy) " *
-                  "cell(s) below the internal-energy floor and repaired " *
-                  "$(tally.cells) at step $(solver.step), t = $(solver.t). " *
+            @warn "run!: the positivity failsafe " *
+                  _low_energy_clause(e_floor, tally.low_energy) *
+                  "repaired $(tally.cells) cell(s) at step $(solver.step), " *
+                  "t = $(solver.t). " *
                   "Later steps are counted in solver.floor_tally and " *
                   "summarized when this run ends."
     end

@@ -1632,6 +1632,17 @@ end
     return flags
 end
 
+# Whether the positivity failsafe may floor the internal energy at a fraction of
+# its smallest initial value (`positivity_floors`). That scale means something
+# where e is measured from the ground state. The zero of a NASA-9 mixture is set
+# by its enthalpy reference instead: N2 has e = 0 near 417 K in the default
+# gauge, and gas colder than that is as valid as any other. A temperature floor
+# would not replace it, since a small fraction of the initial temperature lies
+# far below the fits. `StiffenedGas` keeps the floor, which is inert there: its
+# e exceeds p∞/ρ at every physical state.
+_energy_floor_applies(::EOS) = true
+_energy_floor_applies(::Nasa9Model) = false
+
 # The largest undershoot of a light species in a heavy one that keeps the
 # mixture gas constant positive, 1/(r - 1) with r the largest ratio of gas
 # constants. A species band above it accepts compositions the test above rejects.

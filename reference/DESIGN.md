@@ -1629,7 +1629,12 @@ energy is defined only up to the gauge its enthalpy reference fixes, so e < 0 is
 a failure for a calorically perfect gas, where e = cv T, and the ordinary case
 for a NASA-9 mixture in the formation gauge. The question therefore goes to the
 EOS through `state_admissibility`, which is the same reason `primitives!` can
-floor T_ion where e ≤ 0 without any model-independent statement about it.
+floor T_ion where e ≤ 0 without any model-independent statement about it. The
+failsafe follows the same rule. `positivity_floors` returns an energy floor of
+−Inf for a NASA-9 mixture (`_energy_floor_applies`), so the repair acts on its
+density and composition and never raises the energy of gas that has cooled past
+the zero of the gauge. The density floor there needs only a positive minimum
+density.
 
 The distinction between rejecting and reporting rests on measurement rather than
 taste. Converging-shock runs carry cells of negative internal energy for their

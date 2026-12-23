@@ -172,7 +172,9 @@ run!(solver, Q; tfinal = 0.5, nmax = 100_000,
 | `:repair` | repair through the positivity failsafe, report the substitutions, reject the rest |
 
 `:repair` also needs a positive `floor_ratio`, which is where its floors come
-from. A guard raises from inside a callback, so a strict rejection is not
+from. With a [`Nasa9Mixture`](@ref) it repairs the density and the composition
+only, because the zero of that model's internal energy is a convention and
+gives no scale for a floor. A guard raises from inside a callback, so a strict rejection is not
 rolled back; the retryable checks remain the ones `run!` applies before a step.
 
 Whether a given internal energy is admissible is asked of the equation of state,

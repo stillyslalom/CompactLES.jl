@@ -242,6 +242,43 @@ end
         @test s.step == 1
         @test (r.extrapolated, r.inadmissible) == (12, 0)
         @test state_valid(r)
+        policy === :linear || continue
+        # At 250 K the sensible energy is negative, so no fraction of it is a
+        # floor. The density floor stands on its own, and valid gas is left alone.
+        failsafe = StepControl(floor_ratio=1e-8)
+        rho_floor, e_floor = CL.positivity_floors(s, Qs, failsafe)
+        @test rho_floor ≈ 1e-8 * r.rho_min rtol = 1e-12
+        @test e_floor == -Inf
+        @test_logs((:warn, r"density and composition only"),
+                   min_level=Base.CoreLogging.Warn,
+                   run!(s, Qs; tfinal=1.0, nmax=2, control=failsafe))
+        @test s.step == 2
+        @test s.floor_tally.steps == 0
+        # Gas that has cooled through the zero of the gauge is as valid. A floor
+        # from its warmer start would raise it by the difference.
+        warm, cool = zero(Qs), zero(Qs)
+        initialize!(s, warm, (x, y, z) -> Prim(Y=(0.3, 0.7), p=1e5, T_ion=700.0))
+        initialize!(s, cool, ic)
+        floors = CL.positivity_floors(s, warm, failsafe)
+        before = copy(cool)
+        t = CL.apply_positivity_floor!(s, cool, floors..., :internal_energy)
+        @test (t.cells, t.low_energy, t.energy) == (0, 0, 0.0)
+        @test cool == before
+        # The repairs that remain: the density, and through the validation a
+        # composition outside the band, reported without an energy floor.
+        I = padded_index(s, 3, 1, 1)
+        cool[I, 1] = cool[I, 2] = 0.0
+        t = CL.apply_positivity_floor!(s, cool, floors..., :internal_energy)
+        @test (t.cells, t.energy) == (1, 0.0)
+        @test mixture_density(s, cool, I) ≈ floors[1] rtol = 1e-12
+        repair = StepControl(validity=:repair, floor_ratio=1e-8)
+        guard = CL.StateGuard(s, warm; control=repair)
+        @test (guard.rho_floor, guard.e_floor) == floors
+        ρ = mixture_density(s, warm, I)
+        warm[I, 1], warm[I, 2] = -0.2ρ, 1.2ρ
+        @test_logs((:warn, r"failsafe repaired 1 cell"), match_mode=:any,
+                   validate_state!(s, warm; control=repair, floors=floors))
+        @test warm[I, 1] == 0 && warm[I, 2] ≈ ρ
     end
     s, Qs = build(:missing)
     err = try run!(s, Qs; tfinal=1.0, nmax=1); nothing catch e; e end

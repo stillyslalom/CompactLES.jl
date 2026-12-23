@@ -185,7 +185,12 @@ state floor below.
   [`run!`](@ref), as `floor_ratio` times its global minimum mixture density and
   its global minimum internal energy, so the setting carries no units and needs
   no advance knowledge of the problem's scales, on the same reasoning as
-  `dt_min_ratio` above.
+  `dt_min_ratio` above. A [`Nasa9Mixture`](@ref) gets no internal-energy floor:
+  its enthalpy reference decides where the energy is zero, and valid cold gas
+  lies below that. The failsafe then repairs density and composition, and a
+  point whose energy the model cannot invert is left to the state validation.
+  For a [`StiffenedGas`](@ref) the energy floor is present and has no effect,
+  since every physical state has an energy above `p_inf / rho`.
 - `floor_scope = :representable`: how much of that state space to insist on.
   `:representable` repairs a mixture density below the floor and a total energy
   density below it, and *counts* internal energy below the floor without

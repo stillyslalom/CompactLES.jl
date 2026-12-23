@@ -1502,6 +1502,12 @@ and also when either reference is not itself positive: a state that has left
 the physical space supplies no scale to floor against, so [`run!`](@ref) warns
 and invents none.
 
+For a [`Nasa9Mixture`](@ref) the energy floor is `-Inf` and the density floor
+needs only a positive minimum density. The zero of its internal energy is a
+convention of the enthalpy reference, so no fraction of an initial value
+separates valid gas from invalid, and the failsafe repairs the density and the
+composition alone.
+
 Every rank in `solver.comm` must enter the single `Allreduce`. `run!` calls this
 function once before its loop, not once per step, so a second `run!` on the same
 solver re-derives the floors from that call's initial state.
@@ -1522,8 +1528,10 @@ function positivity_floors(solver::Solver, state::SimulationState,
     t0 = time_ns()
     red = MPI.Allreduce([ρ_min, e_min], min, solver.comm)
     _wait!(solver, t0)
+    rho_floor = control.floor_ratio * red[1]
+    _energy_floor_applies(solver.eos) || return red[1] > 0 ? (rho_floor, -Inf) : (0.0, 0.0)
     (red[1] > 0 && red[2] > 0) || return (0.0, 0.0)
-    return (control.floor_ratio * red[1], control.floor_ratio * red[2])
+    return (rho_floor, control.floor_ratio * red[2])
 end
 
 function _local_positivity_mins(solver::PatchSolver, Q)
@@ -1583,7 +1591,9 @@ the previous one leaves:
    which is the composition `primitives!` substitutes at a point it
    cannot invert. Nothing conserves mass here, so the addition is tallied.
 3. **Energy**, at a point whose internal energy `E/ρ − ½|u|²` is below
-   `e_floor`. The point is counted as `low_energy` whatever the scope. It is
+   `e_floor`. No point is when the floor is `-Inf`, as it is for an EOS whose
+   energy zero is a convention. The point is counted as `low_energy` whatever
+   the scope. It is
    repaired when `scope === :internal_energy`, and under `:representable` only
    when the *total* energy density satisfies `E < ρ * e_floor`. The repair
    damps the velocity, scaling the

@@ -426,6 +426,8 @@ Under `:repair` the positivity failsafe repairs the state first, against
 `floors = (rho_floor, e_floor)` from `positivity_floors`, reports the
 substitutions it made, and then rejects whatever remains.
 
+An energy floor of `-Inf`, which `positivity_floors` returns for an EOS whose
+energy zero is a convention, repairs the density and the composition alone.
 `floors` defaults to `(0, 0)`, which leaves nothing to repair with, so a caller
 in `:repair` mode must supply floors derived from a state that was still valid.
 Deriving them from the state under validation is not that: `positivity_floors`
@@ -457,9 +459,10 @@ function _validity_repair!(solver, Q, floors, control, stage, warn, rank)
     if tally.cells > 0 || tally.low_energy > 0
         record_floor!(solver, tally)
         warn && rank == 0 &&
-            @warn "validate_state!: repaired $(tally.cells) cell(s) of " *
-                  "$stage and saw $(tally.low_energy) below the " *
-                  "internal-energy floor. Mass added $(tally.mass), energy " *
+            @warn "validate_state!: the positivity failsafe " *
+                  _low_energy_clause(floors[2], tally.low_energy) *
+                  "repaired $(tally.cells) cell(s) of $stage. " *
+                  "Mass added $(tally.mass), energy " *
                   "added $(tally.energy), momentum removed $(tally.momentum)."
     end
     return nothing
