@@ -62,6 +62,13 @@ face lies inside the buffer of a tagged feature degrades the solution beside
 that face before the first regrid check. `AMR(base; keywords...)`
 copies `base` with the given keywords replaced.
 
+Do not let a strong shock leave a fixed level. As it crosses the face, the gas
+ahead of it on the parent's side is cooled below its physical state, the more
+so the stronger the shock, and at a pressure ratio near a hundred the internal
+energy there turns negative, with the conservative correction or without it.
+Let the level follow the shock (`:sensor`, or a predicate that moves with it), or
+extend it past the shock's path.
+
 # Keywords
 
 - `level_restriction`: `:inject` (default) writes the fine coincident-node

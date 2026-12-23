@@ -287,15 +287,17 @@ change of Ω, is added to the parent's next node out from the face. With
 line in one dimension, but across a face in two or three dimensions the
 two grids' tangential quadratures differ at
 order H³ per line, so a line is corrected only in a step where the parent's
-density within a few nodes of the face, on either side, holds a feature its
-spacing does not resolve, the masks' fourth-difference test, and a connected
+density within a few nodes of the face, on the uncovered side, holds a feature
+its spacing does not resolve, the masks' fourth-difference test, and a connected
 run of such
 lines takes its correction as one change. Smooth flow is then bit for bit
 the uncorrected coupling's. The correction's node is one out from the face
 node because a correction on the node the shell copies to the child fed back
 on itself, and a positivity guard holds back the part of a correction that
 would take a node below half its density or internal energy, for a later
-step
+step. The held part is dropped at a regrid and is not written to a
+checkpoint, and a step the gate leaves uncorrected discards its mismatch, so
+the coupling is conservative only approximately
 ([measurements](appendix/amr.md#bencharchiverefluxjl-the-conservative-coarse-fine-coupling)).
 It runs on host storage and not under the positivity limiter.
 
@@ -444,10 +446,11 @@ which restricted data is and the live coarse solution is not. Deconvolving
 point samples sharpens data that was never smoothed; filtering on the way
 down writes an attenuated representation into a field of point samples;
 both are O(h²) against the solution, and the manufactured-solution gate
-confirms it. The default coupling is therefore order-6 Lagrange
-interpolation up (`interpolate!`) and coincident-node injection down (a
-sampled `gather_region!`), which converges at better than third order with
-errors three decades lower ([measurements](appendix/amr.md#amr)).
+confirms it. The default coupling is therefore Lagrange interpolation up
+(`interpolate!`), two orders above the derivative operator's under the ghost
+fluxes and at its order under the closure rows, and coincident-node injection
+down (a sampled `gather_region!`), which converges at better than third order
+with errors three decades lower ([measurements](appendix/amr.md#amr)).
 `level_restriction = :filter` keeps the
 anti-aliasing pair selectable, and regridding initializes *new* fine cells
 by interpolation for the same reason.
@@ -1587,7 +1590,8 @@ state because `max_rate` sizes the next step from the ones the last
 right-hand side left behind: a restart from Q alone measures its first rate
 with zero coefficients and takes a first step the uninterrupted run would
 not have, after which the nonlinear sensors amplify the difference. With
-them a restart continues bit for bit. The primitives of the evaluation that
+them a restart continues bit for bit, apart from the unrecorded state that
+the `save_checkpoint` docstring lists. The primitives of the evaluation that
 wrote the coefficients, which the sensor tag criterion reads beside them,
 are not carried; a restart refreshes the primitives from the restored state,
 so with `tag_sensor_threshold > 0` a marginal node may tag differently at

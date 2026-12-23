@@ -120,7 +120,20 @@ load_checkpoint!(solver, Q, "restart/state")
 The restarting solver must have the same global grid and process grid. The
 checkpoint carries the artificial coefficient arrays beside the state, so
 the restarted run takes the same first step as the uninterrupted one and
-continues it bit for bit.
+continues it bit for bit. Four pieces of run state are not recorded, and a run
+that uses one continues close to the uninterrupted run but not identically:
+
+- On a refined grid, a flux correction at a coarse–fine face that would
+  drive a node toward negative density or internal energy is partly held back
+  for a later step. This happens when a strong shock crosses the face; a
+  restart drops the part still held.
+- `positivity_limiter = true` takes its bounds from the state each call of
+  [`run!`](@ref) starts from, so a restart, a new phase or a second `run!`
+  resets them.
+- [`ImplicitConduction`](@ref) limits the next step by its error estimate and
+  by a growth factor; the step after a restart is taken without those limits.
+- With `tag_sensor_threshold > 0`, a marginal node may be tagged differently at
+  the first regrid check.
 
 Each rank writes its file as `.tmp`, and the new set replaces the old one only
 after every rank has finished, through a commit marker that the next save or
@@ -171,7 +184,9 @@ run!(solver, states; tfinal = 2.0)
 The load rebuilds the recorded tile layout in place of the initial one and
 resizes `states.patches` with it, so build any [`Workspace`](@ref) after the load.
 On the rank count that wrote the file the stored ownership is restored and
-the run continues bit for bit, later regrids included; on another rank
+the run continues bit for bit, later regrids included, apart from the
+exceptions listed under
+[Restart with the same decomposition](@ref); on another rank
 count the level is partitioned afresh and the continuation agrees to
 round-off. A tiled, regridded hierarchy deeper than two levels is rebuilt
 level by level in the same way. A static hierarchy deeper than two levels

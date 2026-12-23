@@ -856,7 +856,12 @@ and error messages name the fields `interface_flux`, `interface_rhs`,
   them uncorrected. The correction runs on host storage without the
   positivity limiter and without implicit conduction, and a configuration
   outside that scope goes uncorrected under either value. It has no effect
-  on a plane shared by two same-level patches.
+  on a plane shared by two same-level patches. Conservation at the face is
+  approximate: a line is corrected only in the steps in which the parent's
+  density at the uncovered nodes near the face holds a feature its spacing
+  does not resolve, and the mismatch of the other steps is discarded. The mass
+  of a species can therefore change by a small fraction as an under-resolved
+  contact crosses, in some cases by more than without the correction.
 - `limited_ghost`: `false` (default). `true` keeps `flux = :ghost` at the
   patch and level interfaces of a run under
   `Numerics(positivity_limiter = true)`, where the limiter then takes the

@@ -180,7 +180,8 @@ the solver may be built with any initial `refine` region, and `Q.patches` is
 resized in place to match `solver.patches`
 (build a [`Workspace`](@ref) after this call, not before). On the rank count
 that wrote the file the stored ownership is restored as well, and the run
-continues bit for bit; on another rank count the level is partitioned afresh
+continues bit for bit, apart from the state [`save_checkpoint`](@ref) lists as
+unrecorded; on another rank count the level is partitioned afresh
 and the continuation agrees to round-off. The `RegridSpec` takes the recorded
 regrid state, every tile this rank then holds reads its block, and the
 primitives of every patch are refreshed. The tile edge must be the recorded

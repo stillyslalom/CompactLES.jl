@@ -641,8 +641,19 @@ when the artificial properties are enabled. `cfl` is recorded because a
 `filter_rate_prev` because the growth cap, the rate predictor and
 [`filter_weight`](@ref) read them, and the coefficients because
 [`max_rate`](@ref) sizes the next step from the ones the last right-hand side
-left behind: with them a restarted run continues the uninterrupted one bit for
-bit, and without them its first step differs.
+left behind. With them a restarted run on the same layout continues the
+uninterrupted one bit for bit, with these exceptions, whose state the file does
+not hold:
+
+- The part of a coarse–fine flux correction that the positivity guard of a
+  refined run held back for a later step, which arises when a strong shock
+  crosses a level's face. The restarted run drops it.
+- The bounds of `Numerics(positivity_limiter = true)`. Every call of
+  [`run!`](@ref) takes them from the state it starts from.
+- The accuracy and growth limits [`ImplicitConduction`](@ref) sets on the next
+  step. The restarted run may take a different first step.
+- The tag decision of a marginal node under a positive
+  `tag_sensor_threshold`, at the first regrid check.
 
 Callback schedules and a [`FieldWriter`](@ref)'s frame index are the caller's
 responsibility: both live outside the solver, and nothing here records or
@@ -1012,13 +1023,10 @@ the restored state before returning, so a callback may read them. Callback
 schedules and a [`FieldWriter`](@ref)'s frame index are not recorded and
 remain the caller's to restore.
 
-A file of the previous version, which records a per-face switch flag of a
-boundary wrapper since removed, loads with the flags passed over; the
-configuration record compares its boundary conditions as for any file. A
-file written in the original unversioned format, or in any version before
-the one preceding that, is rejected outright: it carries no record of the species
-set, the metric or the grid, so a partial validation would accept exactly the
-restart the header was extended to refuse.
+Only a file of the current format version is read. A file of any other
+version, or of the original unversioned format, is rejected with an error that
+names the version: its header holds a different record, so a partial validation
+would accept a restart the full one refuses.
 
 [`load_checkpoint_hdf5!`](@ref) is the decomposition-independent alternative,
 and checks the same fields.

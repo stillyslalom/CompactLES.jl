@@ -189,12 +189,9 @@ Refinement uses interpolation to fill new fine nodes and restriction to
 update covered parent nodes. Where a feature the parent spacing does not
 resolve, a shock or a contact, lies within a few parent nodes of a
 coarse-fine face, the fluxes the two grids computed through the face over a
-step are reconciled on the parent node beside it, so the composite mass,
-momentum and energy are conserved while it crosses. Smooth flow is left
+step are reconciled on the parent node beside it. Smooth flow is left
 uncorrected, with a drift that falls with the spacing, and device storage and
-the positivity limiter take no correction. Monitor the hierarchy-aware mass
-and energy integrals for the quantity of interest, especially as the layout
-changes. Checkpoint files record the
+the positivity limiter take no correction. Checkpoint files record the
 hierarchy and its refinement controls; resume with a compatible solver
 configuration so the recorded layout can be restored. Subcycling can reduce
 work on coarse levels relative to advancing every level at the fine-limited
@@ -208,3 +205,31 @@ AMR
 For transfer, subcycling, tiling, and the available tag thresholds, see
 [Choose numerics](@ref) and
 [Operators and decomposition](@ref).
+
+## Conservation and strong shocks at a level face
+
+The reconciliation makes the composite mass, momentum and energy nearly
+constant while a shock or a contact crosses a coarse–fine face, not exactly
+constant. A line of nodes is corrected only in the steps in which the coarse
+density just outside the face holds an unresolved feature; the mismatch of the
+steps before and after is discarded. For a shock the remainder is far below
+the uncorrected change. For a contact resolved over few coarse cells, the mass
+of each species can change by a small fraction as it crosses, in some cases
+by more than without the correction. Monitor the hierarchy-aware mass and energy
+integrals for the quantity of interest, especially as the layout changes, and
+compare against `PatchInterfaces(conservative = false)` where a species mass
+matters.
+
+Do not let a strong shock leave a level that stays behind. As the shock
+crosses the face, the gas ahead of it on the coarse side is over-cooled, the
+more so the higher the pressure ratio, and at a ratio near a hundred its
+internal energy turns negative. The coupling has this limit without the
+correction too, and the correction deepens the cooling. Three remedies avoid
+the crossing or its consequence:
+
+- Let the level follow the shock: `AMR(initial = :sensor)`, or a predicate
+  that moves with it, with a positive `regrid_interval`.
+- Extend a fixed region past the farthest point the shock reaches in the run.
+- `Numerics(positivity_limiter = true)` keeps the density and internal energy
+  positive, within the limits its documentation gives, and turns the
+  conservative correction off.

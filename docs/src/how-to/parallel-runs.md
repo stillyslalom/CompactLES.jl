@@ -159,10 +159,23 @@ cylindrical ones with θ collapsed. A level may reach a symmetry plane or the
 axis of an r-z run on the host backend, placed there by a `BlockRegion` or
 by shapes and regridding tags. Where the root does not resolve a feature at
 a coarse--fine face, such as a shock or a contact crossing it, the face
-fluxes are reconciled so that the composite mass, momentum, and energy are
-conserved; in smooth flow they are not, and the budgets drift by amounts that
-fall with the spacing. Device runs and runs under the positivity limiter take
+fluxes are reconciled in the steps that see the feature, which conserves the
+composite mass, momentum, and energy closely but not exactly: an
+under-resolved contact can still change the mass of each species by a small
+fraction. In smooth flow the fluxes are not reconciled, and the budgets drift by
+amounts that fall with the spacing. Device runs and runs under the positivity limiter take
 no such correction, so treat their composite budgets as diagnostics to check.
+Do not let a strong shock leave a fixed level; see
+[Conservation and strong shocks at a level face](@ref).
+
+Refinement shortens a run only when the fine levels cover a small share of the
+domain. The levels carry halos, transfers and regridding, so a tiled run whose
+tiles cover much of the grid can take longer than the uniform fine grid. The
+saving is largest in three dimensions, where a factor of three in spacing
+costs the most, and small or absent in one. Compare the two on a short run
+before a long one; the repository records
+[measured times to solution](https://github.com/stillyslalom/CompactLES.jl/blob/main/reference/appendix/amr.md#benchamrwinjl-time-to-solution-against-the-uniform-fine-grid).
+
 A refined device configuration supports
 subcycling, tiling, and regridding, but not `level_restriction=:filter`.
 Load the GPU package first and give its array type as the storage:

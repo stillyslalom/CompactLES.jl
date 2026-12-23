@@ -329,8 +329,9 @@ two-step method (integrated hohlraum, then capsule only).
   A checkpoint records the tile layout, ownership, and tag history, so a
   restart rebuilds the hierarchy. HDF5 checkpoints allow a different rank
   count; per-rank binary checkpoints require the rank count that wrote them.
-  A restart with the same layout and rank count continues bit for bit, and
-  one with a different decomposition agrees to round-off.
+  A restart with the same layout and rank count continues bit for bit, with
+  [listed exceptions](docs/src/how-to/output-restart.md#restart-with-the-same-decomposition),
+  and one with a different decomposition agrees to round-off.
 
 ## Testing
 
@@ -388,9 +389,12 @@ error raised for each one that is not.
 - Refinement is Cartesian or axisymmetric r-z only. Fluxes across a
   coarse–fine face are corrected to conserve the composite totals only where a
   feature the coarse grid does not resolve crosses that face, and only on the
-  host backend. Elsewhere, patch and level interfaces, restriction, and
-  filtering can change the composite conserved totals; check the size of
-  those errors for the calculation at hand.
+  host backend, and approximately even there. Elsewhere, patch and level
+  interfaces, restriction, and filtering can change the composite conserved
+  totals; check the size of those errors for the calculation at hand.
+- A strong shock leaving a fixed refined level over-cools the gas ahead of it
+  on the coarse side of the face, to a negative internal energy at a high
+  pressure ratio. Let the level follow the shock.
 - Walls must lie on coordinate surfaces. Soret and Dufour effects and reacting
   chemistry are not built in; reactions can be added through the source
   interface.

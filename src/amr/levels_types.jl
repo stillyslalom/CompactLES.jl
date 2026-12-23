@@ -21,9 +21,11 @@
 # through the point-sample halves of the transfer machinery (transfer.jl):
 #
 #   - After every RK stage update, `prolong_level_ghosts!` interpolates the
-#     coarse state (at `level_interpolation_order`, by default the derivative
-#     operator's interior order, `default_interpolation_order` in
-#     transfer.jl) over a box extending `LEVEL_BUFFER` coarse nodes
+#     coarse state (at `level_interpolation_order`, by default two above the
+#     derivative operator's interior order and at most 10 under the ghost
+#     fluxes, and that order itself under the closure rows,
+#     `default_interpolation_order` in transfer.jl) over a box extending
+#     `LEVEL_BUFFER` coarse nodes
 #     beyond the refined region and overwrites the fine patch's ghost ring and
 #     its boundary-plane nodes from the result. Including the plane nodes lets
 #     the coarse solution force the fine solve's boundary as a `DirichletBC`

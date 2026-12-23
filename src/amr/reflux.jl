@@ -83,8 +83,11 @@
 # side takes no update and so enters nothing. After the child level's steps
 # and the restriction that ends its parent's step, the junction lines are
 # summed over the parent level's communicator and the correction applied.
-# Every root step starts from empty registers and restores what a retried
-# step held back, so a rollback, a regrid or a restart leaves nothing stale.
+# Every root step starts from empty registers, and a retry of the same step
+# restores the corrections held back before it. The held-back part
+# (`RefluxCarry`) is the one record that outlives a step: a rollback to an
+# earlier savepoint keeps the later value, a regrid drops it, and a checkpoint
+# does not record it.
 #
 # Scope. Host storage, without the positivity limiter, which closes the
 # interfaces with their closure rows and limits its own faces.
