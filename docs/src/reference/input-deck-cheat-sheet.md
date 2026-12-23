@@ -270,8 +270,8 @@ choose the fields the properties are computed from, and `reduction`,
 `smoother`, and `detector` choose how they are combined. `species_flux` sets
 how the species diffusivity enters the equations: the default diffuses the
 partial densities and keeps the pressure uniform across an interface between
-gases of unequal molecular weight, `:bulk` diffuses every conserved variable,
-and `:fickian` is Cook's per-species flux (see
+gases of unequal molecular weight, `:bulk` diffuses every conserved variable
+on a Cartesian grid, and `:fickian` is Cook's per-species flux (see
 [Filtering and artificial properties](@ref)).
 
 ## Timestep control: `StepControl`

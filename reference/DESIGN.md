@@ -827,7 +827,10 @@ properties follow from the form alone.
    equation as the ρ_k: the partial densities interdiffuse and nothing else
    moves. The argument uses only the linearity of the operators, so it holds
    discretely provided the gradients are of the conserved components
-   themselves. `compute_rhs!` therefore differences each Q_c through the
+   themselves, and on Cartesian coordinates: on a curvilinear metric u is
+   uniform as a vector and its stored components are not, and ∇(ρu) carries
+   curvature terms the channel omits, so `_validate_configuration` rejects
+   it there. `compute_rhs!` therefore differences each Q_c through the
    scaled compact derivative into the workspace's `grad_Q`, n_cons line
    solves per direction, and not by a product rule from the stored
    gradients, which would hold only to the truncation error of the discrete

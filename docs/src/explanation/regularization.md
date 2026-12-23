@@ -141,8 +141,10 @@ pressure waves. It costs about what the default does.
 
 `:bulk` diffuses every conserved variable with the shared diffusivity, the
 parabolic regularization of
-[Guermond & Popov (2014)](https://arxiv.org/abs/1212.5566). It holds a
-uniform state as the default does. It also diffuses momentum and energy,
+[Guermond & Popov (2014)](https://arxiv.org/abs/1212.5566). It is available
+on Cartesian grids only, since on a curvilinear grid the momentum components
+would need curvature terms that it does not carry. It holds a uniform state
+as the default does. It also diffuses momentum and energy,
 which acts as an added viscosity and conduction at the interface and damps
 the roll-up of a shocked interface. As a continuous model it satisfies the
 entropy inequality of the system; the discrete update does not inherit that

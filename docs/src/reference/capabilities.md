@@ -205,6 +205,7 @@ text below.
 | `positivity_limiter` with a fold other than r = 0 of a radial grid or a symmetry plane at z = 0 of an r-z plane | `positivity_limiter: does not support folded ends other than r = 0` |
 | `positivity_limiter` on a closed line too short for the filter's face relation | `the face relation of the filter needs at least` |
 | `positivity_limiter` with a refined patch, such as a tile over a partial lattice cell, whose lines are too short for the face form | `positivity_limiter: a refined patch is too short` |
+| `species_flux = :bulk` with two or more species on a cylindrical or spherical metric | `species_flux = :bulk requires CartesianMetric` |
 | components of different floating-point types | `the solver components carry different floating-point types` |
 | a `patch_grid` checkpoint | `a same-level patch layout (patch_grid) has no checkpoint` |
 | a checkpoint loaded at another element type | `element type mismatch` |

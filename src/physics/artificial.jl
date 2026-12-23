@@ -163,6 +163,9 @@ given keywords replaced, keeping its element type.
   about what the default does.
   `:bulk` applies −D_b ∇q to every conserved variable q, the parabolic
   regularization of [Guermond & Popov (2014)](https://arxiv.org/abs/1212.5566).
+  It requires `CartesianMetric`: it diffuses the stored momentum components
+  without the curvature terms they need in cylindrical or spherical
+  coordinates, and setup rejects it there with two or more species.
   It holds a uniform (u, p, T) state as the default does, and also adds an
   artificial viscosity ρD_b ∇u and conduction, which damp the roll-up of a
   shocked interface. Choose it where that added dissipation is wanted. At a

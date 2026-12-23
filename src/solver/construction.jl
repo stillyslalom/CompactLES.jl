@@ -103,6 +103,17 @@ function _validate_configuration(transport, eos, art, bcs, metric, n_global,
     art.species_flux in (:fickian, :bulk, :partial_density) ||
         error("art.species_flux must be :fickian, :bulk or :partial_density, " *
               "got :$(art.species_flux)")
+    # The channel differences each stored momentum component as a scalar. On a
+    # curvilinear grid those are components on a rotating basis: the gradient of
+    # the vector ρu then has terms such as (ρu_r)/r in its θθ entry, and its
+    # divergence matching sources, even with every angle collapsed. The channel
+    # carries neither, so it would exert a force on a uniform or homologous flow.
+    art.enabled && art.species_flux === :bulk && nspecies(eos) > 1 &&
+        !(metric isa CartesianMetric) &&
+        throw(ArgumentError("species_flux = :bulk requires CartesianMetric: it " *
+                            "diffuses the momentum components without the curvature " *
+                            "terms of $(nameof(typeof(metric))); use :partial_density " *
+                            "(the default) or :fickian"))
     # Per-condition restrictions on geometry and EOS agreement (boundary.jl).
     for d in 1:3, side in 1:2
         validate_bc(bcs[d][side], metric, eos, d, side)

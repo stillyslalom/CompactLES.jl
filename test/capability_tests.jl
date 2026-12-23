@@ -45,6 +45,14 @@ include("capability_cases.jl")
         box = AMR(initial=Box((0.3, 0, 0), (0.7, 1, 1)))
         feature = (x, y, z, t) -> abs(x - 0.5) < 0.1
         rejects(msg, prob, num) = @test_throws msg setup(prob, num)
+        # The phases of setup that hold these checks, without building a solver.
+        function accepts(prob, num; precision=Float64)
+            inp = CompactLES._build_inputs(precision, prob, num, CompactLES.LevelSetup(),
+                                           nothing)
+            CompactLES._validate_config(inp)
+            geom = CompactLES._derive_geometry_and_folds(inp)
+            @test geom isa CompactLES.GeometrySetup{precision}
+        end
 
         rejects("AxisBC requires CylindricalMetric",
                 C.problem(bcs=axis), Numerics(n_global=(24, 1, 1)))
@@ -238,6 +246,22 @@ include("capability_cases.jl")
         rejects("positivity_limiter: a refined patch is too short", closed,
                 limited(amr=AMR(initial=BlockRegion((0, 0, 0), (64, 1, 1)), tile=8),
                         patch_interfaces=:closure))
+        # The bulk channel, on the r-z plane and on the radial line of a
+        # sphere. One species leaves it off, and a Cartesian grid keeps it.
+        bulk(n) = Numerics(n_global=n, art=ArtificialProperties(species_flux=:bulk))
+        pair, one = C.EOSES[2][2], C.EOSES[1][2]
+        annulus(eos) = C.problem(; eos, metric=CylindricalMetric(), ic=C.ic_shell,
+                                 bcs=(wall, per, wall),
+                                 domain=((0.5, 1.0), (0.0, 1.0), (0.0, 1.0)))
+        rejects("species_flux = :bulk requires CartesianMetric", annulus(pair),
+                bulk((24, 1, 24)))
+        rejects("species_flux = :bulk requires CartesianMetric",
+                C.problem(eos=pair, metric=SphericalMetric(), ic=C.ic_shell,
+                          bcs=(wall, per, per),
+                          domain=((0.5, 1.0), (π / 2, π / 2 + 1), (0.0, 1.0))),
+                bulk((24, 1, 1)))
+        accepts(annulus(one), bulk((24, 1, 24)))
+        accepts(C.problem(eos=pair), bulk((24, 1, 1)))
         rejects("the solver components carry different floating-point types", gas,
                 Numerics(n_global=(32, 1, 1), deriv=lele_d1_6(Float32)))
 
