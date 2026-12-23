@@ -132,6 +132,26 @@ function _level_coefficient_pass!(solver::Solver, lev::Level, states, prepared::
 end
 _unit_switch!(ps, Q, ::Nothing) = _coefficient_step!(ps, Q, true, true)
 
+# The state report is a host sweep and returns an empty report for device
+# storage, which every validity mode accepts. A run or a guard that asks for
+# the validation says so once per process; the density and timestep checks of
+# `check_step` do not depend on the sweep.
+function _warn_uninspected(state, rank::Int)
+    states = _patch_states(state)
+    (isempty(states) || _cpu_storage(states[1])) && return nothing
+    rank == 0 && @warn "The state validation inspects nothing on device storage. " *
+                       "StepControl's validity and validity_interval and a " *
+                       "state_guard accept every state in this run; only the " *
+                       "density and timestep checks remain. Copy the state to a " *
+                       "CPU solver to validate it. Under validity = :permissive, " *
+                       "with no interval and no guard, there is no warning." maxlog=1
+    return nothing
+end
+
+# Whether `control` asks `run!` for a verdict or a periodic report.
+_wants_validation(control::StepControl) =
+    control.validity !== :permissive || control.validity_interval > 0
+
 # Abandon the current trajectory, restore the savepoint and lower the CFL,
 # returning the new attempt count. Raises `failure` instead when there is no
 # savepoint or the retries are spent. Every failure `run!` can recover from
@@ -292,7 +312,8 @@ rollback the step checks use, so `control.retries` recovers from it by
 restoring the savepoint and lowering the CFL rather than raising past that
 recovery. A run whose physics legitimately visits inadmissible states selects
 `validity = :permissive`, which accepts and reports them, as the cold-ambient
-Noh and Sedov cases in `test/cases.jl` do.
+Noh and Sedov cases in `test/cases.jl` do. On device storage the validation
+inspects nothing, and a run that asks for it logs a warning.
 
 Recovery from a rejected endpoint costs the trajectory. The rollback restores
 the last savepoint, so the run repeats every step from there, and it does so
@@ -384,6 +405,7 @@ function _run!(solver::Solver, Q::SimulationState, workspace::Workspace, tfinal,
     # The positivity limiter's bounds, from the same state; false without the
     # limiter. Reduced, so every rank takes the limited path or none does.
     limiting = _positivity_setup!(solver, Q)
+    _wants_validation(control) && _warn_uninspected(Q, rank)
     # The floors come from the state entering the run, so they are derived
     # before it is validated: a repair mode needs scales from a state that was
     # still valid, and this is the last point at which that is known.

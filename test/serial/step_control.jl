@@ -505,6 +505,24 @@ end
     @test maximum(abs, parent(Qa) .- parent(Qb)) == 0
 end
 
+@testset "state validity: device storage is reported as not inspected" begin
+    # Any array type other than `Array` takes the device branch of the storage
+    # test, so a view stands in for a device array; nothing is computed on it.
+    # The state is one the sweep rejects on host storage.
+    solver = mkslv(n_global=(16, 16, 16))
+    host = allocate_state(solver)
+    device = CL.SimulationState(ConservedState(
+        PermutedDimsArray(parent(CL.sole_state(host)), (1, 2, 3, 4))))
+    @test !state_valid(state_report(solver, host))
+    @test state_valid(state_report(solver, device))
+    @test_logs (:warn, r"inspects nothing on device storage") StateGuard(solver, device)
+    @test_logs StateGuard(solver, host)
+    @test_logs CL._warn_uninspected(device, 1)           # rank 0 alone warns
+    @test CL._wants_validation(StepControl())
+    @test CL._wants_validation(StepControl(validity=:permissive, validity_interval=5))
+    @test !CL._wants_validation(StepControl(validity=:permissive))
+end
+
 @testset "state validity: initial and returned states are checked" begin
     # An initial condition outside the EOS domain is rejected by setup, where
     # the previous behaviour was to integrate it.

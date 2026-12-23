@@ -2014,8 +2014,9 @@ Configurations rejected at setup, and the reason:
   `StepControl.floor_ratio > 0` and `dt_report` (host sweeps), and `:filter`
   restriction; a `tag_predicate` downloads the coarse block at each check.
   The state validation is a host sweep that reports nothing on device
-  storage, so a `Nasa9Mixture` run there does not surface its recovery and
-  extrapolation flags, although the device mirror computes them.
+  storage, of which `run!` warns once, so a `Nasa9Mixture` run there does
+  not surface its recovery and extrapolation flags, although the device
+  mirror computes them.
 - The artificial-property sensors are built per patch. The δ⁴ detector
   reads the exchanged or imposed ghost layers at an interface face for the
   fields recovered over the padded extent and clamps the strain and

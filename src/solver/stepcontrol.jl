@@ -236,6 +236,9 @@ repair changes states produced by the scheme but does not change the scheme.
 
   The verdict rests on reduced counts, so it is identical on every rank and a
   rejection is raised everywhere at once rather than on the rank that saw it.
+  The sweep runs on host storage only: on a device it inspects nothing, every
+  mode accepts the state, and `run!` warns unless the mode is `:permissive`
+  and `validity_interval` is zero.
 
 - `species_band = 0.05`: how far outside [0, 1] a mass fraction may fall before
   the validation counts the point and the positivity failsafe clips its

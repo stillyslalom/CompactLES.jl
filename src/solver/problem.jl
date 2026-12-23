@@ -296,9 +296,11 @@ state is read and never written, and the halos are not inspected: a physical-edg
 halo is never assigned by a boundary condition and holds whatever the last
 exchange left there.
 
-A state on device storage is not inspected and comes back as an empty report.
-The sweep is a host loop, as the positivity failsafe is, and the storage choice
-is solver-wide, so this returns early on every rank at once and cannot deadlock.
+A state on device storage is not inspected and comes back as an empty report,
+which every validity mode accepts; [`run!`](@ref) and [`StateGuard`](@ref) warn
+of it, once per process. The sweep is a host loop, as the positivity failsafe
+is, and the storage choice is solver-wide, so this returns early on every rank
+at once and cannot deadlock.
 """
 state_report(solver::Solver, Q; species_band::Real=solver.control.species_band) =
     _state_report(solver, Q, species_band)
@@ -533,6 +535,7 @@ mutable struct StateGuard
 end
 
 function StateGuard(solver::Solver, Q; control::StepControl=solver.control)
+    _warn_uninspected(Q, MPI.Comm_rank(solver.comm))
     rho_floor, e_floor = control.validity === :repair ?
                          positivity_floors(solver, Q, control) : (0.0, 0.0)
     return StateGuard(control, rho_floor, e_floor, 0, 0, false)

@@ -187,6 +187,11 @@ of four hundred cells at negative internal energy, and the validation suite
 bounds such runs at twelve.
 [`setup`](@ref) applies the same policy to the initial state.
 
+The validation runs on host storage only. With `Execution(storage = CuArray)` or
+another device array it inspects nothing, so a state with negative internal
+energy is accepted under `:strict` as well, and `run!` logs a warning once. The checks of
+the density and the timestep before each step do run on a device.
+
 A mass fraction is rejected only below `-species_band` or above
 `1 + species_band`, with 0.05 as the default band. A captured species
 interface is a few cells wide at any resolution and lies about 1% outside
