@@ -176,6 +176,44 @@
         Numerics(n_global=(16, 16, 1), art=noart, execution=Execution(patch_grid=(2, 1, 1)))))
 end
 
+@testset "midpoint conductivity at a front" begin
+    # κ = T^{5/2} across a front one cell wide between T = 1 and 0.05, whose
+    # interpolation to the midpoints is negative on the cold side: the
+    # operator, assembled by columns in the node weights, stays symmetric and
+    # negative semidefinite on a periodic line, between walls and between
+    # symmetry planes, there also with an odd temperature and the front at the
+    # plane, whose midpoint then carries a flux.
+    n = 32
+    front(s) = (0.05 + 0.95 * (1 + tanh(s)) / 2)^2.5
+    for (periodic, fold, center) in ((true, nothing, 16.0), (false, nothing, 16.0),
+                                     (false, 1, 16.0), (false, -1, 2.0))
+        decomp = Decomp((n, 1, 1), (periodic, true, true); comm=MPI.COMM_SELF)
+        op = CL.StaggeredDiffusion(decomp, 1, 1.0; lo_fold=fold, hi_fold=fold)
+        T, κ, out = field(decomp), field(decomp), field(decomp)
+        inner = interior(decomp)
+        κ[inner] .= [front(periodic ? 8 - abs(i - center) : i - center) for i in 1:n]
+        W = Diagonal([!periodic && fold === nothing && i in (1, n) ? 0.5 : 1.0
+                      for i in 1:n])
+        L = zeros(n, n)
+        for c in 1:n
+            fill!(T, 0.0); T[inner[c]] = 1
+            CL.staggered_diffusion!(out, op, T, κ, decomp)
+            L[:, c] = W * vec(out[inner])
+        end
+        CL.apply_along!(out, op.interpolate, κ, decomp)
+        @test minimum(out) < 0
+        @test norm(L - L') < 1e-13 * norm(L)
+        @test eigmax(Symmetric((L + L') / 2)) < 1e-12
+        # The floor leaves a resolved coefficient alone, an extremum between
+        # two nodes included.
+        κ[inner] .= [1 + 0.5cos(2π * (i - 8.5) / n) for i in 1:n]
+        CL.exchange_dim!(κ, decomp, 1)
+        CL.apply_along!(out, op.interpolate, κ, decomp)
+        CL.staggered_diffusion!(T, op, κ, κ, decomp)
+        @test op.kappa_mid[inner[1:n-1]] == out[inner[1:n-1]]
+    end
+end
+
 @testset "additive Runge–Kutta conduction" begin
     # The tableau: row sums, and every order condition of a two-part
     # additive pair to fourth order, the embedded weights to third. a^I is

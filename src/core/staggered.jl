@@ -57,17 +57,19 @@
 # the face area over the spacing, J/h_d², evaluated analytically at the
 # midpoints, and the divergence takes J⁻¹ at the nodes: J W_n L =
 # -D_sᵀ W_m C K D_s, so J W_n L is symmetric and conserves with the node
-# volumes J W_n. The mirror at a curved wall reflects the geometry as well
-# as the data, which C, not even about the wall, does not satisfy, so there
-# the wall node is first order whatever the parity of the data. At a fold
-# whose area vanishes oddly (the cylindrical axis, the spherical poles) the
-# flux C K D_s T is even across the plane where D_s T is odd. Its smooth
+# volumes J W_n. It is negative semidefinite while K ≥ 0, which the
+# interpolation of the node values does not ensure at a front and
+# `_floor_midpoints!` does. The mirror at a curved wall reflects the geometry
+# as well as the data, which C, not even about the wall, does not satisfy, so
+# there the wall node is first order whatever the parity of the data. At a
+# fold whose area vanishes oddly (the cylindrical axis, the spherical poles)
+# the flux C K D_s T is even across the plane where D_s T is odd. Its smooth
 # continuation, which the explicit divergence also uses, is not the mirror
-# adjoint to D_s: J W L is then symmetric only up to a defect confined to
-# the rows near the fold and decaying with h, and conserves to second order
-# there. The adjoint mirror would continue the flux as |r| K T', whose kink
-# makes the first node inconsistent. The spherical origin's area is even,
-# and there the two coincide.
+# adjoint to D_s: J W L is then symmetric only up to a defect confined to the
+# rows near the fold and decaying with h, and conserves to second order there.
+# The adjoint mirror would continue the flux as |r| K T', whose kink makes the
+# first node inconsistent. The spherical origin's area is even, and there the
+# two coincide.
 
 const STAGGERED_ALPHA = 9 // 62
 const STAGGERED_A = 63 // 62
@@ -627,7 +629,8 @@ end
 
 Write `J⁻¹ G C K D_s T_ion`, the staggered approximation of
 `J⁻¹ ∂(C κ ∂T_ion)` along `op`'s dimension, into the interior of `out`, with
-`K` the midpoint interpolation of `kappa`. Exchanges the halos of `T_ion`,
+`K` the midpoint interpolation of `kappa`, held at or above half the smaller
+of the two adjacent node values. Exchanges the halos of `T_ion`,
 `kappa` and the midpoint flux along the dimension, so every rank of the
 sub-communicator must call it (every rank of the run across a paired fold).
 """
@@ -637,12 +640,55 @@ function staggered_diffusion!(out, op::StaggeredDiffusion, T_ion, kappa, decomp:
     exchange_dim!(kappa, decomp, d)
     apply_along!(op.flux, op.to_mid, T_ion, decomp)
     apply_along!(op.kappa_mid, op.interpolate, kappa, decomp)
+    _floor_midpoints!(op.kappa_mid, kappa, d, decomp)
     op.flux .*= op.kappa_mid
     op.face === nothing || (op.flux .*= op.face)
     exchange_dim!(op.flux, decomp, d)
     apply_along!(out, op.to_node, op.flux, decomp)
     op.inv_J === nothing || (out .*= op.inv_J)
     return out
+end
+
+# Hold the interpolated coefficient at or above half the smaller of its two
+# node values. The interpolation has negative weights, so ahead of a front
+# that rises by an order of magnitude or more within a cell or two it falls
+# below zero, and L = -D_sᵀ W_m C K D_s is semidefinite only for K ≥ 0. A
+# clamp between the two nodes would hold it too, but acts at every smooth
+# extremum lying between nodes and costs the sixth order there; half the
+# smaller value is reached only where the coefficient is unresolved. The plane
+# midpoint of a fold, in slot 0 at a low end and slot n at a high one, takes
+# its one adjacent node for both: across a symmetry plane the coefficient is
+# even, and at a coordinate singularity C vanishes. At a wall the same slots
+# hold no midpoint and no operator reads them. The halos of `kappa` along `d`
+# are current from the caller's exchange.
+function _floor_midpoints!(mid::AbstractArray{T,3}, kappa, d::Int,
+                           decomp::Decomp) where {T}
+    o1, o2, o3 = decomp.n_halo_d
+    e1, e2, e3 = ntuple(k -> k == d ? 1 : 0, 3)
+    lo, hi = at_lo_edge(decomp, d), at_hi_edge(decomp, d)
+    nx, ny, nz = ntuple(k -> decomp.n_local[k] - (hi && k == d ? 1 : 0), 3)
+    half = T(1) / 2
+    @threaded nx*ny*nz for jk in outer_indices(ny, nz)
+        j, k = Tuple(jk)
+        # Comparisons rather than `min` and `max`, whose handling of NaN and
+        # signed zeros slows the loop by an order of magnitude. A NaN at either
+        # node is in the interpolated value too, which the second comparison
+        # keeps.
+        @inbounds @simd for i in 1:nx
+            a = kappa[i+o1, j+o2, k+o3]
+            b = kappa[i+o1+e1, j+o2+e2, k+o3+e3]
+            least = half * ifelse(a < b, a, b)
+            m = mid[i+o1, j+o2, k+o3]
+            mid[i+o1, j+o2, k+o3] = ifelse(m < least, least, m)
+        end
+    end
+    for (edge, slot, node) in ((lo, 0, 1), (hi, decomp.n_local[d], decomp.n_local[d]))
+        edge || continue
+        o = decomp.n_halo_d[d]
+        plane = selectdim(mid, d, o + slot)
+        plane .= max.(plane, half .* selectdim(kappa, d, o + node))
+    end
+    return mid
 end
 
 _staggered_dim(plan::StaggeredPlan) = plan.dim

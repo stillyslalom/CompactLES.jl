@@ -92,8 +92,13 @@ The implicit operator is therefore the conservative staggered compact form
 with `D_s` the sixth-order compact staggered derivative from nodes to
 midpoints (Lele 1992, α = 9/62) and κ interpolated to the midpoints at sixth
 order. The form is conservative, because the flux lives at the midpoints and
-telescopes; symmetric negative semidefinite, so the implicit stage is
-unconditionally energy-stable; nonzero at the Nyquist mode; and sixth order.
+telescopes; symmetric negative semidefinite while K is nonnegative, so the
+implicit stage is unconditionally energy-stable; nonzero at the Nyquist mode;
+and sixth order. The interpolation has negative weights and overshoots below
+zero ahead of a steep conduction front, so each midpoint value is held at or
+above half the smaller of its two node values. That floor does not act on a
+resolved coefficient, an extremum between nodes included, where a clamp
+between the two node values would cost the order.
 Its truncation error is several times the wide form's at equal resolution,
 and it costs the same: one tridiagonal solve per direction per derivative.
 Preconditioned by `L₂` its conjugate-gradient count is flat in both the grid
