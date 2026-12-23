@@ -248,6 +248,68 @@ include(joinpath(@__DIR__, "..", "sphere_dipole.jl"))
     @test abs(m.amplitude - 1) < 0.03
 end
 
+@testset "NSCBC outflow: re-entering gas keeps the state of the face" begin
+    # Uniform p = p∞ and u_n with normal gradients of density, transverse
+    # velocity and composition: no acoustic wave, so the face's rates are the
+    # convected waves' alone. They vanish where u_n points into the domain, at
+    # either face and for an equation of state whose energy is not cv T; where
+    # it points out they are −u_n ∂_n of each field, as computed.
+    ideal = IdealMixture([IdealSpecies{Float64}("a", 1.0, 1.4),
+                          IdealSpecies{Float64}("b", 0.5, 1.4)])
+    nasa = Nasa9Mixture(read_nasa9(["He", "CO2"]; reference=:formation))
+    out(p) = (NSCBCOutflowBC(pinf=p), NSCBCOutflowBC(pinf=p))
+    for (eos, p, ρ0, c) in ((ideal, 1.0, 1.0, 1.0), (nasa, 101325.0, 0.3, 500.0)),
+        sgn in (1, -1)
+        ic(x, y, z) = (θ = 0.4 + 0.2x; Prim(rho=ρ0 * (1 + 0.1x), p=p, Y=(θ, 1 - θ),
+                                             u=(0.2c * sgn, 0.1c * x, -0.05c * x)))
+        solver, Q = setup(Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), eos=eos,
+                                  bcs=(out(p), per3[2], per3[3]), ic=ic),
+                          Numerics(n_global=(65, 1, 1),
+                                   art=ArtificialProperties(enabled=false)))
+        dQ = zero(Q)
+        compute_rhs!(solver, Q, dQ)
+        # The rates of ln ρ, v/c, w/c, Y₁ and ln p over c.
+        function rates(i)
+            I = padded_index(solver, i, 1, 1)
+            ρ, T = solver.rho[I], solver.T_ion[I]
+            u = (solver.u[I], solver.v[I], solver.w[I])
+            dρk = (dQ[I, 1], dQ[I, 2])
+            dρ = sum(dρk)
+            du = ntuple(a -> (dQ[I, solver.equations.i_mom[a]] - u[a] * dρ) / ρ, 3)
+            ek(k) = eos isa Nasa9Mixture ? CL.species_energy(eos, k, T) : eos.cvk[k] * T
+            Rm = p / (ρ * T)
+            dT = (dQ[I, solver.equations.i_energy] - sum(abs2, u) / 2 * dρ -
+                  ρ * sum(u .* du) - sum(ek(k) * dρk[k] for k in 1:2)) /
+                 (ρ * (solver.cp_mix[I] - Rm))
+            dp = T * sum(eos.Rk .* dρk) + ρ * Rm * dT
+            return (dρ / ρ / c, du[2] / c^2, du[3] / c^2,
+                    (dρk[1] - solver.Y[1][I] * dρ) / ρ / c, dp / p / c)
+        end
+        inward, outward = sgn == 1 ? (1, 65) : (65, 1)
+        # Every flux is a polynomial of low degree, differenced to round-off,
+        # but NASA-9's energy flux, whose truncation error is left in ln p.
+        tol = (1e-9, 1e-9, 1e-9, 1e-9, eos isa Nasa9Mixture ? 1e-6 : 1e-9)
+        @test all(abs.(rates(inward)) .< tol)
+        x = outward == 65 ? 1.0 : 0.0
+        convected = -0.2sgn .* (0.1 / (1 + 0.1x), 0.1, -0.05, 0.2, 0.0)
+        @test all(abs.(rates(outward) .- convected) .< tol)
+    end
+    # A stream drawn in through the face down the tail of a cold spot. Left as
+    # computed, the entropy wave takes a third off the face temperature by this
+    # time.
+    solver, Q = setup(Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), eos=ideal,
+                              bcs=(out(1.0), per3[2], per3[3]),
+                              ic=(x, y, z) -> Prim(p=1.0, Y=(0.5, 0.5), u=(-0.2, 0.0, 0.0),
+                                                   T_ion=1 - 0.05exp(-((x - 0.9) / 0.15)^2))),
+                      Numerics(n_global=(65, 1, 1), art=ArtificialProperties(enabled=false)))
+    face = padded_index(solver, 65, 1, 1)
+    CL.primitives!(solver, Q)
+    T0 = solver.T_ion[face]
+    run!(solver, Q; tfinal=2.0, nmax=1000)
+    CL.primitives!(solver, Q)
+    @test solver.T_ion[face] ≈ T0 rtol = 0.01
+end
+
 @testset "NoSlipWallBC: adiabatic zeroes velocity, isothermal sets T_ion" begin
     for Twall in (NaN, 2.5)
         solver = build_solver(Problem(domain=((0.0, 1.0), (0.0, 0.4), (0.0, 0.4)),

@@ -80,6 +80,26 @@
 # it adds only the centrifugal part −u_θ²/r of u_t·∇_t u_n, which vanishes
 # without swirl.
 #
+# Backflow. Where u_n points into the domain (a vortex crossing the face, or
+# suction from within) the entropy, transverse-velocity and species waves are
+# incoming too, and their computed amplitudes extrapolate the interior's
+# normal gradients outward. Gas then enters along the continuation of those
+# gradients, and the face temperature drifts without bound. The point body
+# imposes zero amplitude on the three there,
+#
+#   L₂* = 0,  L₃,₄* = 0,  L_{s,k}* = 0   (definitions with the inflow below),
+#
+# so that the entropy, transverse velocity and composition on the face change
+# only by their transverse convection, by the viscous terms and by whatever the
+# acoustic wave carries: the gas that re-enters has the state the face held.
+# The replaced amplitudes are proportional to u_n, so the switch at u_n = 0 is
+# continuous, and a face with outward flow keeps its arithmetic. No ambient
+# state is imposed: sustained suction draws in the state on the face
+# indefinitely, which is bounded but is not a far-field gas.
+#
+# At M ≥ 1 with u_n inward every wave enters and none is corrected. That case
+# is outside this condition; a supersonic inflow takes `DirichletBC`.
+#
 # The inner radial face of an annulus, where the outgoing wave converges and
 # the same condition would relax at a negative rate, keeps the plane form, as
 # does every Cartesian face.
@@ -105,7 +125,18 @@ has no effect; a larger `sigma` reflects a wave of frequency ω by about the
 excess of its rate over the curvature rate, divided by 2ω. The inner face of
 an annulus and every Cartesian face take the plane form.
 
-Supersonic outflow points receive no correction. The LODI formulation covers
+Where the flow at the face reverses, below a normal Mach number of one, the
+incoming entropy, transverse-velocity and species waves are given zero
+amplitude. The gas that enters then has the temperature, transverse velocity
+and composition the face held, apart from transverse convection along the face.
+This covers a transient reversal, such as a vortex leaving the domain. Under
+sustained suction the face does not relax to an ambient state; use
+[`NSCBCInflowBC`](@ref) where gas is meant to enter.
+
+Supersonic outflow points receive no correction. Neither do points where the
+flow enters at a supersonic normal velocity, which this condition does not
+support: every wave is then incoming and needs a full state, as
+[`DirichletBC`](@ref) gives. The LODI formulation covers
 Cartesian faces and radial or axial curvilinear faces, whose normal metric scale
 factor is one; [`setup`](@ref) rejects this condition on an angular face.
 """
@@ -140,7 +171,8 @@ function correct_rhs!(bc::NSCBCOutflowBC, solver, Q, dQ, d::Int, side::Int)
     eq = solver.equations
     _nscbc_outflow!(bc, patch_fields(solver), solver.eos, solver.metric,
                     solver.inv_r, solver.L_domain[d], eq.i_mom, eq.i_energy,
-                    eq.n_species, Q, dQ, d, side, s, patch)
+                    eq.n_species, _species_gradients_skipped(solver), Q, dQ, d,
+                    side, s, patch)
     return nothing
 end
 
@@ -159,10 +191,13 @@ _ops_deriv!(out, f, s, patch, d::Int) =
     (deriv_along!(out, f, _ops_solver(s, patch), d, 1); nothing)
 _ops_species_gradients!(s, patch) =
     (_species_gradients!(_ops_solver(s, patch)); nothing)
+_ops_species_gradients!(s, patch, d::Int) =
+    (_species_gradients!(_ops_solver(s, patch), d); nothing)
 
 function _nscbc_outflow!(bc::NSCBCOutflowBC, f::PatchFields, eos, metric, inv_r,
-                         L_d, m, i_energy, n_species, Q, dQ, d::Int, side::Int,
-                         @nospecialize(s), @nospecialize(patch))
+                         L_d, m, i_energy, n_species, skipped::Bool, Q, dQ,
+                         d::Int, side::Int, @nospecialize(s),
+                         @nospecialize(patch))
     # Run distributed solves before the boundary-plane ownership check.
     # `deriv_along!` is collective over the dimension's sub-communicator, so
     # every rank must reach it, including ranks that own none of this plane.
@@ -192,6 +227,16 @@ function _nscbc_outflow!(bc::NSCBCOutflowBC, f::PatchFields, eos, metric, inv_r,
     act1 && _ops_deriv!(f.tmp_b, f.p, s, patch, t1)
     act2 && _ops_deriv!(f.sensor_sp, f.p, s, patch, t2)
 
+    # The normal derivatives of the convected waves, read where the flow
+    # re-enters. Whether it does is known only to the ranks that hold those
+    # points, so every rank takes the solves on every evaluation. The density's
+    # borrows `grad_T_ion[1]`, dead by now for the reason the inflow records
+    # below; `compute_rhs!` may have skipped the mass fractions', and those of a
+    # single species are zero.
+    dr_n = f.grad_T_ion[1]
+    _ops_deriv!(dr_n, f.rho, s, patch, d)
+    skipped && n_species > 1 && _ops_species_gradients!(s, patch, d)
+
     # Only now may ranks that own no piece of this face drop out.
     plane = wallplane(f.decomp, d, side)
     plane === nothing && return nothing
@@ -210,9 +255,9 @@ function _nscbc_outflow!(bc::NSCBCOutflowBC, f::PatchFields, eos, metric, inv_r,
     plane_pointwise!(_nscbc_outflow_point!, Q, plane,
                      dQ, eos, f.rho, f.u, f.v, f.w,
                      f.p, f.c, f.T_ion, f.cp_mix, ft.Y,
-                     ft.grad_u, f.tmp_a, f.tmp_b, f.sensor_sp,
+                     ft.grad_u, ft.grad_Y, f.tmp_a, dr_n, f.tmp_b, f.sensor_sp,
                      f.inv_h[d], f.inv_h[t1], f.inv_h[t2],
-                     inv_r, (T(bc.pinf), T(bc.sigma), T(bc.beta_t)), Lref,
+                     inv_r, (T(bc.pinf), T(bc.sigma), T(bc.beta_t), Lref),
                      side == 2, (act1, act2, curv...), (d, t1, t2), m,
                      i_energy, n_species)
     return nothing
@@ -227,12 +272,12 @@ _curved_transverse(::CylindricalMetric, d::Int) = (d == 1, false)
 _curved_transverse(::SphericalMetric, d::Int) = (d == 1, d == 1)
 
 @inline function _nscbc_outflow_point!(dQ, eos, rho, u, v, w, p_a, c_a, T_a,
-                                       cp_a, Y, grad_u, dp_n, dp_t1, dp_t2,
-                                       ih_d, ih_t1, ih_t2, inv_r, bcp, Lref,
-                                       hiface, acts, dts, m, i_energy,
+                                       cp_a, Y, grad_u, grad_Y, dp_n, dr_n,
+                                       dp_t1, dp_t2, ih_d, ih_t1, ih_t2, inv_r,
+                                       bcp, hiface, acts, dts, m, i_energy,
                                        n_species, o1, o2, o3, i, j, k)
     @inbounds begin
-        pinf, sigma, beta_t = bcp
+        pinf, sigma, beta_t, Lref = bcp
         act1, act2, curv1, curv2 = acts
         d, t1, t2 = dts
         I = CartesianIndex(i + o1, j + o2, k + o3)
@@ -243,7 +288,8 @@ _curved_transverse(::SphericalMetric, d::Int) = (d == 1, d == 1)
         uv = (u[I], v[I], w[I])
         un = uv[d]
         Ma = abs(un) / c
-        Ma < 1 || return nothing      # supersonic: all waves outgoing
+        # Supersonic: all waves outgoing, or, with un inward, unsupported.
+        Ma < 1 || return nothing
         sgn = hiface ? -one(T) : one(T) # sign of Δd3 (see header)
         dpn = ih_d[I] * dp_n[I]
         dun = grad_u[d, d][I]
@@ -322,6 +368,42 @@ _curved_transverse(::SphericalMetric, d::Int) = (d == 1, d == 1)
             dQ[I, m[a]] -= uv[a] * Δd1 + (a == d ? ρ * Δd3 : zero(T))
         end
         dQ[I, i_energy] -= ke * Δd1 + φ * Δd2 + ρ * un * Δd3 + Σε
+        # A pass of its own, so that outward flow keeps the arithmetic above.
+        ifelse(hiface, un < 0, un > 0) &&
+            _nscbc_backflow_apply!(dQ, eos, uv, ρ, p, T_a[I], c, cp_a[I], ke, Y,
+                                   grad_u, grad_Y, dpn, ih_d[I] * dr_n[I], dts, m,
+                                   i_energy, n_species, I)
+    end
+    return nothing
+end
+
+# Zero amplitude for the convected waves at a point where gas re-enters
+# (header): ΔL = −L for each, mapped to the conserved components as at the
+# inflow. None of the three changes the pressure, so φ does not appear.
+@inline function _nscbc_backflow_apply!(dQ, eos, uv, ρ, p, Tp, c, cpm, ke, Y, grad_u,
+                                        grad_Y, dpn, drn, dts, m, i_energy,
+                                        n_species, I)
+    @inbounds begin
+        T = typeof(ρ)
+        d, t1, t2 = dts
+        un = uv[d]
+        Δd1 = -un * (drn - dpn / (c * c))
+        Δd4 = -un * grad_u[d, t1][I]
+        Δd5 = -un * grad_u[d, t2][I]
+        ΣφY = zero(T)
+        Σε = zero(T)
+        for kk in 1:n_species
+            ΔLs = -un * grad_Y[d, kk][I]
+            Δρk = Y[kk][I] * Δd1 + ρ * ΔLs
+            dQ[I, kk] -= Δρk
+            ΣφY += eos_dphi_dY(eos, kk, ρ, p, Tp, cpm) * ΔLs
+            Σε += eos_denergy_drho(eos, kk, ρ, p, Tp, cpm) * Δρk
+        end
+        dQ[I, m[d]] -= un * Δd1
+        dQ[I, m[t1]] -= uv[t1] * Δd1 + ρ * Δd4
+        dQ[I, m[t2]] -= uv[t2] * Δd1 + ρ * Δd5
+        dQ[I, i_energy] -= ke * Δd1 + p * ΣφY + Σε +
+                           ρ * (uv[t1] * Δd4 + uv[t2] * Δd5)
     end
     return nothing
 end
@@ -823,7 +905,7 @@ end
 
 function validate_bc(::NSCBCOutflowBC, metric, eos, d::Int, side::Int)
     _validate_nscbc_face(metric, d, "NSCBCOutflowBC")
-    _validate_nscbc_eos(eos, "NSCBCOutflowBC", eos_phi, eos_denergy_drho)
+    _validate_nscbc_eos(eos, "NSCBCOutflowBC", eos_phi, eos_dphi_dY, eos_denergy_drho)
     return nothing
 end
 

@@ -15,6 +15,12 @@
 #     distributed. With the artificial properties on, the default species
 #     channel leaves `grad_Y` to this condition, whose own solves then join
 #     the ones ahead of the ownership test.
+#
+#     The second state reverses the flow over half of an outflow at either
+#     end, the band y ∈ (1/4, 3/4), which a split along the plane divides
+#     between ranks. The normal derivatives of the backflow waves are then
+#     read on some ranks and points only and must still be solved on every
+#     rank, the ones holding none of the face included.
 # ---------------------------------------------------------------------------
 function test_nscbc_inflow()
     section("NSCBC inflow: transverse terms on a decomposed plane")
@@ -33,10 +39,17 @@ function test_nscbc_inflow()
              p=1 + 0.05 * sin(2π * y + 1), T_ion=1 + 0.1 * cos(2π * y),
              Y=(θ, 1 - θ))
     end
-    function build(comm_here, dims_here, art_on)
-        bc = NSCBCInflowBC(u=(0.3, 0.0, 0.0), T_ion=1.0, Y=[0.6, 0.4])
+    reversing = (x, y, z) -> begin
+        θ = 0.5 + 0.2 * sin(2π * y) + 0.1x
+        Prim(u=(0.2 * cos(2π * y), 0.1 * cos(2π * y) + 0.1x, 0.0),
+             p=1 + 0.05 * sin(2π * y + 1), T_ion=1 + 0.1 * cos(2π * y) - 0.1x,
+             Y=(θ, 1 - θ))
+    end
+    out = NSCBCOutflowBC(pinf=1.0)
+    function build(comm_here, dims_here, art_on, ic=ic,
+                   bc=NSCBCInflowBC(u=(0.3, 0.0, 0.0), T_ion=1.0, Y=[0.6, 0.4]))
         sol = build_solver(Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)),
-                                   bcs=((bc, NSCBCOutflowBC(pinf=1.0)), per3[2], per3[3]),
+                                   bcs=((bc, out), per3[2], per3[3]),
                                    eos=IdealMixture([IdealSpecies{Float64}("a", 1.0, 1.4),
                                                 IdealSpecies{Float64}("b", 0.5, 1.4)]),
                                    transport=ConstantTransport(mu0=0.0), ic=nothing),
@@ -60,6 +73,10 @@ function test_nscbc_inflow()
         run!(ref, Qref; tfinal=1e9, nmax=4)
         check("inflow run matches serial, split along dim $ax$tag",
               gmax(blockdiff(s, Q, ref, Qref)), 1e-10)
+        s, Q, dQ = build(comm, splitdims(ax), art_on, reversing, out)
+        ref, Qref, dQref = build(MPI.COMM_SELF, (1, 1, 1), art_on, reversing, out)
+        check("backflow RHS matches serial, split along dim $ax$tag",
+              gmax(blockdiff(s, dQ, ref, dQref)), 1e-10)
     end
 end
 

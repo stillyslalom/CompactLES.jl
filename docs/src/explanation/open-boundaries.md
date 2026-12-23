@@ -41,6 +41,32 @@ unsteadiness.
 Supersonic outflow receives no correction because every inviscid characteristic
 leaves the domain.
 
+### Backflow
+
+A vortex that crosses the face, or suction from within the domain, can reverse
+the normal velocity over part of an outflow. The entropy, vorticity and species
+waves then enter as well. Their amplitudes computed from the interior continue
+its normal gradients outward, so that a stream entering down a temperature
+gradient lowers the face temperature without bound. Where the flow enters below
+a normal Mach number of one, `NSCBCOutflowBC` therefore sets these amplitudes to
+zero:
+
+```math
+L_2^*=0,\qquad L_3^*=L_4^*=0,\qquad L_{s,k}^*=0 .
+```
+
+The entering gas then has the entropy, transverse velocity and composition that
+the face held at the reversal, carried along the face by the transverse flow.
+Each replaced amplitude is proportional to ``u_n``, so the switch is continuous
+where the flow turns, and a face with outward flow throughout is unaffected.
+
+The condition holds no ambient state. Under sustained suction it draws in the
+gas on the face indefinitely, which is bounded but is not a prescribed
+far-field gas; a face through which gas is meant to enter takes
+`NSCBCInflowBC`. A supersonic normal velocity into the domain is not supported
+at an outflow: every wave enters, none is corrected, and a full state from
+[`DirichletBC`](@ref) is required.
+
 ## Subsonic inflow
 
 At a subsonic inflow, all but one acoustic wave enter. `NSCBCInflowBC` relaxes

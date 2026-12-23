@@ -1055,8 +1055,9 @@ n_cons gradient line solves per direction and `:partial_density` n_species
 (the partial densities). Both skip the n_species solves of `grad_Y`
 (`_species_gradients_skipped`) under `ConstantTransport(mu0 = 0)`: with a shared D_b
 the molecular diffusivity is then the only coefficient of `grad_Y` in the
-flux, and it is zero. `NSCBCInflowBC`, whose transverse terms read `grad_Y`,
-computes it in its own `correct_rhs!`, above the early return. The sensor
+flux, and it is zero. `NSCBCInflowBC`, whose species waves and transverse
+terms read `grad_Y`, computes it in its own `correct_rhs!`, above the early
+return, and `NSCBCOutflowBC` computes the row along its face normal there. The sensor
 senses every species on Y and X, except with two species, where Y_2 = 1 − Y_1
 and X_2 = 1 − X_1 make the second species' contributions equal to the
 first's to round-off and only the first is sensed. A patched or refined run
@@ -1904,7 +1905,14 @@ components.
   zero for an ideal mixture and holds the enthalpy gauge of NASA-9). It optionally
   carries a β_t-weighted share of the transverse terms (Yoo & Im 2007), with
   the default using the local Mach number. Supersonic
-  points get no correction (all waves leave). At the outer radial face of a
+  points get no correction (all waves leave). Where u_n points into the domain
+  below Mach 1, the entropy, transverse-velocity and species waves enter too
+  and are imposed at zero amplitude, since the computed ones extrapolate the
+  interior's normal gradients into the entering gas. The normal density
+  derivative this needs, and the normal mass-fraction gradients where
+  `compute_rhs!` skips them, are taken on every rank above the early return,
+  whatever the local flow direction. Inward supersonic points are unsupported
+  and stay uncorrected. At the outer radial face of a
   cylindrical or spherical grid, with n_c = 1 or 2 transverse scale factors
   proportional to r, the imposed amplitude is
   `L* = max(K, n_c c/2r)(p − p∞) − ρc² n_c u_r/r − β_t 𝒯`, the first-order

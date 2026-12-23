@@ -2275,12 +2275,14 @@ _rejoin(solver, patch) = PatchSolver(solver, patch)
     return nothing
 end
 
-# The mass-fraction gradients `grad_Y`. Two terms read them: the molecular part
-# of the species flux, which multiplies them by the molecular diffusivity, and
-# the transverse terms of `NSCBCInflowBC`. Under a shared-D_b species channel
+# The mass-fraction gradients `grad_Y`. Three terms read them: the molecular part
+# of the species flux, which multiplies them by the molecular diffusivity, the
+# species waves and transverse terms of `NSCBCInflowBC`, and the species waves
+# of `NSCBCOutflowBC` where gas re-enters. Under a shared-D_b species channel
 # with `ConstantTransport(mu0 = 0)` the first is identically zero, so `compute_rhs!`
-# skips the n_species line solves per direction and the inflow condition takes
-# them itself (`correct_rhs!`, above its early return). The flux body then
+# skips the n_species line solves per direction and the two conditions take
+# them themselves (`correct_rhs!`, above its early return), the outflow along
+# the face normal alone. The flux body then
 # multiplies whatever `grad_Y` last held by a zero diffusivity. The transport
 # type is a type parameter of the solver, so the test adds no dispatch. A
 # single species has Y = 1 everywhere and no species flux to difference; its
@@ -2292,12 +2294,17 @@ _zero_molecular_diffusion(transport::ConstantTransport) = iszero(transport.mu0)
 _zero_molecular_diffusion(::AbstractTransport) = false
 
 function _species_gradients!(solver::PatchSolver)
-    decomp = solver.decomp
     for d in 1:3
-        decomp.active[d] || continue
-        for sp in 1:solver.equations.n_species
-            _species_deriv_scaled_along!(solver.grad_Y[d, sp], solver.Y[sp], solver, d)
-        end
+        solver.decomp.active[d] || continue
+        _species_gradients!(solver, d)
+    end
+    return solver
+end
+
+# One row of them, which is all `NSCBCOutflowBC` reads: along its face normal.
+function _species_gradients!(solver::PatchSolver, d::Int)
+    for sp in 1:solver.equations.n_species
+        _species_deriv_scaled_along!(solver.grad_Y[d, sp], solver.Y[sp], solver, d)
     end
     return solver
 end

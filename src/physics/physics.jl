@@ -537,7 +537,7 @@ species_enthalpy(eos::StiffenedGas, ::Int, T_ion) = eos.gamma * eos.cv * T_ion
 
 # Exact and state-independent: ρe = (p + γp∞)/(γ−1).
 @inline eos_phi(eos::StiffenedGas, ρ, p, T_ion, cp_mix) = 1 / (eos.gamma - 1)
-@inline eos_dphi_dY(::StiffenedGas, ::Int, ρ, p, T_ion, cp_mix) = 0.0
+@inline eos_dphi_dY(::StiffenedGas, ::Int, ρ, p, T_ion, cp_mix) = zero(ρ)
 @inline eos_denergy_drho(::StiffenedGas, ::Int, ρ, p, T_ion, cp_mix) = zero(ρ)
 @inline artificial_conductivity_scale(::StiffenedGas, ρ, c, T_ion, cp_mix) =
     ρ * c / max(T_ion, temperature_floor(typeof(T_ion)))
@@ -559,7 +559,7 @@ Adapt.adapt_structure(to, eos::StiffenedGas) =
     ρ * c / max(T_ion, temperature_floor(typeof(T_ion)))
 @inline eos_phi(eos::StiffenedGasCoeffs, ρ, p, T_ion, cp_mix) =
     1 / (eos.gamma - 1)
-@inline eos_dphi_dY(::StiffenedGasCoeffs, ::Int, ρ, p, T_ion, cp_mix) = 0.0
+@inline eos_dphi_dY(::StiffenedGasCoeffs, ::Int, ρ, p, T_ion, cp_mix) = zero(ρ)
 @inline eos_denergy_drho(::StiffenedGasCoeffs, ::Int, ρ, p, T_ion, cp_mix) = zero(ρ)
 
 @inline function _primitives_stiffened_point!(Q, ρa, ua, va, wa, pa, T_iona,

@@ -190,7 +190,10 @@ NSCBCOutflowBC(pinf = 1.0, sigma = 0.25)
 
 `pinf` is a relaxation target, not a hard boundary pressure. Reducing
 `sigma` transmits an outgoing transient with weaker pressure anchoring; making
-it too small permits slow pressure drift. See
+it too small permits slow pressure drift. Where a vortex or a pressure
+transient reverses the flow at the face, the entering gas keeps the temperature,
+transverse velocity and composition the face held; no ambient state is imposed,
+and a supersonic flow into the domain is not supported there. See
 [Open boundaries](@ref) for the wave interpretation and model
 limitations.
 

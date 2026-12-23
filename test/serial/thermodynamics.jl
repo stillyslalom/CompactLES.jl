@@ -413,6 +413,8 @@ end
     @test solver.c[I] ≈ sqrt(γ * R * 1.7) rtol = 1e-12
     @test CL.eos_phi(sg, 1.0, 0.8, 1.7, γ * cv) ≈ cv / R rtol = 1e-13
     @test CL.eos_denergy_drho(sg, 1, 1.0, 0.8, 1.7, γ * cv) === 0.0
+    # Zero in the state's type, which a Float32 face body keeps.
+    @test CL.eos_dphi_dY(sg, 1, 1.0f0, 0.8f0, 1.7f0, 1.0f0) === 0.0f0
 
     # Water: γ = 4.4, p∞ = 6e8 Pa. The point of the model is that the sound
     # speed is set by p∞, not by p, so it stays near 1500 m/s at 1 atm where a
