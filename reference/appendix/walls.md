@@ -1611,6 +1611,7 @@ julia --project=. -t 16 bench/archive/closurecertify.jl
 julia --project=. -t 1 bench/archive/neutralsearch8.jl parts=scan grid=81
 julia --project=. -t 1 bench/archive/neutralsearch10.jl parts=validate,scan,wide,errors
 julia --project=. -t 16 bench/archive/closurecertify.jl wall=folded schemes=c6,c8,c10 parts=spectrum,pseudo,transient
+julia --project=. -t 1 bench/archive/filteredstep.jl
 ```
 
 The instability of [constant annihilation](#constant-annihilation) is removed by new closure
@@ -2166,6 +2167,75 @@ largest real part        +1.137e-12 (C6), +1.592e-12 (C8), +1.577e-12 (C10)
 wall times at -t 16, the three schemes
 spectrum 19 s, pseudo 118 s, transient 106 s, scan 999 s
 ```
+
+### The filtered step off the uniform state
+
+The measurements above concern a uniform state on a uniform line. `filteredstep.jl` assembles
+the matrix of one step about a gas at rest whose density varies, on a line that may be
+clustered toward both walls, from the derivative and filter matrices of the production
+plans. The state is steady because its pressure is uniform. The matrix agrees with centered
+differences of the production step to 2.3e-10 for the fifteen combinations below, on a
+clustered line with a contact. The growth is per unit time, a domain transit at the sound
+speed of the gas of density one:
+
+```
+largest growth over every N from 24 to 40 and N = 51, 64, 81, 101, 129; cfl 0.5, no viscosity
+a        sine_cluster(0, 1, 0, a), clustered toward both walls
+wall/R   density 1/R within 0.1 of the lower wall, tanh of width 0.05, one beyond it
+wall*R   density R there
+
+derivative        filter          uniform      a = 0.25       a = 0.5       a = 0.8        wall/2       wall/10        wall*2       wall*10 wall*2, a=0.5
+C6 neutral3       none            4.6e-13       1.3e-01       3.2e-01       6.6e-02       2.6e-01       8.5e-02       1.1e-01       2.5e-02       5.3e-01
+C6 neutral3       onesided        4.7e-13       1.1e-04       8.0e-05       4.5e-07       6.4e-05       2.9e-04       1.9e-03       3.7e-02       1.2e-04
+C6 neutral3       cascade         7.3e-13       1.9e-13       2.4e-12       7.8e-13       7.5e-13       1.3e-12       3.6e-13       3.7e-13       7.5e-13
+C8 neutral3       none            8.4e-13       5.7e-01       1.6e+00       4.0e+00       1.2e+00       1.3e-01       3.2e-02       1.8e-01       1.6e+00
+C8 neutral3       onesided        2.1e-12       1.2e-04       8.7e-05       5.4e-07       6.0e-05       2.8e-04       5.4e-03       4.1e-02       1.2e-04
+C8 neutral3       cascade         1.2e-12       9.0e-13       2.4e-12       4.8e-12       4.0e-13       1.0e-12       3.8e-13       6.7e-13       1.0e-12
+C10 neutral3      none            5.4e-13       1.1e+00       3.2e+00       1.6e+01       2.2e+00       1.0e+01       1.2e-01       2.5e-01       3.2e+00
+C10 neutral3      onesided        8.0e-13       1.3e-04       8.4e-05       6.4e-07       5.1e-05       2.5e-04       9.0e-03       4.4e-02       1.2e-04
+C10 neutral3      cascade         6.2e-13       1.1e-12       3.4e-13       2.6e-12       1.3e-12       1.4e-12       5.2e-13       4.0e-13       5.0e-13
+C6 cascade3       none            1.8e+00       4.1e+00       1.1e+01       5.5e+01       8.2e+00       4.0e+01       1.5e+00       1.5e+00       1.1e+01
+C6 cascade3       onesided        8.7e-01       2.9e+00       8.5e+00       4.3e+01       6.6e+00       3.7e+01       6.7e-01       7.4e-01       8.5e+00
+C6 cascade3       cascade         3.4e-02       6.6e-01       2.8e+00       1.5e+01       1.9e+00       1.2e+01       1.4e-13       8.3e-14       2.8e+00
+C6 brady_livescu  none            3.6e-01       4.5e+00       1.3e+01       6.7e+01       9.2e+00       4.4e+01       1.7e+00       2.6e+00       1.3e+01
+C6 brady_livescu  onesided        3.8e-01       2.2e+00       6.5e+00       3.4e+01       2.7e+00       2.3e+01       3.1e-01       6.5e-01       6.5e+00
+C6 brady_livescu  cascade         6.8e-13       1.5e+00       7.6e+00       4.2e+01       1.2e-01       3.3e+01       6.2e-13       1.2e+01       7.6e+00
+```
+
+The default rows under the default filter are neutral only about the uniform state on the
+uniform line. Elsewhere the one-sided filter rows leave a growth of their own, since under the
+second-order `:cascade` filter rows the same operator is neutral in every column. On a
+clustered line that growth belongs to the longest standing waves of the domain and falls at
+about the sixth order of the spacing, so it is a truncation error and not a wall mode:
+
+```
+C6 :neutral3, one-sided filter, a = 0.25; the leading mode's angular frequency is 3π
+N            41        51        64        81        101       129
+growth       6.9e-6    2.0e-6    5.1e-7    1.3e-7    3.4e-8    8.0e-9
+points per
+wavelength   27        33        42        53        67        85
+```
+
+Under a heavy layer against the wall the growth falls only in proportion to the spacing, and
+its mode keeps the same number of points per wavelength, about 16 in the light gas and
+five in the layer. This is the contact instability of the one-sided filter rows that the guides
+describe:
+
+```
+C6 :neutral3, one-sided filter, wall*10
+N            41        51        64        81        101       129
+growth       2.7e-2    3.7e-2    2.8e-2    2.3e-2    1.7e-2    1.1e-2
+points per
+wavelength   17        16        16        15        16        16
+```
+
+The `:cascade3` and `:brady_livescu` rows grow on every clustered line and beside a light
+layer under every filter, so neither suits an inviscid slip wall there. The growth of
+`:cascade3` about the uniform state under its own filter rows is confined to lines shorter
+than 30 nodes.
+
+`test/serial/closures_filters.jl` holds eight of these matrices to bounds, both kinds of
+instability included.
 
 ## The fifth-order closure search
 

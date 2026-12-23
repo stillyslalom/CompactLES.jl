@@ -354,3 +354,61 @@ end
         Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=per3, ic=nothing),
         Numerics(n_global=(16, 1, 1), filter=StateFilter(weighting=:mass)))
 end
+
+@testset "filtered step between slip walls: growth rates" begin
+    # A gas at rest at uniform pressure is steady on any grid and under any
+    # density profile. The step about it, linearized in p' and the momentum m
+    # with γp = 1, is one matrix, assembled here from the derivative and filter
+    # matrices the production plans give on the identity: five stages of
+    # dp'/dt = -D(m/ρ), dm/dt = -D p' with m zero on both walls, then one filter
+    # pass, which is at full strength at this CFL. bench/archive/filteredstep.jl
+    # checks the same matrix against the production step and has the wide sweep.
+    line_matrix(scheme, N, h) = begin
+        d = CL.Decomp((N, N, 1), (false, true, true); dims=(1, 1, 1))
+        f = CL.field(d); out = CL.field(d); interior = CL.interior(d)
+        f[interior] .= Matrix(1.0I, N, N)
+        CL.apply_along!(out, CL.plan_direction(d, scheme, 1, h), f, d)
+        Matrix(view(out, interior)[:, :, 1])
+    end
+    # The growth rate per unit time, which is a domain transit at ρ = 1.
+    function growth(deriv, filt, N; density=x -> 1.0,
+                    grid=sine_cluster(0.0, 1.0, 0.0, 0.0), cfl=0.5)
+        ξ = range(0.0, 1.0, length=N)
+        slope = 1 ./ grid.dxdξ.(ξ)
+        ρ = density.(grid.x.(ξ))
+        D = Diagonal(slope) * line_matrix(deriv, N, 1 / (N - 1))
+        F = line_matrix(filt, N, 1.0)
+        keep = [1:N; N+2:2N-1]
+        zero_block = zeros(N, N)
+        L = [zero_block -D*Diagonal(1 ./ ρ); -D zero_block][keep, keep]
+        dt = cfl / ((N - 1) * maximum(slope ./ sqrt.(ρ)))
+        G = Matrix(1.0I, 2N - 2, 2N - 2)
+        register = zero(G)
+        for stage in eachindex(CL.RKA)
+            register = CL.RKA[stage] * register + dt * (L * G)
+            G += CL.RKB[stage] * register
+        end
+        G = [F zero_block; zero_block F][keep, keep] * G
+        return log(maximum(abs, eigvals!(G))) / dt
+    end
+    onesided, cascade = compact_filter(), compact_filter(closures=:cascade)
+    clustered = sine_cluster(0.0, 1.0, 0.0, 0.5)
+    # Ten times the density of the interior over the tenth of the line at a wall.
+    contact(x) = 1 + 9 * (1 - tanh((x - 0.1) / 0.05)) / 2
+
+    # The default rows are neutral about a uniform state on a uniform line. A
+    # closure can be neutral at one length and grow at the next, so two are read.
+    @test growth(lele_d1_6(), onesided, 40) < 1e-9
+    @test growth(lele_d1_6(), onesided, 41) < 1e-9
+    # Off that state the second-order filter rows keep the step neutral. The
+    # default rows leave a clustered line a growth that falls with refinement and
+    # takes 1e5 transits here, where the unfiltered C10 line takes about one.
+    @test growth(lele_d1_6(), cascade, 41; grid=clustered) < 1e-9
+    @test growth(lele_d1_6(), onesided, 41; grid=clustered) < 2e-5
+    @test growth(lele_d1_10(), onesided, 41; grid=clustered) < 2e-5
+    # The two known instabilities of supported rows. A rate outside these bounds
+    # means the rows changed and the guidance in docs/ has to follow.
+    @test growth(lele_d1_6(), cascade, 41; density=contact) < 1e-9
+    @test 0.01 < growth(lele_d1_6(), onesided, 41; density=contact) < 0.1
+    @test 0.1 < growth(lele_d1_6(closures=:brady_livescu), onesided, 41) < 1
+end

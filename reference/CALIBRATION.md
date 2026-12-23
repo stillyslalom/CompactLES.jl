@@ -140,12 +140,14 @@ cost. The link is to the section holding the evidence.
   `:neutral3`, a contact a few cells wide beside the wall, with the light gas
   filling the domain, feeds the default filter's one-sided rows; resolve the
   contact, or use `SymmetryPlaneBC` for the wall beside it without a normal
-  body force. `compact_filter(closures = :cascade)` damps the first and the last
-  at the cost of a second-order wall and an eroded density peak there; do not
-  pair it with `:brady_livescu`, which fails under it when the artificial bulk
+  body force. `compact_filter(closures = :cascade)` damps the last, and the first
+  except on a line clustered toward the wall or with a light gas against it, at
+  the cost of a second-order wall and an eroded density peak there; do not pair
+  it with `:brady_livescu`, which fails under it when the artificial bulk
   viscosity is active at the wall
   ([the mode](appendix/walls.md#constant-annihilation),
-  [Brady–Livescu](appendix/walls.md#the-fifth-order-closure-search)).
+  [Brady–Livescu](appendix/walls.md#the-fifth-order-closure-search),
+  [off the uniform state](appendix/walls.md#the-filtered-step-off-the-uniform-state)).
 - **A slip wall limits the accuracy of a smooth run.** Replace `SlipWallBC()`
   with `SymmetryPlaneBC()` in a single unrefined, unstretched patch. The wall
   then carries no closure row and reads the interior order; the end node moves

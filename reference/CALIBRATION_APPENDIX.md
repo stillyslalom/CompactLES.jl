@@ -58,7 +58,7 @@ that reproduces each.
   (`bench/archive/constantfloor.jl`)
 - [Closure certificates](appendix/walls.md#closure-certificates)
   (`bench/archive/closurecertify.jl`, `bench/archive/neutralsearch8.jl`,
-  `bench/archive/neutralsearch10.jl`)
+  `bench/archive/neutralsearch10.jl`, `bench/archive/filteredstep.jl`)
 - [The fifth-order closure search](appendix/walls.md#the-fifth-order-closure-search)
   (`bench/archive/closuresearch.jl`, `bench/archive/closuredamping.jl`)
 - [The sensor operators at walls](appendix/walls.md#the-sensor-operators-at-walls)

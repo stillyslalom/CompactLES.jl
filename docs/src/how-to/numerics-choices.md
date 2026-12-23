@@ -95,14 +95,19 @@ non-periodic ends, such as walls, Dirichlet inflows and outflows.
 Keep `:neutral3` as the general choice, including for long inviscid runs
 between slip walls. If you use cascade derivative rows
 instead, their wall oscillation needs damping from
-`compact_filter(closures = :cascade)` or physical viscosity.
+`compact_filter(closures = :cascade)` or physical viscosity. On a line
+clustered toward the wall, or with a light gas against it, that filter does not
+hold them and only the viscosity is left.
 
 The neutrality of `:neutral3` is that of a uniform state on a uniform line.
 Two cases lie outside it:
 
 - On a grid clustered toward a slip wall the operator alone can have growing
-  modes, and the default filter suppresses them. Without a filter, C10 on such
-  a grid diverges, and C6 and C8 can grow; keep the filter on.
+  modes, and the default filter suppresses them. It leaves the longest sound
+  waves of the domain a growth with an e-folding time of about ten thousand
+  acoustic transits on a coarse grid, and longer under refinement. Without a
+  filter, C10 on such a grid diverges, and C6 and C8 can grow; keep the filter
+  on.
 - With a sharp density contrast close to an inviscid slip wall and the light
   gas filling the rest of the domain, the default filter's one-sided rows
   themselves feed slow near-grid-scale sound. It appears after many acoustic
