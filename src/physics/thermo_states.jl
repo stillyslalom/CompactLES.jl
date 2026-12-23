@@ -173,7 +173,10 @@ Returns `(post, shock_speed, velocity)`: `post` is the shocked state as a
 ready for [`Layers`](@ref), [`DirichletBC`](@ref) or [`NSCBCInflowBC`](@ref);
 `shock_speed` the laboratory
 shock velocity along `dim` (signed), and `velocity` the laboratory gas
-velocity behind the shock along `dim` (signed).
+velocity behind the shock along `dim` (signed). Any `Mach` above one is
+accepted. A shock compressing the gas by a fraction below 1e-7 takes the
+constant-γ jump at the local γ, since the difference of enthalpies across it is
+lost to rounding.
 
 ```julia
 eos = Nasa9Mixture(["N2", "SF6"])
@@ -191,17 +194,15 @@ function shock_jump(eos, pre::Prim, Mach::Real; dim::Int=1, direction::Int=1)
     s1 = thermodynamic_state(eos, pre)
     ρ1, p1, h1, Y = s1.rho, s1.p, s1.h, pre.Y
     W = Mach * s1.c                       # inflow speed in the shock frame
-    # ε = ρ1/ρ2. Momentum and energy across the shock fix p2(ε) and h2(ε);
-    # the EOS fixes h(ρ2, p2); the jump is the root of their difference other
-    # than the trivial ε = 1.
-    residual(ε) = begin
-        p2 = p1 + ρ1 * W^2 * (1 - ε)
-        h2 = h1 + W^2 * (1 - ε^2) / 2
-        _point_enthalpy(eos, ρ1 / ε, p2, Y) - h2
-    end
+    # ε = ρ1/ρ2. Momentum and energy across the shock fix p2(ε) and h2(ε), and
+    # the EOS fixes h(ρ2, p2). Their difference vanishes at ε = 1 for every
+    # Mach number, a root that merges with the jump as Mach → 1, so it is
+    # divided out. What is left is linear in ε for a perfect gas.
+    residual(ε) = (_point_enthalpy(eos, ρ1 / ε, p1 + ρ1 * W^2 * (1 - ε), Y) - h1) /
+                  (1 - ε) - W^2 * (1 + ε) / 2
     γ = s1.gamma
     ε = ((γ - 1) * Mach^2 + 2) / ((γ + 1) * Mach^2)   # constant-γ start
-    ε = _newton_root(residual, ε, "shock_jump")
+    1 - ε > 1e-7 && (ε = _deflated_root(residual, ε, "shock_jump"))
     (0 < ε < 1) || error("shock_jump: no compressive solution found at Mach $Mach")
     p2 = p1 + ρ1 * W^2 * (1 - ε)
     ρ2 = ρ1 / ε
@@ -212,22 +213,83 @@ function shock_jump(eos, pre::Prim, Mach::Real; dim::Int=1, direction::Int=1)
     return (post=post, shock_speed=pre.u[dim] + direction * W, velocity=u2[dim])
 end
 
-# A secant-safeguarded Newton iteration on a smooth scalar residual. The
-# starting points here come from constant-γ closed forms, a few percent from the
-# root, so no bracketing is needed; a failure to converge is reported rather
-# than returned.
-function _newton_root(f, x0, who; rtol=1e-13, maxiter=60)
-    x = x0
+# Newton's method for the density ratio ε < 1 of a jump residual divided by
+# 1 - ε. The difference step keeps to the compressive side, and the tolerance
+# follows the rounding error of the quotient, which grows as 1/(1 - ε).
+function _deflated_root(f, x0, who; maxiter=60)
+    ε = x0
     for _ in 1:maxiter
-        fx = f(x)
-        δ = 1e-7 * max(abs(x), 1e-12)
-        dfdx = (f(x + δ) - f(x - δ)) / (2δ)
-        dx = fx / dfdx
-        isfinite(dx) || break
-        x -= dx
-        abs(dx) <= rtol * max(abs(x), 1e-300) && return x
+        room = 1 - ε
+        δ = max(1e-3 * room, min(1e-4, room / 2))
+        dε = f(ε) * 2δ / (f(ε + δ) - f(ε - δ))
+        isfinite(dε) || break
+        dε = clamp(dε, -room / 2, room / 2)
+        ε -= dε
+        abs(dε) <= max(1e-13 * ε, 64eps() / (1 - ε)) && return ε
     end
     error("$who: the iteration did not converge from $x0")
+end
+
+# Newton's method in the logarithm x of a pressure ratio. The difference step
+# and the tolerance are absolute, since x passes through zero where the waves
+# have no strength. The starting points come from constant-γ or acoustic closed
+# forms. A liquid's velocity changes so little with log p that the rounding of
+# the residual exceeds the tolerance, so an iteration that has stopped
+# shrinking its already small steps has converged too. A failure is reported
+# rather than returned.
+function _newton_log(f, x0, who; step=1e-6, atol=1e-12, maxiter=60)
+    x = x0
+    last = Inf
+    for _ in 1:maxiter
+        fx = f(x)
+        iszero(fx) && return x
+        dx = fx * 2step / (f(x + step) - f(x - step))
+        isfinite(dx) || break
+        x -= dx
+        (abs(dx) <= atol || last <= abs(dx) < step) && return x
+        last = abs(dx)
+    end
+    error("$who: the iteration did not converge from $x0")
+end
+
+# The density ratio ε = ρ1/ρ2 on the Hugoniot curve through state `s1` at the
+# pressure p2, from h2 - h1 = (p2 - p1)(1 + ε)/(2ρ1). With the pressure given,
+# ε = 1 is a root only at p2 = p1, so no root has to be divided out.
+function _hugoniot(eos, s1, Y, p2, who)
+    ρ1, p1, h1, γ = s1.rho, s1.p, s1.h, s1.gamma
+    residual(ε) = _point_enthalpy(eos, ρ1 / ε, p2, Y) - h1 - (p2 - p1) * (1 + ε) / (2ρ1)
+    # Constant-γ start, with the strength scaled by ρc² rather than γp so that
+    # it is the exact answer for a stiffened gas as well.
+    r = 1 + γ * (p2 - p1) / (ρ1 * s1.c^2)
+    ε = ((γ - 1) * r + γ + 1) / ((γ + 1) * r + γ - 1)
+    for _ in 1:60
+        δ = 1e-6 * ε
+        dε = residual(ε) * 2δ / (residual(ε + δ) - residual(ε - δ))
+        isfinite(dε) || break
+        ε -= dε
+        abs(dε) <= 1e-13 * ε && return ε
+    end
+    error("$who: no Hugoniot state at pressure ratio $(p2 / p1)")
+end
+
+# The shock that takes `state`, whose thermodynamic state is `s`, to pressure
+# `p`, travelling in `direction` along `dim`. The velocity change is an analytic
+# function of `p` through `p = s.p`, which a Newton iteration on pressure needs.
+function _shock_to_pressure(eos, state::Prim, s, p, dim, direction, who)
+    ε = _hugoniot(eos, s, state.Y, p, who)
+    Δp = p - s.p
+    Δu = sign(Δp) * sqrt(max(Δp * (1 - ε) / s.rho, 0.0))
+    # The mass flux gives W² = Δp/(ρ1(1 - ε)), a quotient of two rounding errors
+    # as the strength vanishes. The constant-γ expression that replaces it there
+    # is exact for a perfect gas and in error by the square of the strength
+    # otherwise.
+    W = sqrt(abs(1 - ε) > 1e-6 ? Δp / (s.rho * (1 - ε)) :
+             s.c^2 + (s.gamma + 1) * Δp / (2 * s.rho))
+    velocity = state.u[dim] + direction * Δu
+    post = Prim(u=ntuple(d -> d == dim ? velocity : state.u[d], 3), p=p,
+                T_ion=_point_temperature(eos, s.rho / ε, p, state.Y), Y=state.Y)
+    return (velocity=velocity, state=post, wave=:shock,
+            speed=state.u[dim] + direction * W, Mach=W / s.c)
 end
 
 """
@@ -261,8 +323,8 @@ function driver_pressure(eos, driver::Prim, driven::Prim, Mach::Real)
     γ1, γ4, a1, a4 = s1.gamma, s4.gamma, s1.c, s4.c
     base = 1 - (γ4 - 1) / (γ1 + 1) * (a1 / a4) * (Mach - 1 / Mach)
     guess = base > 0 ? p2 * (base)^(-2γ4 / (γ4 - 1)) : 10 * p2
-    logp4 = _newton_root(q -> gain(exp(q)), log(guess), "driver_pressure")
-    return Prim(u=driver.u, p=exp(logp4), T_ion=driver.T_ion, Y=driver.Y)
+    q = _newton_log(q -> gain(p2 * exp(q)), log(guess / p2), "driver_pressure")
+    return Prim(u=driver.u, p=p2 * exp(q), T_ion=driver.T_ion, Y=driver.Y)
 end
 
 # ∫_{p_end}^{p_start} dp / (ρ c) along the isentrope through `start`, integrated
@@ -308,16 +370,18 @@ function reflected_shock(eos, shocked::Prim; dim::Int=1, direction::Int=1,
     s2 = thermodynamic_state(eos, shocked)
     (shocked.u[dim] - wall_velocity) * direction > 0 ||
         throw(ArgumentError("reflected_shock: the gas does not move towards the wall"))
-    residual(M) = shock_jump(eos, shocked, M; dim=dim,
-                             direction=-direction).velocity - wall_velocity
-    # Constant-γ start: M_r/(M_r² − 1) = M_s/(M_s² − 1) · sqrt(...) is awkward to
-    # invert, so start from the piston relation for the gas speed instead.
+    # The unknown is the pressure behind the shock, on which its velocity change
+    # depends smoothly down to zero strength. The start is the constant-γ piston
+    # relation for the Mach number at the speed the gas has to lose.
     Up = abs(shocked.u[dim] - wall_velocity) / s2.c
     γ = s2.gamma
     guess = (γ + 1) / 4 * Up + sqrt(((γ + 1) / 4 * Up)^2 + 1)
-    M = _newton_root(residual, guess, "reflected_shock")
-    jump = shock_jump(eos, shocked, M; dim=dim, direction=-direction)
-    return (post=jump.post, Mach=M, shock_speed=jump.shock_speed)
+    p0 = s2.p + 2 / (γ + 1) * (guess^2 - 1) * s2.rho * s2.c^2
+    shock(q) = _shock_to_pressure(eos, shocked, s2, s2.p * exp(q), dim, -direction,
+                                  "reflected_shock")
+    jump = shock(_newton_log(q -> shock(q).velocity - wall_velocity, log(p0 / s2.p),
+                             "reflected_shock"))
+    return (post=jump.state, Mach=jump.Mach, shock_speed=jump.speed)
 end
 
 """
@@ -362,18 +426,7 @@ end
 # expansion otherwise. `side = -1` is the left state (the wave travels left).
 function _riemann_side(eos, state::Prim, s, p, dim, side)
     u = state.u[dim]
-    if p > s.p
-        # Mach number of the shock whose jump reaches p, from the constant-γ
-        # inversion of the pressure ratio as a starting point.
-        guess = sqrt(1 + (s.gamma + 1) / (2s.gamma) * (p / s.p - 1))
-        M = _newton_root(m -> thermodynamic_state(eos,
-                                  shock_jump(eos, state, m; dim=dim,
-                                             direction=side).post).p / p - 1,
-                         guess, "riemann_interface")
-        jump = shock_jump(eos, state, M; dim=dim, direction=side)
-        return (velocity=jump.velocity, state=jump.post, wave=:shock,
-                speed=jump.shock_speed)
-    end
+    p > s.p && return _shock_to_pressure(eos, state, s, p, dim, side, "riemann_interface")
     fan = _expansion(eos, Prim(p=s.p, rho=s.rho, Y=state.Y), p)
     ustar = u - side * fan.velocity
     post = Prim(u=ntuple(d -> d == dim ? ustar : state.u[d], 3), p=p,
@@ -393,7 +446,9 @@ gas needs no constant-γ approximation. The two states may be different gases.
 Returns `(p_star, u_star, left, right, left_wave, right_wave, left_speed,
 right_speed)`: the pressure and velocity of the contact, the states either side
 of it as [`Prim`](@ref)s, the kind of each wave (`:shock` or `:rarefaction`),
-and each wave's laboratory speed (the head of a rarefaction).
+and each wave's laboratory speed (the head of a rarefaction). At a wave of zero
+strength, as on both sides of a contact at equal pressure and velocity, the kind
+follows the last bit of `p_star` and carries no information.
 
 A shock striking an interface is the Riemann problem between the shocked gas
 and the gas beyond the interface; its transmitted and reflected waves are the
@@ -413,9 +468,10 @@ function riemann_interface(eos, left::Prim, right::Prim; dim::Int=1)
     zL, zR = sL.rho * sL.c, sR.rho * sR.c
     p0 = (zL * sR.p + zR * sL.p + zL * zR * (left.u[dim] - right.u[dim])) / (zL + zR)
     p0 = max(p0, 1e-3 * min(sL.p, sR.p))
-    mismatch(q) = _riemann_side(eos, left, sL, exp(q), dim, -1).velocity -
-                  _riemann_side(eos, right, sR, exp(q), dim, 1).velocity
-    p = exp(_newton_root(mismatch, log(p0), "riemann_interface"; rtol=1e-12))
+    p_ref = max(sL.p, sR.p)
+    mismatch(q) = _riemann_side(eos, left, sL, p_ref * exp(q), dim, -1).velocity -
+                  _riemann_side(eos, right, sR, p_ref * exp(q), dim, 1).velocity
+    p = p_ref * exp(_newton_log(mismatch, log(p0 / p_ref), "riemann_interface"))
     wl = _riemann_side(eos, left, sL, p, dim, -1)
     wr = _riemann_side(eos, right, sR, p, dim, 1)
     return (p_star=p, u_star=(wl.velocity + wr.velocity) / 2, left=wl.state,

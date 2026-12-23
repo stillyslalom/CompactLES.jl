@@ -207,6 +207,56 @@ end
     @test thermodynamic_state(n9, r.left).p ≈ thermodynamic_state(n9, r.right).p rtol = 1e-10
 end
 
+@testset "waves of small and zero strength" begin
+    air = Prim(Y=(1.0, 0.0), p=101_325.0, T_ion=300.0)
+    ideal = IdealMixture([IdealSpecies("a"; R=287.0, gamma=1.4),
+                          IdealSpecies("b"; R=57.4, gamma=5 / 3)])
+    real_gas = Nasa9Mixture(["N2", "SF6"])
+    for eos in (ideal, real_gas)
+        s = thermodynamic_state(eos, air)
+        # A weak shock obeys the perfect-gas relation at the local γ.
+        for strength in (1e-8, 1e-6, 3e-5, 1e-4, 1e-3)
+            M = 1 + strength
+            jump = shock_jump(eos, air, M)
+            @test jump.post.p / s.p - 1 ≈ 2s.gamma / (s.gamma + 1) * (M^2 - 1) rtol = 1e-2
+        end
+        weak = shock_jump(eos, air, 1.0005)
+        reflection = reflected_shock(eos, weak.post)
+        @test reflection.Mach ≈ 1.0005 rtol = 1e-6
+        @test abs(reflection.post.u[1]) < 1e-12 * s.c
+        tube = driver_pressure(eos, air, air, 1.0005)
+        @test tube.p > weak.post.p
+        # Contacts: equal pressure and velocity, at rest and moving.
+        for p in (1.0, 101_325.0), u in (0.0, 50.0)
+            left = Prim(Y=(1.0, 0.0), p=p, T_ion=300.0, u=(u, 0.0, 0.0))
+            right = Prim(Y=(0.0, 1.0), p=p, T_ion=300.0, u=(u, 0.0, 0.0))
+            for other in (left, right)
+                contact = riemann_interface(eos, left, other)
+                @test contact.p_star ≈ p rtol = 1e-12
+                @test contact.u_star ≈ u atol = 1e-12 * s.c
+            end
+        end
+        # A shock meeting the gas it already travels in is transmitted unchanged.
+        for M in (1.1, 3.0)
+            jump = shock_jump(eos, air, M)
+            r = riemann_interface(eos, jump.post, air)
+            @test r.p_star ≈ jump.post.p rtol = 1e-11
+            @test r.right_speed ≈ jump.shock_speed rtol = 1e-10
+        end
+    end
+    # A slightly heavier gas behind the interface: the reflected wave is weak.
+    near = IdealMixture([IdealSpecies("a"; R=287.0, gamma=1.4),
+                         IdealSpecies("b"; R=287.0 / 1.01, gamma=1.4)])
+    incident = shock_jump(near, air, 1.05).post
+    r = riemann_interface(near, incident, Prim(Y=(0.0, 1.0), p=101_325.0, T_ion=300.0))
+    @test r.left_wave === :shock
+    @test 1 < r.p_star / incident.p < 1.001
+    # At p = 1 the logarithm of the driver pressure starts from zero.
+    unit = IdealSpecies("gas"; R=1.0, gamma=1.4)
+    still = Prim(p=1.0, T_ion=1.0)
+    @test driver_pressure(unit, still, still, 1.0 + 1e-6).p ≈ 1 atol = 1e-5
+end
+
 @testset "a phase change at a scheduled time and a ramped boundary state" begin
     eos = IdealMixture(IdealSpecies("air"; R=287.0, gamma=1.4))
     air = Prim(p=1e5, T_ion=300.0)
