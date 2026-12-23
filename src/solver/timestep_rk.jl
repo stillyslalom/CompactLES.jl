@@ -1067,7 +1067,10 @@ The rate at a point is
 
 over the active dimensions, with `h_d` the local physical spacing, `ν` the
 largest kinematic diffusivity of `_diffusive_rate` and the curvature
-term of `curvature_rate` covering collapsed angular dimensions. The
+term of `curvature_rate` covering collapsed angular dimensions. On a
+[`SphericalMetric`](@ref) with r resolved it also includes
+`1.2 (μ + μ*) / (ρ r²)`, the stiffness of the shear stress's curvature terms at
+the first nodes of the origin. The
 advective and diffusive parts sum over dimensions because their symbols do,
 `u · k` and `ν |k|²`. The acoustic part does not: its symbol is `c |k′|` with
 `k′` the modified-wavenumber vector, so its bound on a tensor-product grid is
@@ -1247,6 +1250,35 @@ end
     end
 end
 
+# The rate of the shear stress's curvature terms in the spherical radial
+# momentum, 1.2 μ/(ρ r²) with μ the molecular and artificial viscosity, added
+# to `2ν Σ_d 1/h_d²` by the three sweeps below. On a line through the origin
+# the largest eigenvalue of the discrete shear operator belongs to a mode of
+# the first node, r = h/2, and is −27 ν/h² under the sixth-order scheme and
+# −53 ν/h² under the tenth-order one, against −5.2 and −7.0 on a Cartesian line.
+# The Runge–Kutta scheme is stable to λ dt = −4.6, so the rate 2ν/h² alone
+# admits CFL numbers of 0.34 and 0.18 there. The coefficient 1.2 admits 1.16
+# and 0.60; 0.24 and 0.92 would admit the default 0.5. With θ or φ resolved
+# the angular spacing at the first node contributes a larger 2ν/h_d² of its
+# own, and the ceiling is 0.96 at the least without this term, at the origin
+# and at the poles alike.
+#
+# These ceilings are of a uniform ν. The mode reads ν over several nodes and the
+# rate at the first node reads ν there, so a ν that rises away from the origin
+# lowers the ceiling: to 0.53 under the sixth-order scheme and to 0.28 under the
+# tenth-order one for a Gaussian of ν centred 2.5 to 3.5 spacings out. The
+# tenth-order scheme then needs a CFL number below the default.
+#
+# The rate is added on every spherical grid with r resolved rather than at an
+# origin fold alone: a shell whose inner radius is half a spacing is as stiff,
+# and from an inner radius of a few spacings on the term is a small part of
+# 2ν/h². The artificial bulk stress has no such mode at the origin
+# (`_isotropic_gradient`, metric.jl), and neither has conduction, whose largest
+# eigenvalue there is −6 to −8 κ/(ρ cv h²).
+@inline _curvature_diffusion_rate(::Metric, radial, μ, ρ, inv_r, I) = zero(ρ)
+@inline _curvature_diffusion_rate(::SphericalMetric, radial, μ, ρ, inv_r, I) =
+    @inbounds ifelse(radial, oftype(ρ, 1.2) * μ / ρ * inv_r[I]^2, zero(ρ))
+
 @inline function _rate_point!(rate_out, rhoq_out, dir_out, Q, rho, u, v, w,
                               parr, Tarr, carr, cparr, eos, mu_art, beta_art,
                               kappa_art, D_art, inv_h1, inv_h2, inv_h3, inv_r,
@@ -1281,7 +1313,10 @@ end
         ν = _diffusive_rate(eos, ρ, parr[I], Tarr[I], cp, molecular,
                             mu_art, beta_art, kappa_art, D_art, I, n_species)
         acc += _sharpening_rate(sharp, c, ih, hh, act, I)
-        rate_out[I] = acc + 2 * ν * dsum
+        acc += 2 * ν * dsum
+        rate_out[I] = acc + _curvature_diffusion_rate(metric, act[1],
+                                                      molecular.mu + mu_art[I], ρ,
+                                                      inv_r, I)
     end
     return nothing
 end
@@ -1409,6 +1444,8 @@ function _rate_sweep(fields, outer, range, nx)
                                 beta_art, kappa_art, D_art, I, n_species)
             acc += _sharpening_rate(sharp, c, inv_h, h, active, I)
             acc += 2 * ν * dsum
+            acc += _curvature_diffusion_rate(metric, active[1],
+                                             molecular.mu + mu_art[I], ρ, inv_r, I)
             rate = max(rate, acc)
         end
     end
@@ -1512,7 +1549,10 @@ function dt_report(solver::Solver, Q)
                             molecular, solver.mu_art, solver.beta_art,
                             solver.kappa_art, solver.D_art, I,
                             solver.equations.n_species)
-        drate = 2 * ν * dsum
+        drate = 2 * ν * dsum +
+                _curvature_diffusion_rate(solver.metric, decomp.active[1],
+                                          molecular.mu + solver.mu_art[I], ρ,
+                                          solver.inv_r, I)
         total = acc + crate + drate
         # A NaN compares false with every rate, so it is taken by name, unless a
         # point whose rate is not finite has been found already.

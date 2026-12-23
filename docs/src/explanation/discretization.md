@@ -273,7 +273,10 @@ acoustic rates. The factor two is the diffusive safety constant, not one
 of the `ArtificialProperties` coefficients.
 ``R_{\mathrm{curvature}}`` is the geometric source rate that a collapsed angular
 dimension would otherwise contribute unaccounted; it is zero in Cartesian
-coordinates and for every resolved angular direction.
+coordinates and for every resolved angular direction. On a spherical grid with
+``r`` resolved it also contains the rate ``1.2\,(\mu+\mu^*)/(\rho r^2)`` of the
+shear stress's curvature terms, which are stiffest at the first node of the
+origin.
 
 Physical spacing includes mesh stretching and metric scale factors. A resolved
 azimuthal direction therefore has spacing ``r\Delta\theta`` near a cylindrical

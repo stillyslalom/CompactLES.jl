@@ -553,7 +553,10 @@ the advective rate |u_ang|/(r·Δang) dominates the source rate |u_ang|/r. A
 *collapsed* one is skipped by the loop entirely, yet ρu_θ²/r keeps driving u_r
 as a stiff source at small r; axisymmetric flow with swirl is the affected
 case. `curvature_rate` is dispatched on the metric and returns zero for
-Cartesian and for every resolved angular dimension. `dt_report` is the
+Cartesian and for every resolved angular dimension. On the spherical metric
+`_curvature_diffusion_rate` adds the rate of the shear stress's curvature terms,
+`1.2 (μ + μ*)/(ρ r²)`, since their operator has an eigenvector on the first node
+of the origin that the sum over `h_d` does not represent. `dt_report` is the
 diagnostic companion: it repeats the `compute_dt` sweep while tracking *which*
 node and which term set the limit, and returns `(dt, rank, index, coords, dim,
 kind)` with `kind ∈ (:acoustic, :diffusive, :curvature, :nonfinite)`, the last

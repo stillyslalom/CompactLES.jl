@@ -292,6 +292,43 @@ end
     @test maximum(rho) ≈ maximum(rho2) rtol = 0.02
 end
 
+@testset "spherical origin: the step accounts for the shear stress" begin
+    # A viscosity-limited expansion on 48 nodes. The first node's shear
+    # stiffness exceeds what 2ν/h² admits at the default CFL number: without
+    # its own rate the velocity grew from 0.02 to 5.6 under C6, and the C10
+    # run failed on its sixth step.
+    for deriv in (lele_d1_6(), lele_d1_10())
+        solver, Q = setup(
+            Problem(eos=IdealSpecies("gas"; gamma=1.4, R=1.0), metric=SphericalMetric(),
+                    transport=ConstantTransport(mu0=1.0, Pr=1e3, Sc=1e3),
+                    domain=((0.0, 1.0), (π / 2, π / 2 + 1), (0.0, 1.0)),
+                    bcs=((OriginBC(), SlipWallBC()), per3[2], per3[3]),
+                    ic=(r, θ, φ) -> Prim(rho=1.0, u=(0.05 * r * (1 - r^2)^2, 0.0, 0.0),
+                                         p=1.0)),
+            Numerics(n_global=(48, 1, 1), deriv=deriv,
+                     control=StepControl(validity=:permissive)))
+        run!(solver, Q; tfinal=0.005, nmax=400)
+        @test completed(solver, 0.005)
+        @test maximum(abs, solver.u) < 0.05
+        # The report, the host sweep and the launched sweep share the rate.
+        rate, _ = max_rate(solver, Q)
+        report = dt_report(solver, Q)
+        @test report.dt ≈ solver.cfl / rate rtol = 1e-14
+        @test report.kind === :diffusive && report.index[1] == 1
+        launched = CL.with_knob(() -> max_rate(solver, Q), CL.FORCE_KA => true)
+        @test launched === max_rate(solver, Q)
+    end
+    # Zero off the spherical metric and on a collapsed radius, and of the
+    # field's own precision.
+    inv_r = Float32[20]
+    rate(metric, radial) =
+        CL._curvature_diffusion_rate(metric, radial, 0.5f0, 2.0f0, inv_r, 1)
+    @test rate(SphericalMetric(), true) === 1.2f0 * 0.5f0 / 2.0f0 * 400.0f0
+    @test rate(SphericalMetric(), false) === 0.0f0
+    @test rate(CylindricalMetric(), true) === 0.0f0
+    @test rate(CartesianMetric(), true) === 0.0f0
+end
+
 @testset "symmetry plane: construction, spacing and the self-paired fold" begin
     # The plane sits half a cell outside the end it is applied to, so each
     # folded end takes half a cell off the line: one fold gives L/(N − ½) and

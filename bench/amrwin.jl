@@ -536,6 +536,8 @@ function patch_rates!(classes, ps, Q, scale, zero_cache)
         acc += CL._sharpening_rate(sharp, c, ps.inv_h, ps.h, act, I)
         cls = level > 0 ? 3 + min(level, 3) :
               covered[I] == 0x00 ? 1 : covered[I] == 0xff ? 3 : 2
+        # Refinement excludes the spherical metric, so the shear stress's
+        # curvature rate of `max_rate` is zero here.
         record!(classes[cls], acc + 2 * ν * dsum, acc + 2 * ν0 * dsum, scale)
     end
     return classes
