@@ -14,6 +14,11 @@ The positional form accepts a three-tuple of real values and promotes them to
 a common numeric type. The keyword form defaults to a gravity-like acceleration
 in the negative second direction. Values must use the length/time-squared unit
 consistent with the rest of the problem.
+
+A component normal to a [`SymmetryPlaneBC`](@ref), or along the folded
+coordinate of an [`AxisBC`](@ref), [`OriginBC`](@ref) or [`PoleBC`](@ref), is
+rejected at setup, since a mirrored pressure cannot balance it. A custom source
+is not checked for this.
 """
 struct ConstantBodyForce{T}
     acceleration::NTuple{3,T}

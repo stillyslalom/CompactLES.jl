@@ -195,7 +195,10 @@ The fold reflects one coordinate, so the metric's scale factors must not depend
 on it: every dimension of `CartesianMetric` and z (dimension 3) of
 `CylindricalMetric` qualify and the rest are rejected by [`validate_bc`](@ref).
 The plane's dimension cannot be stretched, cannot also carry [`AxisBC`](@ref),
-[`OriginBC`](@ref) or [`PoleBC`](@ref). A patched run does not take it; [`SlipWallBC`](@ref)
+[`OriginBC`](@ref) or [`PoleBC`](@ref). A [`ConstantBodyForce`](@ref) with a
+component normal to the plane is rejected at setup: the even pressure has no
+normal gradient at the plane to balance it, and [`SlipWallBC`](@ref) is the
+condition there. A patched run does not take it; [`SlipWallBC`](@ref)
 is the condition there. A refined level may reach the plane: its patch then
 starts half its own spacing from the plane, one node beyond the parent's
 lattice, and folds as the root does. An explicit region places it there, and

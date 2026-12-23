@@ -136,6 +136,32 @@ function _validate_scheme_roles(deriv, filt)
     return nothing
 end
 
+# A constant acceleration against the faces that reflect the solution. Rest
+# under g needs ∂p/∂n = ρ g_n at the face, while a fold continues p and ρ as
+# even functions, whose normal derivative is zero there: no state of rest
+# exists and the column accelerates from the plane. At an axis, origin or pole
+# the coordinate direction itself reverses across the singular point, so a
+# constant component along it is discontinuous there. Other source types may
+# vary in space and are not checked.
+function _validate_body_forces(sources, bcs)
+    for source in sources
+        source isa ConstantBodyForce || continue
+        for d in 1:3, bc in bcs[d]
+            _is_fold_bc(bc) || continue
+            iszero(source.acceleration[d]) && continue
+            name = nameof(typeof(bc))
+            throw(ArgumentError(
+                "ConstantBodyForce has a component along dimension $d, normal to its " *
+                "$name, which imposes a zero normal pressure gradient that the force " *
+                "contradicts; " *
+                (bc isa SymmetryPlaneBC ? "use SlipWallBC at that face" :
+                 "that direction reverses across the singular point, so take the force " *
+                 "along another dimension or as a source that vanishes there")))
+        end
+    end
+    return nothing
+end
+
 # The configurations the implicit conduction covers: one patch on host
 # storage, and ends whose temperature is even through a mirror plane or a
 # fold, or periodic, which is what the staggered stage imposes. An isothermal
@@ -417,6 +443,7 @@ function _validate_config(inp::BuildInputs{T}) where {T}
     _validate_configuration(inp.transport, eos, art, bcs, prob.metric, n_global,
                             L_domain, origin, num.cfl, num.filter.interval,
                             num.filter.cfl)
+    _validate_body_forces(prob.sources, bcs)
     _validate_scheme_roles(deriv, filt)
     if num.positivity_limiter
         interface_flux = _limited_interface_flux(inp)

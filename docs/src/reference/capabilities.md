@@ -216,6 +216,7 @@ text below.
 | `positivity_limiter` on a closed line too short for the filter's face relation | `the face relation of the filter needs at least` |
 | `positivity_limiter` with a refined patch, such as a tile over a partial lattice cell, whose lines are too short for the face form | `positivity_limiter: a refined patch is too short` |
 | `species_flux = :bulk` with two or more species on a cylindrical or spherical metric | `species_flux = :bulk requires CartesianMetric` |
+| a `ConstantBodyForce` with a component normal to a `SymmetryPlaneBC`, or along the folded coordinate of an `AxisBC`, `OriginBC` or `PoleBC` | `ConstantBodyForce has a component along dimension d, normal to its` |
 | a filter as `deriv` | `deriv must be a first-derivative scheme` |
 | a derivative scheme as `filter` | `filter must be a compact filter` |
 | components of different floating-point types | `the solver components carry different floating-point types` |

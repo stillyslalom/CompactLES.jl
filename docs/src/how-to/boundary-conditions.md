@@ -78,7 +78,10 @@ so every operator applies its interior stencil and no closure row exists. The
 slip wall's flux contract follows from the parities, with physical viscosity
 as without it. Use it in place of `SlipWallBC()` wherever the face is a true
 symmetry plane, the plane's dimension is unstretched and the run has no
-`patch_grid`. A refined level at any depth may reach the plane, placed by an
+`patch_grid`. A body force normal to the plane breaks the symmetry, since the
+mirrored pressure has no normal gradient to balance it; setup rejects a
+[`ConstantBodyForce`](@ref) with such a component, and `SlipWallBC()` is the
+condition there. A refined level at any depth may reach the plane, placed by an
 explicit region or by shapes and regridding tags. The grid
 moves with it: the end node sits at `h/2` from the plane, with `h = L/(N − ½)`
 for one plane and `L/N` for two, and a wall-normal profile station shifts by

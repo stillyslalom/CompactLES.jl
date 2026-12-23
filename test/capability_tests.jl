@@ -298,6 +298,22 @@ include("capability_cases.jl")
                 bulk((24, 1, 1)))
         accepts(annulus(one), bulk((24, 1, 24)))
         accepts(C.problem(eos=pair), bulk((24, 1, 1)))
+        # A body force normal to a mirrored face, and one along the plane.
+        plane, radial = (SymmetryPlaneBC(), SlipWallBC()), (AxisBC(), SlipWallBC())
+        gravity = (ConstantBodyForce((0.0, -1.0, 0.0)),)
+        rejects("ConstantBodyForce has a component along dimension 2, normal to its " *
+                "SymmetryPlaneBC",
+                Problem(domain=C.unit, bcs=(per, plane, per), ic=C.ic_gas,
+                        eos=C.EOSES[1][2], sources=gravity),
+                Numerics(n_global=(16, 16, 1)))
+        rejects("ConstantBodyForce has a component along dimension 1, normal to its AxisBC",
+                Problem(domain=C.unit, bcs=(radial, per, per), ic=C.ic_radial,
+                        eos=C.EOSES[1][2], metric=CylindricalMetric(),
+                        sources=(ConstantBodyForce((1.0, 0.0, 0.0)),)),
+                Numerics(n_global=(24, 1, 1)))
+        accepts(Problem(domain=C.unit, bcs=(plane, wall, per), ic=C.ic_gas,
+                        eos=C.EOSES[1][2], sources=gravity),
+                Numerics(n_global=(16, 16, 1)))
         # Each scheme in the other's place, and every preset in its own.
         rejects("deriv must be a first-derivative scheme", gas,
                 Numerics(n_global=(32, 1, 1), deriv=compact_filter()))
