@@ -113,11 +113,11 @@ package extensions, available once `HDF5` or `Makie` (for example through
 `CairoMakie`) is loaded alongside CompactLES. A GPU run also needs `AMDGPU.jl`
 or `CUDA.jl` in the active environment.
 
-The package can be installed from Julia’s general package registry:
+The package can be installed from Julia's general package registry:
 
 ```julia
 using Pkg
-Pkg.add(“CompactLES”)
+Pkg.add("CompactLES")
 ```
 
 `MPI.jl` includes an MPI binary, so a workstation install needs no further configuration. On a
@@ -141,8 +141,16 @@ mpiexec -n 8 julia --project=. -t 1 tgv.jl          # 8 MPI ranks
 srun -N 2 -n 64 julia --project=. -t 1 tgv.jl       # 64 ranks on 2 nodes via Slurm
 ```
 
-If `mpiexec` is not on `PATH`, print the launcher `MPI.jl` is configured
-against with `julia --project=. -e 'using MPI; print(MPI.mpiexec(f -> f))'`.
+`mpiexec` must belong to the MPI library `MPI.jl` is configured against, and it
+is often not on `PATH`. `MPI.jl` finds the right one and sets the library paths
+the bundled one needs, so launch from Julia where the command above fails:
+
+```julia
+using MPI
+MPI.mpiexec() do mpiexec
+    run(`$mpiexec -n 8 $(Base.julia_cmd()) --project=. -t 1 tgv.jl`)
+end
+```
 
 Along each active dimension a rank needs at least 9 grid points, which is the
 width of the filter stencil. Choose `Execution(dims=...)` in

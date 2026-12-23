@@ -7,8 +7,8 @@
 # `docs/src`, without Literate, Documenter, or the tutorials, so it runs in
 # the serial gate in well under a second after the package loads.
 #
-# Three things are checked, each a Documenter failure mode that needs no
-# build to detect:
+# Four things are checked. The first three are Documenter failure modes that
+# need no build to detect:
 #   1. every `@ref` in a rendered docstring or a page resolves to a `@docs`
 #      entry or to a page heading, and an unqualified one in a docstring names
 #      a binding of the docstring's own module, where Documenter looks it up.
@@ -30,6 +30,8 @@
 #      at all and does not look at `public` names, so this is deliberately
 #      stricter. `public` is Julia 1.11 syntax; on 1.10 only the exports are
 #      checked.
+#   4. every ```julia block of README.md parses. No build reads the README, so
+#      a typographic quotation mark in a command to paste would go unnoticed.
 #
 # Standalone: julia --project=. test/docrefs_tests.jl
 # The serial suite includes it as one testset.
@@ -43,6 +45,7 @@ module DocRefs
 
 using CompactLES
 
+const README = normpath(joinpath(@__DIR__, "..", "README.md"))
 const DOCS_SRC = normpath(joinpath(@__DIR__, "..", "docs", "src"))
 const TUTORIALS = joinpath(DOCS_SRC, "tutorials")   # generated; not scanned
 const EXAMPLE_PAGES = joinpath(DOCS_SRC, "examples")  # generated; not scanned
@@ -247,6 +250,36 @@ function exported_names()
     return unique!(out)
 end
 
+# Whether an expression holds a parse error. `Meta.parseall` returns one as an
+# `:error` or `:incomplete` node at any depth.
+has_parse_error(ex) = ex isa Expr &&
+    (ex.head in (:error, :incomplete) || any(has_parse_error, ex.args))
+
+# The ```julia blocks of a markdown text that do not parse, as the line number
+# each opens on and its first line.
+function unparsed_blocks(text::AbstractString)
+    out = Tuple{Int,String}[]
+    opened = 0
+    code = String[]
+    for (n, line) in enumerate(split(text, '\n'))
+        s = strip(line)
+        if opened == 0
+            s == "```julia" && (opened = n; empty!(code))
+        elseif startswith(s, "```")
+            parsed = try
+                !has_parse_error(Meta.parseall(join(code, "\n")))
+            catch
+                false
+            end
+            parsed || push!(out, (opened, isempty(code) ? "" : String(first(code))))
+            opened = 0
+        else
+            push!(code, String(line))
+        end
+    end
+    return out
+end
+
 """
     check() -> (unresolved, unknown_entries, undocumented_exports, captured)
 
@@ -360,4 +393,18 @@ end # module DocRefs
     @test isempty(unresolved)
     @test isempty(unknown_entries)
     @test isempty(undocumented_exports)
+end
+
+@testset "README Julia blocks parse" begin
+    # The check itself: typographic quotation marks are the error it exists for.
+    @test isempty(DocRefs.unparsed_blocks("```julia\nf(\"a\")\n```\n"))
+    @test only(DocRefs.unparsed_blocks("text\n```julia\nf(\u201ca\u201d)\n```\n")) ==
+          (2, "f(\u201ca\u201d)")
+    text = read(DocRefs.README, String)
+    @test occursin("```julia", text)
+    bad = DocRefs.unparsed_blocks(text)
+    for (line, first_line) in bad
+        @warn "README.md:$line: the Julia block opening with `$first_line` does not parse"
+    end
+    @test isempty(bad)
 end

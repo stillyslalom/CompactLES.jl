@@ -34,9 +34,9 @@ recorded in the repository. `test/reference_tests.jl` enforces the layout.
 
 - Compat bounds are in `Project.toml`. MPI.jl's API changed on either side of
   0.20; check which side a call is written for.
-- `mpiexec` is usually not on PATH. Query the launcher this checkout is
-  configured against rather than hardcoding one:
-  `julia --project=. -e 'using MPI; MPI.mpiexec(c -> println(c))'`.
+- `mpiexec` is usually not on PATH, and the bundled one fails on Linux when run
+  by its printed path, without the library paths `MPI.mpiexec` sets. Launch from
+  Julia, as the `mpijulia` function under [The gate](#the-gate) does.
 - Identify the hardware before reading a timing: `Threads.nthreads()`, physical
   cores, and whether they are uniform. A hybrid desktop spreads threads over
   performance and efficiency cores, and nothing pins threads or ranks
@@ -84,14 +84,16 @@ one reason, so that a moved digit can be traced to a commit by bisection.
 | extensions and devices | `test/hdf5_tests.jl` in an environment with HDF5, `test/makie_tests.jl` from the docs environment, serially and under MPI where output is collective; device paths on a GPU. A skipped check is unavailable coverage, not a pass |
 
 ```bash
-MPIEXEC=$(julia --project=. -e 'using MPI; MPI.mpiexec(c -> print(c))')
+mpijulia() {  # mpijulia <ranks> <script> [arguments]
+    julia --project=. -e 'using MPI; MPI.mpiexec(m -> run(`$m -n $(ARGS[1])
+        $(Base.julia_cmd()) --project=. -t 1 $(ARGS[2:end])`))' "$@"
+}
 julia --project=. -O1 test/runtests.jl   # compile-bound; see the note there
 julia --project=. test/convergence.jl
 julia --project=. test/validation.jl
-"$MPIEXEC" -n 2 julia --project=. -t 1 test/mpi_tests.jl
+mpijulia 2 test/mpi_tests.jl
 # more ranks than cores: a waiting rank sleeps instead of spinning (MPICH)
-MPIR_CVAR_ENABLE_HEAVY_YIELD=1 "$MPIEXEC" -n 8 julia --project=. -t 1 \
-    test/mpi_tests.jl rank_shape=true
+MPIR_CVAR_ENABLE_HEAVY_YIELD=1 mpijulia 8 test/mpi_tests.jl rank_shape=true
 ```
 
 The full gate replaces the two MPI lines with the full suite at 2, 4 and 8

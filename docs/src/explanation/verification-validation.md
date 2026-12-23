@@ -37,6 +37,9 @@ julia --project=. -t 1 test/neutral_transport_domain_tests.jl
 mpiexec -n 2 julia --project=. -t 1 test/neutral_transport_domain_tests.jl
 ```
 
+Here and below `mpiexec` is the launcher MPI.jl is configured against, which is
+best started from Julia; see [Obtain the configured launcher](@ref).
+
 It checks collective rejection of a single local range violation and on
 partially owned refined levels. A failure is `SolverFailure(:transport_domain)`;
 the solver does not extrapolate a polynomial pair fit.
