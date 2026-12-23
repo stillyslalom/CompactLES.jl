@@ -704,7 +704,9 @@ assuming boundary conditions have been enforced on `Q`. Step by step:
 10. **Boundary corrections.** For every face, `correct_rhs!` applies any
     characteristic (NSCBC) correction to the RHS.
 11. **Explicit sources.** `add_sources!` walks the concrete source tuple at the
-    RK stage time; tuple recursion compiles away.
+    RK stage time; tuple recursion compiles away. `solver.flux` still holds the
+    fluxes of the evaluation there, and `ConstantBodyForce` takes its work on
+    the total mass flux from them where the species channel moves mixture mass.
 
 Every pointwise loop over the interior is launched through `pointwise!` and
 iterates `outer_indices`, the flattened pair of its two outer indices; every

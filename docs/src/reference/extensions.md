@@ -160,6 +160,12 @@ adds its contribution to the RHS. Store source collections as tuples on
 `Problem` so setup and the RHS remain specialized. A source should be pure with
 respect to the state except for its intended RHS contribution.
 
+The default species channel moves mixture mass, so a source that represents a
+force per unit mass does its work on the total mass flux, the sum of the species
+fluxes in `solver.flux`, and not on ``\rho\boldsymbol{u}``. The docstring of
+[`add_source!`](@ref) gives the term and the condition under which the flux is
+current.
+
 No source enters the time-step estimate. A source with a relaxation time shorter
 than the hydrodynamic step makes the explicit integrator unstable, or inaccurate
 well before that. For a linear decay rate ``\lambda`` the integrator is stable up to

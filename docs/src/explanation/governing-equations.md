@@ -141,6 +141,11 @@ diffusivity enters the corrected Fickian form above. A third form, `:bulk`,
 diffuses every conserved variable. See
 [Filtering and artificial properties](@ref).
 
+A body force does work on the mixture mass that the default and the `:bulk`
+channels move, so the source of the energy equation is then
+``(\rho\boldsymbol{u} + \boldsymbol{J}^*)\cdot\boldsymbol{f}``, which balances the
+change of potential energy.
+
 ## Impermeable wall fluxes
 
 Wall conditions act on the assembled normal flux before its compact

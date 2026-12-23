@@ -110,6 +110,47 @@ end
     @test typeof(solver.sources) === Tuple{typeof(force)}
 end
 
+@testset "body-force work on the mass flux of the species channel" begin
+    # The channels sharing one species diffusivity move mixture mass, so the
+    # potential energy −ρ g·x changes with the total mass flux and not with ρu.
+    # In a closed column the total and the potential energy sum to a constant,
+    # in one evaluation as in a run. The sum is 3e-7 below, against a rate of
+    # change of the potential energy of 0.125. Without the work on the
+    # artificial mass flux it is 0.080, all of what that flux releases.
+    eos = IdealMixture([IdealSpecies{Float64}("light", 1.0, 1.4),
+                        IdealSpecies{Float64}("heavy", 0.2, 1.4)])
+    n, g = 64, 2.0
+    for channel in (:partial_density, :bulk)
+        solver = build_solver(
+            Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), eos=eos,
+                    bcs=((SlipWallBC(), SlipWallBC()), per3[2], per3[3]),
+                    transport=ConstantTransport(mu0=0.0),
+                    sources=(ConstantBodyForce((-g, 0.0, 0.0)),), ic=nothing),
+            Numerics(n_global=(n, 1, 1),
+                     art=ArtificialProperties(enabled=true, species_flux=channel)))
+        Q = allocate_state(solver)
+        initialize!(solver, Q, (x, y, z) -> begin
+            V = CL.tanh_blend(x, 0.5, 0.06)
+            Y = 5V / (5V + 1 - V)
+            Prim(Y=(1 - Y, Y), p=1.0, T_ion=1.0, u=(-0.02sinpi(x)^4, 0.0, 0.0))
+        end)
+        CL.exchange_state!(Q, solver.decomp)
+        CL.compute_primitives_and_gradients!(solver, Q)
+        foreach(a -> fill!(a, 0.01), solver.D_art)
+        foreach(a -> fill!(a, 0), (solver.mu_art, solver.beta_art, solver.kappa_art))
+        dQ = zero(Q)
+        compute_rhs!(solver, Q, dQ, true, true)
+        rate(f) = sum(1:n) do i          # the trapezoidal rule
+            weight = (i in (1, n) ? 0.5 : 1.0) / (n - 1)
+            weight * f(padded_index(solver, i, 1, 1), xcoord(solver, 1, i))
+        end
+        potential = rate((I, x) -> g * x * (dQ[I, 1] + dQ[I, 2]))
+        total = rate((I, x) -> dQ[I, solver.equations.i_energy])
+        @test abs(potential) > 1e-2
+        @test abs(total + potential) < 1e-4 * abs(potential)
+    end
+end
+
 @testset "Workspace reproduces explicit stage arrays" begin
     solver1 = mkslv(n_global=(12, 12, 12))
     solver2 = mkslv(n_global=(12, 12, 12))
