@@ -40,6 +40,9 @@
 #   julia bench/repeat.jl runs=5 timeout=600 "$ROW" \
 #       -- "$MPIEXEC" -n 8 julia --project=. -t 1 bench/derivcost.jl 128 30
 #
+# On Linux the bundled `mpiexec` needs the library paths `MPI.mpiexec` sets and
+# fails when run by its path; use a system MPI's launcher or `mpiexecjl` there.
+#
 # The runner itself loads only Base and Printf (it includes `src/core/scriptargs.jl`
 # rather than loading the package), so it adds no compile work and takes no part
 # in the precompile lock. Precompile each environment serially before a sweep

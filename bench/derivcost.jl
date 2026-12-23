@@ -38,9 +38,10 @@
 #
 # and under MPI, which is the production configuration (one thread per rank):
 #
-#   MPIEXEC=$(julia --project=. -e 'using MPI; MPI.mpiexec(c -> print(c))')
-#   "$MPIEXEC" -n 8 julia --project=. -t 1 bench/derivcost.jl 128 30
-#   "$MPIEXEC" -n 8 julia --project=. -t 1 bench/derivcost.jl 128 30 dims=2,2,2
+#   mpijulia 8 bench/derivcost.jl 128 30
+#   mpijulia 8 bench/derivcost.jl 128 30 dims=2,2,2
+#
+# where `mpijulia` is the shell function defined in CLAUDE.md, "The gate".
 #
 # Precompile serially in this exact environment before launching `mpiexec`: the
 # precompile lock is one pidfile shared by every checkout, and a rank that hangs

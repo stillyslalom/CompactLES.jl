@@ -342,7 +342,7 @@ struct _Float64OnlyTransport <: AbstractTransport{Float64} end
     @test err isa ArgumentError
     msg = sprint(showerror, err)
     @test occursin("eos is Float64", msg) && occursin("transport is Float32", msg) &&
-          occursin("art is Float64", msg) && occursin("precision = Float32", msg)
+          occursin("art is Float64", msg) && occursin("storage = Float32", msg)
     prob = Problem(transport=ConstantTransport{T}(),
                    domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)),
                    bcs=bcs, ic=(x, y, z) -> Prim(u=(0, 0, 0), p=1.0, rho=1.0))

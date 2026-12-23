@@ -47,8 +47,8 @@ with `t̂ = max(t − t_on, t_min)`. The defaults are carbon's subsonic exponent
 −0.09; Trickey, Walsh & Pasley, HEDP 44, 100995 (2022), Table 1) and Lindl's mass
 ablation rate 3×10⁵ T³ (Lindl et al., PoP 11, 339 (2004), Eq. 6-3). The prefactor
 `pressure` is not tabulated anywhere; calibrate it with [`ablation_pressure_scale`](@ref)
-(4.0 Mbar gives ≈ 15 Mbar at 150 eV after 1 ns and ≈ 140 Mbar at 300 eV after 7 ns,
-HYBRID-E's first shock > 12 Mbar and peak ≈ 140–150 Mbar; Kritcher et al., PoP 28
+(4.0 Mbar gives ≈ 15 Mbar at 150 eV after 1 ns and ≈ 126 Mbar at 300 eV after 7 ns,
+against HYBRID-E's first shock > 12 Mbar and peak ≈ 140–150 Mbar; Kritcher et al., PoP 28
 (2021); Lindl et al., PoP 33, 050503 (2026)).
 
 **Angle.** `modes` is an `L × nt` matrix of Legendre ratios `aₗ/a₀`, `l = 1…L`, of the
