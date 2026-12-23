@@ -121,7 +121,13 @@ condition needs:
   node-centred rows of `wall_closures` in place of their half-offset ones. A
   patch or coarse–fine interface face needs no declaration: the detector reads
   the exchanged or imposed ghost layers there for every field recovered over
-  the padded extent, and clamps only the strain and dilatation sensors.
+  the padded extent, and clamps only the strain and dilatation sensors. A custom
+  reflecting wall mirrors every scalar evenly. The odd continuation of the
+  temperature about the wall's, which keeps the artificial conductivity clear of
+  a wall heat flux, is confined to the isothermal [`NoSlipWallBC`](@ref). It reads
+  `wall_internal_energy` at the density of the mirrored interior node, which is
+  exact for an EOS whose energy does not depend on the density at fixed
+  temperature; the package corrects it for [`StiffenedGas`](@ref) alone.
 
 Periodic and fold behavior is collective setup state. If a boundary method
 enters a collective derivative or reduction, every rank must reach it in the

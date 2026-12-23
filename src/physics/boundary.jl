@@ -384,6 +384,24 @@ node-centred rows of [`wall_closures`](@ref) in place of their own half-offset
 ones, the detector with one row set per sign of the field. Those rows are
 fixed when the solver is built; see `ring_sum!`.
 
+A scalar is mirrored evenly, with one exception. At an isothermal
+[`NoSlipWallBC`](@ref) the temperature is continued oddly about `Twall` and the
+composition evenly, so the internal energy behind the κ\\* sensor takes the ghost
+value `e_m - 2 [e_m - e(Y_m, Twall)]` from the interior node `m` it reflects, with
+`e(Y, Twall)` from [`wall_internal_energy`](@ref). An even mirror would read the
+wall-normal temperature gradient as a cusp and place an artificial conductivity
+at the wall in proportion to the heat flux. A [`CompositeBC`](@ref) face whose
+members are all walls takes the ghost value of each member at its own points
+under the `:delta4` detector and is mirrored evenly under `:d8`. A custom
+condition that holds a wall temperature is mirrored evenly.
+
+The energy of a [`StiffenedGas`](@ref) depends on the density as well, and there
+the wall value is taken at the pressure of the node `m`, not at its density. The
+continuation is exact where the energy is linear in temperature at fixed pressure
+and composition. A temperature-dependent heat capacity leaves a residual of second
+order in the spacing, and a custom [`EOS`](@ref) whose energy depends on the
+density keeps the part of the cusp that the density variation carries.
+
 The default is `false`. A mirror is the statement that the solution continues
 past the face as its own reflection, which holds at an impermeable wall and at
 no other condition here: an inflow, a Dirichlet face and a characteristic
@@ -395,6 +413,76 @@ Extend this method for a custom reflecting wall.
 sensor_mirror(::BoundaryCondition) = false
 sensor_mirror(::SlipWallBC) = true
 sensor_mirror(::NoSlipWallBC) = true
+
+# The internal energy at `I` above its value at the wall temperature and the same
+# composition and pressure, formed from the conserved state so that both terms
+# carry the energy zeros of the EOS whatever the sensed energy subtracts.
+@inline function _energy_above_wall(eos, Q, rho, I, Twall, m1, m2, m3, i_energy,
+                                    n_species)
+    @inbounds begin
+        ρ = positive_floor(rho[I])
+        ke = (Q[I, m1]^2 + Q[I, m2]^2 + Q[I, m3]^2) / (oftype(ρ, 2) * ρ)
+        ρe = Q[I, i_energy] - ke
+        above = ρe - wall_internal_energy(eos, Q, I, n_species, Twall)
+        return _isobaric_factor(eos, ρe) * above / ρ
+    end
+end
+
+# `wall_internal_energy` holds the density at `I`, while the pressure is what is
+# even about a wall, the density following the temperature. The energy of an ideal
+# mixture does not depend on the density. The stiffened gas has
+# e = cv T [1 + (γ − 1) p∞/(p + p∞)], which at fixed pressure exceeds its value at
+# the wall temperature by the difference at fixed density times
+# e/(cv T) = ρe/(ρe − p∞); the factor is dropped at a state of no positive
+# temperature.
+@inline _isobaric_factor(eos, ρe) = one(ρe)
+@inline function _isobaric_factor(eos::Union{StiffenedGas,StiffenedGasCoeffs}, ρe)
+    thermal = ρe - eos.p_inf
+    return ifelse(thermal > 0, ρe / thermal, one(ρe))
+end
+
+# The two ghost layers of the internal energy `e` past a wall plane at the points
+# the mask gives to member `m`, from the nodes `s` and `2s` inside it.
+@inline function _energy_ghost_point!(e, eos, Q, rho, Twall, iso, mask, m, s, m1, m2, m3,
+                                      i_energy, n_species, o1, o2, o3, i, j, k)
+    @inbounds if _on_member(mask, m, i, j, k)
+        I = CartesianIndex(i + o1, j + o2, k + o3)
+        for layer in 1:2
+            S = layer * CartesianIndex(s)
+            θ = iso ? _energy_above_wall(eos, Q, rho, I + S, Twall, m1, m2, m3,
+                                         i_energy, n_species) : zero(eltype(e))
+            e[I - S] = e[I + S] - (θ + θ)
+        end
+    end
+    return nothing
+end
+@inline _on_member(::Nothing, m, i, j, k) = true
+@inline _on_member(mask, m, i, j, k) = @inbounds mask[i, j, k] == m
+
+# The face hook of the κ* sensor (`_energy_ghosts!`, artificial.jl): fill the
+# ghost layers of the internal energy where some point of the face is
+# isothermal, and return whether it is, on every rank alike.
+function _fill_energy_ghosts!(bc::NoSlipWallBC, (e, solver, Q, d, side))
+    isnan(bc.Twall) && return false
+    plane = wallplane(solver.decomp, d, side)
+    plane === nothing || _launch_energy_ghosts!(bc, e, solver, Q, plane, d, side,
+                                                nothing, Int32(0))
+    return true
+end
+_isothermal(::BoundaryCondition) = false
+_isothermal(bc::NoSlipWallBC) = !isnan(bc.Twall)
+_wall_temperature(::BoundaryCondition) = NaN
+_wall_temperature(bc::NoSlipWallBC) = bc.Twall
+
+function _launch_energy_ghosts!(bc, e, solver, Q, plane, d, side, mask, m)
+    m1, m2, m3 = solver.equations.i_mom
+    sgn = side == 1 ? 1 : -1
+    s = (d == 1 ? sgn : 0, d == 2 ? sgn : 0, d == 3 ? sgn : 0)
+    plane_pointwise!(_energy_ghost_point!, e, plane, e, solver.eos, Q, solver.rho,
+                     convert(eltype(Q), _wall_temperature(bc)), _isothermal(bc), mask, m,
+                     s, m1, m2, m3, solver.equations.i_energy, solver.equations.n_species)
+    return nothing
+end
 
 """
     wall_internal_energy(eos, Q, I, n_species, T_wall)
@@ -643,7 +731,8 @@ the whole face.
 The face uses the scheme's closure rows, as every nonperiodic face does.
 [`sensor_mirror`](@ref) is `true` only when it is `true` for every member, so
 a face mixing a wall with an open condition clamps the detector taps over the
-whole face.
+whole face. A face of walls that mixes isothermal and adiabatic members continues
+the internal energy at each point as the member holding it requires.
 
 A member cannot be periodic, a fold, an interface marker or another
 composite.
@@ -796,6 +885,20 @@ validate_bc(bc::CompositeBC, metric, eos, d::Int, side::Int) =
 
 sensor_mirror(bc::CompositeBC) = all(member -> sensor_mirror(member) === true,
                                      bc.members)
+
+# The ghost layers of the κ* sensor at each member's own points, evenly mirrored
+# where the member holds no temperature.
+function _fill_energy_ghosts!(bc::CompositeBC, (e, solver, Q, d, side))
+    sensor_mirror(bc) && any(_isothermal, bc.members) || return false
+    plane = wallplane(solver.decomp, d, side)
+    plane === nothing && return true
+    s = _face_scratch(bc, solver, plane, d, side)
+    _each_member(bc.members, 1) do member, m
+        s.present[m] && _launch_energy_ghosts!(member, e, solver, Q, plane, d, side,
+                                               s.mask, Int32(m))
+    end
+    return true
+end
 
 "Enforce every boundary condition on the conserved state `Q` in place, over the
 active dimensions only, and return `Q`. No condition CompactLES provides

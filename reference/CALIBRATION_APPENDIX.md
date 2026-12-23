@@ -62,7 +62,7 @@ that reproduces each.
 - [The fifth-order closure search](appendix/walls.md#the-fifth-order-closure-search)
   (`bench/archive/closuresearch.jl`, `bench/archive/closuredamping.jl`)
 - [The sensor operators at walls](appendix/walls.md#the-sensor-operators-at-walls)
-  (`bench/archive/sensorwall.jl`)
+  (`bench/archive/sensorwall.jl`, `bench/archive/isothermalwall.jl`)
 - [The face-centred symmetry plane](appendix/walls.md#the-face-centred-symmetry-plane)
   (`bench/archive/wallclosure.jl`, `test/mpi_tests.jl`)
 - [The inflow transverse terms](appendix/walls.md#the-inflow-transverse-terms)

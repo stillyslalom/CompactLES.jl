@@ -553,3 +553,89 @@ end
     @test all(side -> all(I -> all(c -> s.flux[1, c][I] == 0, (1, 2, ie)),
                            CL.wallplane(s.decomp, 1, side)), 1:2)
 end
+
+# The internal energy is continued past an isothermal wall oddly in temperature
+# about the wall's and evenly in composition (`sensor_mirror`), so a linear
+# temperature leaves no artificial conductivity there. An even mirror of the
+# energy reads the gradient as a cusp, and an odd mirror of the whole energy
+# reads a composition of zero wall gradient as one: with the fields below at
+# N = 33 the wall value is then 480 and 10 times the molecular conductivity,
+# against an interior maximum of 2.
+@testset "isothermal wall: the conductivity sensor follows the temperature" begin
+    R1, R2 = 287.0, 287.0 / 5
+    air = IdealSpecies("air"; R=R1, gamma=1.4)
+    pair = IdealMixture([IdealSpecies{Float64}("a", R1, 1.4),
+                         IdealSpecies{Float64}("b", R2, 1.1)])
+    slip = (SlipWallBC(), SlipWallBC())
+    # κ* over the interior in units of the local molecular conductivity.
+    function ratio(bcs, ic; eos=air, n=(33, 1, 1), detector=:species_d8,
+                   metric=CartesianMetric(), extent=1.0)
+        s = build_solver(
+            Problem(domain=((0.0, 1.0), (0.0, extent), (0.0, 1.0)), bcs=bcs, eos=eos,
+                    metric=metric, ic=nothing,
+                    transport=ConstantTransport(mu0=1e-5, Pr=0.7, Sc=0.7)),
+            Numerics(n_global=n, art=ArtificialProperties(detector=detector)))
+        Q = allocate_state(s)
+        initialize!(s, Q, ic)
+        apply_bcs!(s, Q)
+        CL.compute_primitives_and_gradients!(s, Q)
+        CL.compute_artificial!(s, Q)
+        return [s.kappa_art[I] / (1e-5 * s.cp_mix[I] / 0.7)
+                for I in CL.interior(s.decomp)]
+    end
+    linear(x) = 300 + 300x
+    walls = (NoSlipWallBC(Twall=300.0), NoSlipWallBC(Twall=600.0))
+    # The `:d8` rows reach the continuation through line solves, whose error
+    # falls with resolution instead of vanishing.
+    for (detector, floor) in ((:species_d8, 1e-9), (:d8, 1e-3))
+        k = ratio((walls, _wf_per(), _wf_per()),
+                  (x, y, z) -> Prim(p=1e5, T_ion=linear(x)); detector)
+        @test maximum(k) < floor
+
+        # Two species, the composition varying with zero gradient at the walls,
+        # over a uniform and over a linear temperature: the resolved level.
+        for (T, tw) in ((x -> 300.0, (300.0, 300.0)), (linear, (300.0, 600.0)))
+            w = (NoSlipWallBC(Twall=tw[1]), NoSlipWallBC(Twall=tw[2]))
+            k = ratio((w, _wf_per(), _wf_per()), (x, y, z) ->
+                          Prim(p=1e5, T_ion=T(x), Y=(0.5 + 0.4cospi(2x), 0.5 - 0.4cospi(2x)));
+                      eos=pair, detector)
+            @test maximum(k[[1, 2, end - 1, end]]) < max(floor, maximum(k[8:(end - 7)]))
+        end
+
+        # A corner of two isothermal walls, the temperature bilinear about it.
+        corner = NoSlipWallBC(Twall=300.0)
+        k = ratio(((corner, SlipWallBC()), (corner, SlipWallBC()), _wf_per()),
+                  (x, y, z) -> Prim(p=1e5, T_ion=300 + 300 * min(x, 0.6) * min(y, 0.6));
+                  n=(33, 33, 1), detector)
+        @test maximum(k[1:3, 1:3, 1]) < floor
+    end
+
+    # The energy of a stiffened gas depends on the density, which follows the
+    # temperature at the uniform pressure of a wall. With the wall value taken at
+    # the density of the mirrored node the ratio is 4e5; round-off is larger than
+    # that of a gas in proportion to the cohesive pressure.
+    k = ratio(((NoSlipWallBC(Twall=300.0), NoSlipWallBC(Twall=360.0)), _wf_per(),
+               _wf_per()), (x, y, z) -> Prim(p=1e5, T_ion=300 + 60x); eos=StiffenedGas())
+    @test maximum(k) < 1e-5
+
+    # An isothermal part of a face takes the odd temperature and an adiabatic
+    # part of the same face the even one, which reads the gradient as a cusp.
+    ic(x, y, z) = Prim(p=1e5, T_ion=linear(x))
+    split = CompositeBC((NoSlipWallBC(Twall=300.0), NoSlipWallBC()),
+                        (x, y, z) -> y < 0.5 ? 1 : 2)
+    k = ratio(((split, walls[2]), slip, _wf_per()), ic; n=(33, 33, 1))
+    whole = ratio(((NoSlipWallBC(), walls[2]), slip, _wf_per()), ic; n=(33, 33, 1))
+    @test maximum(k[1, 1:11, 1]) < 1e-9
+    @test k[1, 23:33, 1] ≈ whole[1, 23:33, 1] rtol = 1e-10
+    @test minimum(k[1, 23:33, 1]) > 100
+
+    # The far wall of a line that a paired fold continues through the axis. The
+    # temperature is regular there and has no second radial derivative at the
+    # wall; an even mirror gives 220 there, against 34 at most inside.
+    f(r) = 1 - (6r^2 - r^4) / 5
+    g(r) = r - (10r^3 - 3r^5) / 7
+    k = ratio(((AxisBC(), NoSlipWallBC(Twall=600.0)), _wf_per(), _wf_per()),
+              (r, θ, z) -> Prim(p=1e5, T_ion=600 - 200 * (f(r) + 0.3g(r) * cos(θ)));
+              n=(32, 16, 1), metric=CylindricalMetric(), extent=2pi)
+    @test maximum(k[(end - 3):end, :, 1]) < 2 * maximum(k[1:(end - 8), :, 1])
+end

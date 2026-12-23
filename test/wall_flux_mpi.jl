@@ -73,6 +73,26 @@ function test_no_slip_wall_flux()
         check("interior ranks participate $label",
               abs(gsum(Int(owns_neither)) - max(np-2, 0)), 0.5)
     end
+    # The ghost values of the internal energy past an isothermal wall are
+    # written, or its odd part solved for, on the ranks at the wall and inside
+    # it alike. A linear temperature then leaves no artificial conductivity at
+    # any node of the split line; an even mirror leaves 1e-5 at the walls.
+    for detector in (:species_d8, :d8)
+        s = build_solver(
+            Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), ic=nothing,
+                    bcs=((NoSlipWallBC(Twall=1.0), NoSlipWallBC(Twall=2.0)), per3[2],
+                         per3[3]),
+                    transport=ConstantTransport(mu0=0.01)),
+            Numerics(n_global=(SPLITN, 1, 1), art=ArtificialProperties(; detector),
+                     execution=Execution(dims=splitdims(1))))
+        Q = allocate_state(s)
+        initialize!(s, Q, (x, y, z) -> Prim(rho=1.0, T_ion=1 + x))
+        apply_bcs!(s, Q)
+        compute_rhs!(s, Q, zero(Q))
+        kappa = maximum(s.kappa_art[I] for I in CL.interior(s.decomp))
+        check("κ* of a linear temperature between isothermal walls, $detector",
+              gmax(kappa), 1e-10)
+    end
 end
 
 function test_slip_wall_flux()

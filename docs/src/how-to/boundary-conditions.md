@@ -52,6 +52,8 @@ exactly zero normal total-energy flux. An isothermal wall permits conductive
 heat exchange with the molecular thermal conductivity selected by `transport`
 plus `kappa_art`; its normal
 energy flux contains no species enthalpy diffusion or bulk component diffusion.
+The sensor of `kappa_art` continues the temperature oddly about `Twall`, so a
+resolved temperature gradient at the wall adds nothing to the conductivity.
 Pressure and viscous wall stresses remain in the momentum flux.
 
 The slip wall is a symmetry plane, so it is adiabatic and its normal

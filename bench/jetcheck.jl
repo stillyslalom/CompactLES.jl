@@ -72,7 +72,7 @@ initialize!(sb, Qb, (x, y, z) -> Prim(Y=(0.5 + 0.4tanh(4sin(x)), 0.5 - 0.4tanh(4
 # dispatch into it is still reported, in its concrete caller. An argument
 # declared `@nospecialize` is compiled at its declared type whatever is
 # inferred there, so an instance inferred at an abstract type in it is kept
-# and the dispatches inside it are counted (`sensor_mirror` in `_face_mirror`,
+# and the dispatches inside it are counted (`sensor_mirror` in `_face_hook`,
 # the calls in `_build_reflux!`). Since Julia 1.12 a call whose one matching
 # method is compiled for the call's abstract argument type is a type test and
 # a static call, with `Core.throw_methoderror` in the fallback branch, so the

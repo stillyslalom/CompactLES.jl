@@ -191,8 +191,11 @@ cost. The link is to the section holding the evidence.
   ([wall closures](appendix/walls.md#wall-closures-in-production)).
 - **A wall solution loses its closure order once the artificial properties are
   on.** The detector reads a closed edge from the node-centred mirror of the
-  interior, so a viscous or shear wall keeps its order. An inviscid slip wall is
-  held at fourth order by the strain sensor's cusp, which
+  interior, so a viscous or shear wall keeps its order. At an isothermal wall the
+  internal energy is continued oddly in temperature about the wall's, and the
+  artificial conductivity does not respond to the wall heat flux
+  ([isothermal walls](appendix/walls.md#the-energy-sensor-at-an-isothermal-wall)).
+  An inviscid slip wall is held at fourth order by the strain sensor's cusp, which
   `beta_sensor = :dilatation` removes
   ([sensor operators](appendix/walls.md#the-sensor-operators-at-walls)).
 - **The wall order of a filtered smooth evolution is lower than the derivative

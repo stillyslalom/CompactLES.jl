@@ -33,12 +33,16 @@
 # flux assembly. Under `:delta4`, indices past
 # a closed edge come from a mirror where the edge has one, node-centred at a
 # wall (`sensor_mirror`) and half-offset across a fold, carrying the
-# field's sign in either case; at a patch or coarse-fine interface they come
+# field's sign in either case. The internal energy at an isothermal wall is the
+# exception: the temperature is odd about the wall's there and the composition
+# even, so its two ghost values are formed before the detector runs
+# (`_fill_energy_ghosts!`). At a patch or coarse-fine interface they come
 # from the exchanged or imposed ghost layers, for the fields recovered over the
 # padded extent, and everywhere else the index is clamped. `:d8` reaches the
 # same continuations through closure rows: `wall_closures` at a wall, one set
 # per sign of the field and chosen at setup, and the scheme's own half-offset
-# rows at a fold or at a closed edge that reflects nothing. The smoother
+# rows at a fold or at a closed edge that reflects nothing; it takes the internal
+# energy at an isothermal wall in an even and an odd part. The smoother
 # follows the detector at a wall, `:gaussian` taking the even wall rows there
 # where its own are half a cell out.
 # Halos cover rank boundaries. A tiled level with faces shared between tiles
@@ -391,9 +395,29 @@ const D4 = (1, -4, 6, -4, 1)   # offsets −2:2
     return w
 end
 
+# The sensors' call into a face condition. Face conditions are stored abstractly
+# on the `Patch` (patches.jl), so the hook is a dynamic dispatch, as the state
+# and flux hooks are. `@nospecialize` with `@nospecializeinfer` and `@noinline`
+# infers and compiles one instance, which holds the dispatch of every hook to the
+# single site inside it, and the comparison, rather than a `::Bool` annotation,
+# keeps a non-concrete flag out of the launch's argument types without a
+# `convert` of its own; a hook answering anything but `true` leaves the face on
+# the clamp. `work` is what a hook that writes takes, `nothing` for a query.
+Base.@nospecializeinfer @noinline function _face_hook(@nospecialize(hook),
+                                                      @nospecialize(bc),
+                                                      @nospecialize(work))
+    return hook(bc, work) === true
+end
+_face_mirror(@nospecialize(bc)) = _face_hook(_mirrors, bc, nothing)
+_mirrors(bc, ::Nothing) = sensor_mirror(bc)
+
+# The default of `delta4_sum!`'s `wall_ghosts`: every wall face reads its mirror.
+const NO_WALL_GHOSTS = ((false, false), (false, false), (false, false))
+
 """
     delta4_sum!(out, f, solver, wpow; accumulate=false, parity=(1, 1, 1),
-                wall_parity=(1, 1, 1), ghosts=false)
+                wall_parity=(1, 1, 1), ghosts=false,
+                wall_ghosts=((false, false), (false, false), (false, false)))
 
 Interior reduction of Δ_d^wpow |δ⁴_d f| over the active directions into `out`,
 combined by Σ_d or by MAX according to `ArtificialProperties.reduction` and combined with
@@ -434,6 +458,12 @@ keep the clamp at an interface, except on a tiled level whose artificial
 properties are computed over the whole level, which fills their ghost layers
 first (`_level_artificial!`).
 
+`wall_ghosts[d][side]` states that the two layers of `f` past a wall face hold
+its continuation there, which the taps then read in place of the mirror. It is
+set for the internal energy at an isothermal wall, whose continuation is neither
+even nor odd (`_fill_energy_ghosts!`), and only on the rank owning the face does
+it have an effect.
+
 A closed edge that is none of the three keeps the clamp, a
 zeroth-order extension whose error differs in order with the field: for an even
 field it misplaces one δ⁴ tap by a term
@@ -459,19 +489,11 @@ arrays of the pairing are overwritten. Every field crosses a paired fold this
 way, so the communication the butterfly carries is not confined to the velocity
 sensor.
 """
-# The detector's face query. Face conditions are stored abstractly on the
-# `Patch` (patches.jl), so the hook is a dynamic dispatch, as the state and flux
-# hooks are. `@nospecialize` with `@noinline` compiles one instance and holds
-# the dispatch to the single site inside it, and the comparison, rather than a
-# `::Bool` annotation, keeps a non-concrete flag out of the launch's argument
-# types without a `convert` of its own; a hook answering anything but `true`
-# leaves the face on the clamp.
-@noinline _face_mirror(@nospecialize(bc)) = sensor_mirror(bc) === true
-
 function delta4_sum!(out, f, solver, wpow::Int; accumulate::Bool=false,
                      parity::NTuple{3,Int}=(1, 1, 1),
                      wall_parity::NTuple{3,Int}=(1, 1, 1),
-                     ghosts::Bool=false)
+                     ghosts::Bool=false,
+                     wall_ghosts::NTuple{3,NTuple{2,Bool}}=NO_WALL_GHOSTS)
     decomp = solver.decomp
     o1, o2, o3 = decomp.n_halo_d
     nx, ny, nz = decomp.n_local
@@ -490,7 +512,7 @@ function delta4_sum!(out, f, solver, wpow::Int; accumulate::Bool=false,
         lo_edge = at_lo_edge(decomp, d)
         hi_edge = at_hi_edge(decomp, d)
         # `isa` on the abstractly stored face condition is a type test, not a
-        # hook: `_face_mirror` stays the one dispatch site of this routine.
+        # hook: `_face_hook` stays the one dispatch site of this routine.
         lomin = lo_edge && !(iface && bcs[d][1] isa InterfaceBC) ? 1 : -1
         himax = hi_edge && !(iface && bcs[d][2] isa InterfaceBC) ? n_d : n_d + 2
         fold = _fold_at(solver, d)
@@ -501,6 +523,8 @@ function delta4_sum!(out, f, solver, wpow::Int; accumulate::Bool=false,
         wall_lo = lo_edge && _face_mirror(bcs[d][1])
         wall_hi = hi_edge && _face_mirror(bcs[d][2])
         wsgn = wall_parity[d]
+        ghost_lo = wall_lo && wall_ghosts[d][1]
+        ghost_hi = wall_hi && wall_ghosts[d][2]
         if mirror && fold.pair !== nothing
             pair = fold.pair
             σ = parity[d]
@@ -524,9 +548,16 @@ function delta4_sum!(out, f, solver, wpow::Int; accumulate::Bool=false,
                        sd, half, sgn_a, sgn_b, wall_lo, wall_hi, wsgn,
                        o1, o2, o3)
             pair_backward!(signed, solver, fold, σ)
+            # The butterfly combines the interior alone, so the far wall was
+            # read from the mirror; the ghost values of `f` enter afterwards.
+            ghost_lo && _delta4_wall_ghosts!(signed, f, decomp, d, 1)
+            ghost_hi && _delta4_wall_ghosts!(signed, f, decomp, d, 2)
             pointwise!(_ring_accum_point!, out, nx, ny, nz,
                        out, signed, h_d, ih_d, wpow, maxred, o1, o2, o3)
         else
+            # A wall whose ghost layers are filled is read like a rank boundary.
+            wall_lo, lomin = wall_lo && !ghost_lo, ghost_lo ? -1 : lomin
+            wall_hi, himax = wall_hi && !ghost_hi, ghost_hi ? n_d + 2 : himax
             # The nodes whose taps may meet a clamp or a mirror, at most two at
             # each end, take the general body; the rest of the line takes the
             # stencil with no edge logic, which vectorizes along x. Both sum
@@ -557,6 +588,28 @@ function delta4_sum!(out, f, solver, wpow::Int; accumulate::Bool=false,
         end
     end
     return out
+end
+
+# Replace the even mirror by the ghost layers of `f` in the signed δ⁴ along `d` at
+# the two nodes next to the wall on `side`, on the rank that owns it.
+function _delta4_wall_ghosts!(signed, f, decomp, d::Int, side::Int)
+    plane = wallplane(decomp, d, side)
+    plane === nothing && return nothing
+    s = _shift(d, side == 1 ? 1 : -1)
+    plane_pointwise!(_delta4_wall_ghost_point!, signed, plane, signed, f, s)
+    return nothing
+end
+
+@inline function _delta4_wall_ghost_point!(signed, f, s, o1, o2, o3, i, j, k)
+    @inbounds begin
+        I = CartesianIndex(i + o1, j + o2, k + o3)
+        e = CartesianIndex(s)
+        near = f[I - e] - f[I + e]
+        far = f[I - 2e] - f[I + 2e]
+        signed[I] += D4[2] * near + D4[1] * far
+        signed[I + e] += D4[1] * near
+    end
+    return nothing
 end
 
 # The launch box with its extent along `d` replaced by `n`, and the index
@@ -682,7 +735,7 @@ end
 
 """
     ring_sum!(out, f, solver, wpow; accumulate=false, parity=(1, 1, 1),
-              wall_parity=(1, 1, 1), ghosts=false)
+              wall_parity=(1, 1, 1), ghosts=false, energy_state=nothing)
 
 The [`compact_d8`](@ref) counterpart of [`delta4_sum!`](@ref): reduces
 Δ_d^wpow |d⁸_d f| over the active directions into `out`, one distributed
@@ -717,11 +770,19 @@ accumulates.
 read them; without it an interface
 end keeps the scheme's own closure rows. A single-patch solver has no
 interface end and ignores it; `:d8` is rejected in a same-level patched run.
+
+`energy_state` is the conserved state when `f` is the internal energy, and
+`nothing` for every other field. A dimension closed by an isothermal
+[`NoSlipWallBC`](@ref) then takes two further line solves, which move the part of
+the energy that is odd about the wall from the even rows to the odd ones
+(`_ring_isothermal!`). A [`CompositeBC`](@ref) face keeps the even rows whatever
+its members are, since only the ranks at the face hold its mask. Those solves
+write `solver.tmp_b` and `solver.sensor_sp`, which hold nothing at that stage.
 """
 function ring_sum!(out, f, solver, wpow::Int; accumulate::Bool=false,
                    parity::NTuple{3,Int}=(1, 1, 1),
                    wall_parity::NTuple{3,Int}=(1, 1, 1),
-                   ghosts::Bool=false)
+                   ghosts::Bool=false, energy_state=nothing)
     decomp = solver.decomp
     o1, o2, o3 = decomp.n_halo_d
     nx, ny, nz = decomp.n_local
@@ -735,6 +796,8 @@ function ring_sum!(out, f, solver, wpow::Int; accumulate::Bool=false,
     for d in 1:3
         decomp.active[d] || continue
         ring_along!(ring_buf, f, solver, d, parity[d], wall_parity[d], ghosts)
+        energy_state === nothing ||
+            _ring_isothermal!(ring_buf, solver, energy_state, d)
         pointwise!(_ring_accum_point!, out, nx, ny, nz,
                    out, ring_buf, hh[d], invh[d], wpow, maxred, o1, o2, o3)
     end
@@ -750,6 +813,87 @@ end
     end
     return nothing
 end
+
+# The `:d8` detector along `d` of the internal energy between isothermal walls,
+# from that under the even wall rows, which `ring_buf` holds. The detector is
+# linear and e = [e(Y, T) − e(Y, Twall)] + e(Y, Twall), the first part odd about
+# the wall and the second even, so with θ the first part the even rows' result
+# for θ is exchanged for the odd rows'. The two solves agree away from the walls,
+# so θ is weighted to zero at the far end of the line, where another wall may
+# hold another temperature or none (`_wall_weight`). `tmp_b` holds θ and
+# `sensor_sp` each result. The conditions are the same on every rank, so all of
+# them enter the solves or none does.
+function _ring_isothermal!(ring_buf, solver, Q, d::Int)
+    θ = solver.tmp_b
+    found = false
+    for side in 1:2
+        bc = solver.bcs[d][side]
+        bc isa NoSlipWallBC || continue
+        found || fill!(θ, 0)
+        found |= _face_hook(_add_odd_energy!, bc, (θ, solver, Q, d, side))
+    end
+    found && _ring_odd_part!(ring_buf, θ, solver, d, 1)
+    return nothing
+end
+
+# Add to `ring_buf`, the `:d8` detector along `d` under the even wall rows, the
+# difference the odd rows make to the part `θ` of the detected field.
+function _ring_odd_part!(ring_buf, θ, solver, d::Int, σf::Int)
+    o1, o2, o3 = solver.decomp.n_halo_d
+    nx, ny, nz = solver.decomp.n_local
+    part = solver.sensor_sp
+    for σw in (-1, 1)
+        ring_along!(part, θ, solver, d, σf, σw, true)
+        pointwise!(_ring_part_point!, ring_buf, nx, ny, nz, ring_buf, part, -σw,
+                   o1, o2, o3)
+    end
+    return ring_buf
+end
+
+@inline function _ring_part_point!(ring_buf, part, s, o1, o2, o3, i, j, k)
+    @inbounds begin
+        I = CartesianIndex(i + o1, j + o2, k + o3)
+        ring_buf[I] += s * part[I]
+    end
+    return nothing
+end
+
+# θ += w [e(Y, T) − e(Y, Twall)] over the padded extent for the wall on `side`,
+# and whether the wall is isothermal.
+function _add_odd_energy!(bc::NoSlipWallBC, (θ, solver, Q, d, side))
+    isnan(bc.Twall) && return false
+    decomp = solver.decomp
+    n1, n2, n3 = padded_extent(decomp)
+    m1, m2, m3 = solver.equations.i_mom
+    pointwise!(_odd_energy_point!, θ, n1, n2, n3, θ, solver.eos, Q, solver.rho,
+               convert(eltype(Q), bc.Twall), m1, m2, m3, solver.equations.i_energy,
+               solver.equations.n_species, d, side,
+               decomp.offset[d] - decomp.n_halo_d[d], decomp.n_global[d], n3)
+    return true
+end
+
+@inline function _odd_energy_point!(θ, eos, Q, rho, Twall, m1, m2, m3, i_energy,
+                                    n_species, d, side, offset, n_d, n3p, i, j, k)
+    @inbounds begin
+        I = CartesianIndex(i, j, k)
+        w = _wall_weight(eltype(θ), d, side, offset, n_d, n3p, i, j, k)
+        θ[I] += w * _energy_above_wall(eos, Q, rho, I, Twall, m1, m2, m3, i_energy,
+                                       n_species)
+    end
+    return nothing
+end
+
+# A weight along `d` that is one at the wall on `side` and zero at the other end
+# of the line, ξ⁸/(ξ⁸ + (1 − ξ)⁸) in the distance ξ from that end. Its first seven
+# derivatives vanish at both ends, so the eighth difference across the wall does
+# not see it. `k` is reduced modulo the tile stride, as in `_delta4_point!`.
+@inline function _wall_weight(::Type{T}, d, side, offset, n_d, n3p, i, j, k) where {T}
+    il = offset + (d == 1 ? i : d == 2 ? j : _unchecked_rem(k - 1, n3p) + 1)
+    ξ = clamp(T(ifelse(side == 1, n_d - il, il - 1)) / T(n_d - 1), zero(T), one(T))
+    a, b = _eighth_power(ξ), _eighth_power(one(T) - ξ)
+    return a / (a + b)
+end
+@inline _eighth_power(x) = (y = x * x; z = y * y; z * z)
 
 """
     detect_sum!(out, f, solver, wpow; accumulate=false, parity=(1, 1, 1),
@@ -1123,6 +1267,38 @@ end
 _detect!(out, f, solver, wpow::Int, ghosts::Bool) =
     detect_sum!(out, f, solver, wpow; ghosts=ghosts)
 
+# The κ* detector on the internal energy `e`, which holds its halos: the mirror
+# of `_detect!` at every wall but an isothermal one, where the temperature is odd
+# about the wall's and the composition even. `:delta4` reads that continuation
+# from two ghost layers written here into the unused halo of `e` past the wall;
+# `:d8` builds it from its two sets of wall rows (`_ring_isothermal!`). `e` is
+# scratch whose layers past a wall held no data, and each later pass on the array
+# writes its own field over the padded extent before a detector reads it.
+_detect_energy!(out, e, solver, Q) =
+    _detect_energy!(out, e, solver, Q, solver.plans.ring_plans)
+_detect_energy!(out, e, solver, Q, ::Nothing) = _delta4_energy!(out, e, solver, Q)
+_detect_energy!(out, e, solver, Q, ::Tuple) =
+    solver.art.detector === :d8 ?
+    ring_sum!(out, e, solver, 1; ghosts=true, energy_state=Q) :
+    _delta4_energy!(out, e, solver, Q)
+
+function _delta4_energy!(out, e, solver, Q)
+    filled = ((_energy_ghosts!(e, solver, Q, 1, 1), _energy_ghosts!(e, solver, Q, 1, 2)),
+              (_energy_ghosts!(e, solver, Q, 2, 1), _energy_ghosts!(e, solver, Q, 2, 2)),
+              (_energy_ghosts!(e, solver, Q, 3, 1), _energy_ghosts!(e, solver, Q, 3, 2)))
+    return delta4_sum!(out, e, solver, 1; ghosts=true, wall_ghosts=filled)
+end
+
+# Fill the ghost layers of `e` past one face where it is isothermal, and say
+# whether they were. The type test keeps every other condition clear of the
+# hook's dispatch and of the boxed argument.
+function _energy_ghosts!(e, solver, Q, d::Int, side::Int)
+    solver.decomp.active[d] || return false
+    bc = solver.bcs[d][side]
+    (bc isa NoSlipWallBC || bc isa CompositeBC) || return false
+    return _face_hook(_fill_energy_ghosts!, bc, (e, solver, Q, d, side))
+end
+
 # The bracket of the shared species diffusivity into `acc`, with the
 # constants of `_bulk_species_sensor!` read off the solver.
 function _shared_species_sensor!(acc, solver)
@@ -1310,7 +1486,9 @@ function _detect_stage!(f, eos, art, eqi, Q, @nospecialize(ops), slots, ghosts::
         pointwise!(_energy_gauge_point!, f.tmp_a, nxf, nyf, nzf,
                    f.tmp_a, eos, Q, f.rho, n_species)
     exchange_halos!(f.tmp_a, decomp)
-    _detect!(slots[3], f.tmp_a, ops, 1, true)
+    # The array inside the `ConservedState` wrapper: the wrapper would be boxed
+    # by the dispatch on `ops`, once per call on every run.
+    _detect_energy!(slots[3], f.tmp_a, ops, parent(Q))
     n_species > 1 || return nothing
     if _shared_species_diffusivity(art, n_species)
         _shared_species_sensor!(f.D_art[1], ops)

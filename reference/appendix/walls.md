@@ -796,8 +796,8 @@ All 450 derivative-only paired comparisons reach t = 0.4.
 | neutral3 | isothermal shear | 1.437e-08 / 6.173e-10 / 2.441e-11 | 4.54 / 4.66 | 4.55 / 4.66 |
 | Brady–Livescu | inviscid slip | 2.459e-09 / 4.851e-11 / 6.630e-13 | 5.66 / 6.19 | 5.67 / 6.11 |
 | Brady–Livescu | viscous no-slip | 1.952e-09 / 4.409e-11 / 8.038e-13 | 5.47 / 5.78 | 5.47 / 5.77 |
-| Brady–Livescu | adiabatic shear | 1.942e-10 / 1.692e-12 / 1.342e-14 | 6.84 / 6.98 | 6.84 / 6.97 |
-| Brady–Livescu | isothermal shear | 1.942e-10 / 1.692e-12 / 1.354e-14 | 6.84 / 6.97 | 6.84 / 6.97 |
+| Brady–Livescu | adiabatic shear | 1.942e-10 / 1.693e-12 / 1.373e-14 | 6.84 / 6.95 | 6.84 / 6.95 |
+| Brady–Livescu | isothermal shear | 1.942e-10 / 1.692e-12 / 1.372e-14 | 6.84 / 6.95 | 6.84 / 6.95 |
 
 The isothermal rows read the adiabatic ones to three digits under every closure, so the
 isothermal flux path adds no closure defect on a compatible case; the viscous slip wall with a
@@ -2372,6 +2372,7 @@ the filter.
 
 ```text
 julia --project=. -t 1 bench/archive/sensorwall.jl
+julia --project=. -t 1 bench/archive/isothermalwall.jl
 ```
 
 Three operators around the artificial-property sensors take node-centred rows at a wall and
@@ -2386,6 +2387,7 @@ production](#wall-closures-in-production).
 
 `delta4_sum!` reads its taps at a reflecting wall from the node-centred mirror of the
 interior, ghost `2-q` low and `2n-q` high, with the field's sign: +1 for every scalar sensed
+but the internal energy at an [isothermal wall](#the-energy-sensor-at-an-isothermal-wall)
 and for the tangential velocities, −1 for the wall-normal component, through
 `velocity_mu!`'s `wall_parity` keyword. `sensor_mirror(bc)` names the reflecting faces,
 `true` for `SlipWallBC` and `NoSlipWallBC` and `false` by default, so Dirichlet,
@@ -2413,6 +2415,65 @@ keeps the wall mirror too, the pairing map acting on the angular coordinates alo
 commuting with the reflection about the wall node. The clamp remains at closed edges that
 are neither wall nor fold; on a half-offset grid mirror and clamp differ on one tap, so the
 change reaches one cell per folded end.
+
+### The energy sensor at an isothermal wall
+
+An isothermal wall transmits heat, so the internal energy has a wall-normal gradient there
+and its even mirror has a cusp. The detector answers the cusp with an artificial
+conductivity proportional to the heat flux, in a field that is resolved. The ghost values are
+taken instead as `e_m - 2 [e_m - e(Y_m, Twall)]` at the mirrored node `m`, odd in temperature
+about the wall's and even in composition. An odd mirror of the whole energy is not
+equivalent, since the composition has no wall gradient at a noncatalytic wall and would then
+acquire a cusp of its own. For `StiffenedGas`, whose energy depends on the density, the wall
+value is taken at the pressure of the node `m`; at its density the ghost value would keep
+the cusp of the cohesive term.
+
+The table reads the artificial over the molecular conductivity at the cold wall in the
+initial states of the testset "isothermal wall: the conductivity sensor follows the
+temperature" in `test/wall_flux_tests.jl`. The temperature doubles linearly between the walls
+and the mass fractions of the two species are a cosine of zero wall gradient. The last row
+holds the temperature uniform and reads the resolved composition.
+
+| detector | field | even, N = 17 / 33 / 65 | odd in temperature, N = 17 / 33 / 65 |
+|---|---|---|---|
+| `:species_d8` | one species, T linear | 1.83e3 / 4.59e2 / 1.15e2 | 9.4e-12 / 4.5e-12 / 6.9e-13 |
+| `:d8` | one species, T linear | 1.05e3 / 2.61e2 / 6.53e1 | 1.93e1 / 2.98e-4 / 9.9e-10 |
+| `:species_d8` | two species, T linear | – / 4.83e2 / 1.21e2 | – / 8.8e-1 / 2.7e-2 |
+| `:species_d8` | two species, T uniform | – / 7.8e-1 / 2.5e-2 | – / 7.8e-1 / 2.5e-2 |
+
+Under `:d8` the odd part of the energy takes the odd wall rows and the remainder the even
+ones, the odd part weighted to zero at the far end of the line; the weight is itself
+unresolved on the coarsest line. A `CompositeBC` face keeps the even rows under `:d8`.
+
+The two-dimensional viscous shock tube of `bench/archive/isothermalwall.jl` measures the
+effect at a shocked wall: the fraction of the initial total energy lost to the isothermal
+walls by t = 0.5, with the artificial conductivity switched off for comparison.
+
+| pressure ratio, viscosity, wall temperature | sensor | N = 49 | N = 97 | N = 161 |
+|---|---|---|---|---|
+| 10, 3e-3, 0.350 | even | 1.040e-1 | 8.637e-2 | 8.065e-2 |
+| | odd in temperature | 9.051e-2 | 7.928e-2 | 7.723e-2 |
+| | `C_kappa = 0` | 8.554e-2 | 7.774e-2 | 7.679e-2 |
+| 10, 3e-3, 0.714 | even | 1.835e-2 | 1.530e-2 | 1.459e-2 |
+| | odd in temperature | 1.709e-2 | 1.461e-2 | 1.429e-2 |
+| | `C_kappa = 0` | 1.663e-2 | 1.447e-2 | 1.426e-2 |
+| 4, 2e-3, 0.714 | even | 9.050e-3 | 8.136e-3 | 7.984e-3 |
+| | odd in temperature | 8.702e-3 | 7.939e-3 | 7.901e-3 |
+| | `C_kappa = 0` | 8.572e-3 | 7.896e-3 | 7.891e-3 |
+
+The even mirror loses the most heat at every resolution, and the present form approaches the
+loss without artificial conductivity as the layer is resolved. At a pressure ratio of 100 the
+tube is under-resolved and stops on an inadmissible state under either form; under-resolved
+runs at a cold wall can lose positivity slightly earlier under the present form, as four of
+the five below do.
+
+| N, viscosity, wall temperature | even, stops at t | odd in temperature, stops at t |
+|---|---|---|
+| 65, 1e-3, 0.714 | 0.555 | 0.546 |
+| 81, 3e-3, 0.714 | 0.415 | 0.490 |
+| 97, 1e-3, 0.350 | 0.406 | 0.385 |
+| 97, 3e-3, 0.714 | 0.405 | 0.389 |
+| 97, 4e-3, 0.714 | 0.429 | 0.412 |
 
 ### What the clamp cost
 
@@ -2553,7 +2614,7 @@ Base.summarysize             289.01 MiB     285.50 MiB
 ```
 
 `bench/jetcheck.jl` reports one dispatch site for the hook, `sensor_mirror` through
-`_face_mirror`. Two rejected spellings measured five sites (a bare call whose `Any` return
+`_face_hook`. Two rejected spellings measured five sites (a bare call whose `Any` return
 destroyed the pointwise body's specialization) and one extra `convert` site (a `::Bool`
 annotation); the adopted `@noinline` `@nospecialize` form compared with `=== true` holds it
 to one. `bench/audit.jl` reads a constant allocation per call in `compute_artificial!`,
