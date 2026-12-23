@@ -1414,7 +1414,10 @@ primitives!(solver, Q) = recover_primitives!(solver, solver.eos, Q)
             ua[i, j, k] = u; va[i, j, k] = v; wa[i, j, k] = w
             pa[i, j, k] = p
             T_iona[i, j, k] = T_ion
-            ca[i, j, k] = sqrt(γm * Rm * T_ion)
+            # An undershoot of the lightest species can make Rm negative. The zero
+            # speed lets the point reach the state validation, where a
+            # DomainError would end this rank alone.
+            ca[i, j, k] = sqrt(max(γm * Rm * T_ion, zero(ρ)))
             cpa[i, j, k] = cvm + Rm
         else
             ρa[i, j, k] = 1

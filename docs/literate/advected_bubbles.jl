@@ -116,6 +116,11 @@ amr = AMR(tile = 12)
 solver, states = setup(problem, Numerics(n_global = (96, 96, 1), amr = amr))
 @printf("%d tiles of %d\n", length(level_regions(solver, 1)), (96 ÷ 12)^2)
 
+# `setup` warns that the default `species_band` of [`StepControl`](@ref) is wider
+# than the undershoot of helium in SF₆ at which the gas constant of the mixture
+# vanishes. The band only decides which mass fractions the state validation
+# accepts, and the undershoots of this run stay short of that value.
+
 # ## Run
 #
 # The run ends when the wind has carried the bubbles 60 mm in each direction.

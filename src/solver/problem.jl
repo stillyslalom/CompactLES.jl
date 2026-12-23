@@ -1233,9 +1233,9 @@ end
         @warn "setup: a species band of $(control.species_band) accepts a mass " *
               "fraction below -$(round(limit; sigdigits=3)), where the mixture gas " *
               "constant of the lightest species in the heaviest is negative. Such a " *
-              "point is rejected as inadmissible, and the positivity failsafe does " *
-              "not clip it; StepControl(species_band = ...) below that value makes " *
-              "the two agree."
+              "point is rejected by the state validation, and the positivity " *
+              "failsafe does not clip it; StepControl(species_band = ...) below " *
+              "that value makes the two agree."
     return nothing
 end
 

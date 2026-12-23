@@ -445,8 +445,8 @@ end
         @test state_admissibility(real_gas, 1.0, 2e5, Yat(y), 2) & CL.STATE_INADMISSIBLE == flag
         @test state_admissibility(device_form, 1.0, 2e5, Yat(y), 2) == flag
     end
-    # A state the band accepts is reported by the validation, where evaluating
-    # its sound speed throws a DomainError.
+    # A state the band accepts is reported by the validation, and the rate sweep
+    # that run! makes before it takes the sound speed there as zero, not throwing.
     build(y, eos=ideal) = setup(
         Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=per3, eos=eos,
                 ic=(x, y1, z) -> Prim(rho=6.0, T_ion=300.0, Y=(y, 1 - y))),
@@ -457,6 +457,9 @@ end
     r = state_report(solver, Q)
     @test (r.negative_species, r.inadmissible) == (0, 1)
     @test_throws SolverFailure validate_state!(solver, Q)
+    rate, _ = max_rate(solver, Q)
+    @test isfinite(rate)
+    @test solver.c[I] == 0
     # No warning where the band stays inside the limit.
     @test_logs min_level=Base.CoreLogging.Warn build(0.5,
         IdealMixture([He, IdealSpecies("Ar"; R=208.1, gamma=5/3)]))
