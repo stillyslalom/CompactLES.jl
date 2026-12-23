@@ -374,9 +374,10 @@ save(joinpath(outdir, "xt.png"), fig) #src
 # across each plane and 0 for gases interleaved without mixing. Both measures
 # use the mole fraction, which for gases at a common pressure and temperature
 # is the fraction of the volume each occupies. [`mix_width`](@ref) and
-# [`molecular_mixing`](@ref) form the same kind of measure from the mass
-# fractions, which differ for these gases, whose molar masses differ by a
-# factor of five: a mass fraction of one half is a mole fraction of 0.17.
+# [`molecular_mixing`](@ref) form the same kind of measure, also from the mole
+# fractions by default. A mass fraction would give other values for these
+# gases, whose molar masses differ by a factor of five: a mass fraction of one
+# half is a mole fraction of 0.17.
 # Every node of a plane has the same weight in the average, since the grid is
 # uniform and periodic across the tube.
 

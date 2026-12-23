@@ -599,99 +599,111 @@ end
 # Conventions follow the variable-density turbulent-mixing literature (Youngs;
 # Cook & Dimotakis). `dim` is the inhomogeneous direction, the one the
 # interface moves along, and everything is an integral of plane averages along
-# it. Mass fractions are used because the conserved layout carries them
-# directly and they support an Atwood-number-independent definition of θ.
+# it. Those authors define W and θ with volume or mole fractions. A mass
+# fraction maps one arrangement of the two gases in space to values that depend
+# on their density ratio, so W and θ formed from it vary with the Atwood number
+# at a fixed geometry; it is available as `basis = :mass`.
 
 """
-    mix_width(solver, Q; dim=1, species=(1, 2)) -> Float64
+    mix_width(solver, Q; dim=1, species=(1, 2), basis=:mole) -> Float64
 
-Integral mix width W = ∫ 4⟨Y_a⟩⟨Y_b⟩ dx along `dim`, with ⟨·⟩ the plane average.
-The factor of 4 normalizes a fully mixed layer of thickness L to W = L. This
-bulk measure describes the extent of a Rayleigh–Taylor or Richtmyer–Meshkov
-layer but does not distinguish stirring from molecular mixing: two unmixed
-fluids interleaved at the grid scale give the same W as a molecularly mixed
-layer. [`molecular_mixing`](@ref) provides that distinction. `species` names the
-pair `(a, b)` of species indices. Every rank in `solver.comm` must call this
-function.
+Integral mix width W = ∫ 4⟨X_a⟩⟨X_b⟩ dx along `dim`, with ⟨·⟩ the plane average
+and X the mole fraction. The factor of 4 normalizes a fully mixed layer of
+thickness L to W = L. This bulk measure describes the extent of a
+Rayleigh–Taylor or Richtmyer–Meshkov layer but does not distinguish stirring
+from molecular mixing: two unmixed fluids interleaved at the grid scale give
+the same W as a molecularly mixed layer. [`molecular_mixing`](@ref) provides
+that distinction. `species` names the pair `(a, b)` of species indices.
 
-Calls [`refresh_primitives!`](@ref) before evaluating the diagnostic, including
-when invoked from a `run!` callback.
-
-On a refined or patched solver the plane averages are the composite ones at the
-root's stations. Every rank in `solver.comm` must call this function.
-"""
-function mix_width(solver::Solver, Q; dim::Int=1, species=(1, 2))
-    _composite(solver) &&
-        return _composite_mix_width(solver, _patch_states(Q); dim, species)
-    a, b = species
-    refresh_primitives!(solver, Q)
-    Ya = plane_profile(solver, solver.Y[a], dim)
-    Yb = plane_profile(solver, solver.Y[b], dim)
-    dx = profile_spacing(solver, dim)
-    return sum(4 .* Ya .* Yb .* dx)
-end
-
-function _composite_mix_width(solver::Solver, states;
-                   dim::Int=1, species=(1, 2))
-    a, b = species
-    refresh_primitives!(solver, states)
-    Ya = _composite_profile((ps, i) -> ps.Y[a], solver, dim)
-    Yb = _composite_profile((ps, i) -> ps.Y[b], solver, dim)
-    dx = profile_spacing(solver, dim)
-    return sum(4 .* Ya .* Yb .* dx)
-end
-
-"""
-    molecular_mixing(solver, Q; dim=1, species=(1, 2)) -> Float64
-
-Youngs' molecular mixing fraction θ = ∫⟨Y_a Y_b⟩ dx / ∫⟨Y_a⟩⟨Y_b⟩ dx along
-`dim`. A value of 0 denotes interleaved but unmixed fluids, and a value of 1
-denotes uniform composition across the layer. The result is 0 when the
-denominator is not positive, which is the case where the two species overlap
-nowhere. Every rank in `solver.comm` must call this function.
+At each node the mole fraction of an ideal-gas mixture is the volume fraction
+its gases take when separated at the pressure and temperature they share there,
+so W and θ of one arrangement of the gases in space do not depend on their
+density ratio. Under `basis = :mass` they are formed from the mass fractions
+and do depend on it; the two agree for gases of equal molar mass.
 
 Calls [`refresh_primitives!`](@ref) before evaluating the diagnostic, including
 when invoked from a `run!` callback, and overwrites `solver.tmp_a` as scratch.
 
-On a refined or patched solver the product
-Y_a Y_b is formed in each patch's `tmp_a` and consumed before the next
-patch's, since equal-extent tiles share that scratch. Every rank in
-`solver.comm` must call this function.
+On a refined or patched solver the plane averages are the composite ones at the
+root's stations. Every rank in `solver.comm` must call this function.
 """
-function molecular_mixing(solver::Solver, Q; dim::Int=1, species=(1, 2))
-    _composite(solver) &&
-        return _composite_molecular_mixing(solver, _patch_states(Q); dim, species)
+function mix_width(solver::Solver, Q; dim::Int=1, species=(1, 2), basis::Symbol=:mole)
+    _check_mixing_arguments(solver, species, basis)
+    _refresh_for_mixing!(solver, Q)
     a, b = species
-    refresh_primitives!(solver, Q)
-    prod_ab = solver.tmp_a
-    @inbounds for idx in eachindex(prod_ab)
-        prod_ab[idx] = solver.Y[a][idx] * solver.Y[b][idx]
-    end
-    num = plane_profile(solver, prod_ab, dim)
-    Ya = plane_profile(solver, solver.Y[a], dim)
-    Yb = plane_profile(solver, solver.Y[b], dim)
+    Xa = _fraction_profile(solver, (a,), basis, dim)
+    Xb = _fraction_profile(solver, (b,), basis, dim)
     dx = profile_spacing(solver, dim)
-    den = sum(Ya .* Yb .* dx)
-    return den > 0 ? sum(num .* dx) / den : 0.0
+    return sum(4 .* Xa .* Xb .* dx)
 end
 
-function _composite_molecular_mixing(solver::Solver, states;
-                          dim::Int=1, species=(1, 2))
-    a, b = species
-    refresh_primitives!(solver, states)
-    function product(ps, i)
-        prod_ab = ps.tmp_a
-        Ya, Yb = ps.Y[a], ps.Y[b]
-        @inbounds for idx in eachindex(prod_ab)
-            prod_ab[idx] = Ya[idx] * Yb[idx]
-        end
-        return prod_ab
+# The fractions are read without bounds checks, so the species are checked here.
+function _check_mixing_arguments(solver::Solver, species, basis::Symbol)
+    basis in (:mole, :mass) ||
+        throw(ArgumentError("basis must be :mole or :mass, got :$basis"))
+    n_species = solver.equations.n_species
+    all(in(1:n_species), species) ||
+        throw(ArgumentError("species must name two of the mixture's $n_species " *
+                            "species, got $species"))
+    return nothing
+end
+
+_refresh_for_mixing!(solver::Solver, Q) =
+    refresh_primitives!(solver, _composite(solver) ? _patch_states(Q) : Q)
+
+# The plane average along `dim` of the product of the fractions of `species`.
+# The product is formed in each patch's `tmp_a` and consumed before the next
+# patch's, since equal-extent tiles share that scratch.
+_fraction_profile(solver::Solver, species, basis::Symbol, dim::Int) =
+    _composite(solver) ?
+        _composite_profile((ps, i) -> _fraction_product!(ps, species, basis), solver, dim) :
+        plane_profile(solver, _fraction_product!(sole_patch(solver), species, basis), dim)
+
+function _fraction_product!(solver::PatchSolver, species, basis::Symbol)
+    out, Y = solver.tmp_a, solver.Y
+    nodes = interior(solver.decomp)
+    if basis === :mass
+        _fraction_product!(out, (sp, I) -> Y[sp][I], species, nodes)
+    else
+        eos, n_species = solver.eos, solver.equations.n_species
+        _fraction_product!(out, (sp, I) -> mole_fraction(eos, sp, Y, I, n_species),
+                           species, nodes)
     end
-    num = _composite_profile(product, solver, dim)
-    Ya = _composite_profile((ps, i) -> ps.Y[a], solver, dim)
-    Yb = _composite_profile((ps, i) -> ps.Y[b], solver, dim)
+    return out
+end
+function _fraction_product!(out, fraction::F, species, nodes) where {F}
+    @inbounds for I in nodes
+        out[I] = prod(sp -> fraction(sp, I), species)
+    end
+    return out
+end
+
+"""
+    molecular_mixing(solver, Q; dim=1, species=(1, 2), basis=:mole) -> Float64
+
+Youngs' molecular mixing fraction θ = ∫⟨X_a X_b⟩ dx / ∫⟨X_a⟩⟨X_b⟩ dx along
+`dim`, with X the mole fraction, or the mass fraction under `basis = :mass`;
+see [`mix_width`](@ref) for the two. A value of 0 denotes interleaved but
+unmixed fluids, and a value of 1 denotes uniform composition across the layer.
+The result is 0 when the denominator is not positive, which is the case where
+the two species overlap nowhere. Every rank in `solver.comm` must call this
+function.
+
+Calls [`refresh_primitives!`](@ref) before evaluating the diagnostic, including
+when invoked from a `run!` callback, and overwrites `solver.tmp_a` as scratch.
+On a refined or patched solver the plane averages are the composite ones at the
+root's stations.
+"""
+function molecular_mixing(solver::Solver, Q; dim::Int=1, species=(1, 2),
+                          basis::Symbol=:mole)
+    _check_mixing_arguments(solver, species, basis)
+    _refresh_for_mixing!(solver, Q)
+    a, b = species
+    num = _fraction_profile(solver, (a, b), basis, dim)
+    Xa = _fraction_profile(solver, (a,), basis, dim)
+    Xb = _fraction_profile(solver, (b,), basis, dim)
     dx = profile_spacing(solver, dim)
-    den = sum(Ya .* Yb .* dx)
+    den = sum(Xa .* Xb .* dx)
     return den > 0 ? sum(num .* dx) / den : 0.0
 end
 

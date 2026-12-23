@@ -452,8 +452,8 @@ function bubble_case(channel, ratio; nx = opt.nx, ny = opt.ny, C_D = 0.01,
     mixed = mixedness(solver, buf)
     outside = count_outside_band(solver)
     ρmin = min_density(solver, Q)
-    width = mix_width(solver, Q; dim = 1)
-    theta = molecular_mixing(solver, Q; dim = 1)
+    width = mix_width(solver, Q; dim = 1, basis = :mass)
+    theta = molecular_mixing(solver, Q; dim = 1, basis = :mass)
     v = MPI.Allreduce([-lo[], hi[]], max, solver.comm)
     return (worst_min = -v[1], worst_max = v[2], outside = outside,
             mixedness = mixed, mix_width = width, theta = theta,

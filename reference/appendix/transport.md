@@ -198,8 +198,8 @@ ratios 5.04 and 100. The slab is `brill_slab` as a sphere of the heavy gas advec
 a periodic cube at uniform pressure and temperature. The bubble is `shock_interface` as a
 sphere: an air shock into a sphere of the heavy gas, with Dirichlet ends and periodic
 sides. The bubble's mixedness is ∫ Y_air Y_heavy dV, theta is `molecular_mixing` and W
-`mix_width` along x, and "outside" counts the interior points beyond the 1e-4 dead band at
-the end.
+`mix_width` along x, both from the mass fractions (`basis = :mass`), and "outside" counts
+the interior points beyond the 1e-4 dead band at the end.
 
 ```
 case     state                                   gases                  grid and domain                          end

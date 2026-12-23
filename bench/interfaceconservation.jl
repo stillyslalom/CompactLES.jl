@@ -94,6 +94,7 @@ function snapshot(solver, Q)
     b = CL._conserved_budget(solver, Q)
     S = _states(Q)
     mixq = Q
+    # The two gases have one molar mass, so either `basis` gives these values.
     return (; conserved=b,
             width=mix_width(solver, mixq; dim=1),
             molecular=molecular_mixing(solver, mixq; dim=1),

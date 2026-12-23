@@ -148,6 +148,38 @@ end
     end)
     @test mix_width(s3, Q3) < 0.05
     @test molecular_mixing(s3, Q3) ≈ 1.0 atol = 1e-12
+    # One arrangement in space of two gases at a common pressure and
+    # temperature, at three density ratios. The mole fractions, here the volume
+    # fractions, are the same at each, so W and θ are too; those of the mass
+    # fractions change with it, θ in either direction depending on the field. The
+    # gases above have equal gas constants, for which the two bases agree.
+    @test mix_width(s2, Q2; basis=:mass) ≈ 1.0 atol = 1e-12
+    @test molecular_mixing(s3, Q3; basis=:mass) ≈ molecular_mixing(s3, Q3) atol = 1e-12
+    @test_throws ArgumentError mix_width(s1, Q1; basis=:volume)
+    @test_throws "2 species, got (1, 3)" mix_width(s1, Q1; species=(1, 3))
+    function volumetric(ratio)
+        R = (1.0, 1.0 / ratio)
+        s, Q = setup(
+            Problem(domain=((0.0, 1.0), (0.0, 0.2), (0.0, 0.2)), bcs=per3,
+                    eos=IdealMixture([IdealSpecies{Float64}("a", R[1], 1.4),
+                                      IdealSpecies{Float64}("b", R[2], 1.4)]),
+                    ic=(x, y, z) -> begin
+                        X = 0.5 + 0.1 * cos(2π * x) + 0.35 * sin(10π * y)
+                        ρ = (X / R[1], (1 - X) / R[2])
+                        Prim(Y=ρ ./ sum(ρ), p=1.0, T_ion=1.0)
+                    end),
+            Numerics(n_global=(64, 12, 12), art=ArtificialProperties(enabled=false)))
+        return [[mix_width(s, Q; basis), molecular_mixing(s, Q; basis)]
+                for basis in (:mole, :mass)]
+    end
+    # W = 4∫(1/4 − 0.1² cos²) dx and ∫⟨X(1−X)⟩ dx = W/4 − 0.35²/2.
+    exact = [0.98, 1 - 4 * (0.35^2 / 2) / 0.98]
+    for ratio in (1.0, 3.0, 10.0)
+        mole, mass = volumetric(ratio)
+        @test mole ≈ exact atol = 1e-12
+        ratio == 1 ? (@test mass ≈ exact atol = 1e-12) :
+                     (@test all(abs.(mass .- exact) .> 0.02))
+    end
     # The PDF of a segregated field piles up at 0 and 1 and integrates to 1.
     centers, pdf = species_pdf(s2, 1; nbins=20)
     @test sum(pdf) * (centers[2] - centers[1]) ≈ 1.0 atol = 1e-10
