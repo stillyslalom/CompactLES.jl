@@ -236,9 +236,9 @@ end
 
 # A uniform periodic box in either precision: the step is the acoustic one and
 # stays constant, so the count to any endpoint is known ahead of the run.
-function rl_box(::Type{T}; cfl=0.5,) where {T}
+function rl_box(::Type{T}; cfl=0.5, L=one(T)) where {T}
     solver = build_solver(
-        Problem(domain=((0.0, one(T)), (0.0, one(T)), (0.0, one(T))),
+        Problem(domain=((0.0, L), (0.0, L), (0.0, L)),
                 bcs=ntuple(_ -> rl_per, 3),
                 eos=IdealSpecies(T, "gas"; R=one(T), gamma=T(1.4)),
                 transport=ConstantTransport{T}(), ic=nothing),
@@ -307,6 +307,29 @@ end
         @test hits[1] ≈ 0.1 atol = 8eps(T(0.1))
         @test hits[2] ≈ 0.25 atol = 8eps(T(0.25))
     end
+    # Instants far below one time unit, as in an SI deck of small extent. The
+    # tolerance scales with the instant; an absolute one of eps(Float32) time
+    # units is longer than this whole schedule. The fault after 0.7 µs rolls
+    # back to a savepoint at that instant, which the Float32 clock reaches from
+    # below: the instant has fired and is not visited again.
+    @test Float32(7e-7) < 7e-7
+    solver, Q = rl_box(Float32; L=1f-5)
+    every, once = Float64[], Float64[]
+    spoiled = Ref(false)
+    spoil(s, q) = begin
+        if length(once) == 1 && s.t > once[1] && !spoiled[]
+            spoiled[] = true
+            q[padded_index(s, 3, 3, 3), 1] = -1
+        end
+        nothing
+    end
+    run!(solver, Q; tfinal=2e-6, nmax=300,
+         control=StepControl(retries=1, savepoint_interval=1),
+         callback=(spoil, Callback(EveryTime(5e-7), (s, q) -> (push!(every, s.t); false)),
+                   Callback(AtTime(7e-7), (s, q) -> (push!(once, s.t); false))))
+    @test spoiled[] && solver.t == Float32(2e-6)
+    @test every ≈ 0:5e-7:2e-6 rtol = eps(Float32)
+    @test once == [Float32(7e-7)]
 end
 
 @testset "subcycled runs reach the endpoint" begin

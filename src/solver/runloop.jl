@@ -170,8 +170,11 @@ function _rollback!(solver, Q, workspace, callback, control, save, failure,
     # Instants between the savepoint and the failure were visited on a
     # trajectory that no longer exists. Re-arm them so the replacement
     # trajectory visits them too; see `rewind!` for what is and is not
-    # rolled back.
-    rewind_callbacks!(callback, save.t, save.step)
+    # rolled back. The time passed is the restored clock and not the
+    # savepoint's Float64 copy, since the triggers take their landing tolerance
+    # from its type: in the wider type a Float32 clock that landed just below an
+    # instant reads as short of it, and the instant would fire twice.
+    rewind_callbacks!(callback, solver.t, save.step)
     attempts += 1
     rank == 0 && @warn "run!: $(failure.reason) at step $(failure.step); " *
                        "rolled back to step $(save.step) and lowered cfl to " *

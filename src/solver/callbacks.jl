@@ -122,8 +122,9 @@ function fired!(trigger::AtTime, solver, Q)
     target = next_time(trigger, solver)
     isfinite(target) || return false
     # dt was clipped to land on `target`, so equality is the expected case; the
-    # tolerance only absorbs the rounding in `solver.t += dt`. It is orders of
-    # magnitude below any dt, so this cannot fire a step early.
+    # tolerance only absorbs the rounding in `solver.t += dt`. It is a few
+    # spacings of the clock at `target`, far below any dt the clock resolves,
+    # so this does not fire a step early.
     solver.t >= target - _land_tol(target, solver.t) || return false
     trigger.next += 1
     return true
@@ -138,22 +139,26 @@ function fires_at_start(trigger::AtTime, solver)
 end
 
 function rewind!(trigger::AtTime, t, step)
-    idx = findfirst(target -> target > t + _land_tol(target), trigger.times)
+    idx = findfirst(target -> target > t + _land_tol(target, t), trigger.times)
     trigger.next = idx === nothing ? length(trigger.times) + 1 : idx
     return nothing
 end
 
 # The landing tolerance is shared by both time triggers, preventing disagreement
-# between the schedule restored by `rewind!` and the one `fired!` reads.
-_land_tol(t) = 8eps(max(abs(t), one(t)))
+# between the schedule restored by `rewind!` and the one `fired!` reads. It is
+# relative to the times compared and has no absolute part: a floor of one time
+# unit is not a scale of the problem, and in Float32 it was 1e-6 of a unit, on
+# the order of the output interval of a centimeter-scale tube in SI units, whose
+# instants then fired up to most of an interval early. At t = 0 the tolerance is
+# zero, and an exact landing still satisfies the comparisons.
+_land_tol(t) = 8eps(typeof(t)) * abs(t)
 
 # The tolerance a trigger compares the clock against. The schedule is held in
 # Float64 and the clock is the solver's element type, which may be narrower: a
 # step landed on `target` reaches the nearest value that clock can represent,
 # up to half its own spacing below the instant. The tolerance is therefore
-# measured in the clock's precision. With a Float64 clock this is the
-# single-argument form above, unchanged.
-_land_tol(target, t) = _land_tol(oftype(t, max(abs(target), one(target))))
+# measured in the clock's precision, at the larger of the two times.
+_land_tol(target, t) = 8eps(typeof(t)) * max(abs(t), abs(oftype(t, target)))
 
 """
     EveryTime(interval; start = 0.0)
