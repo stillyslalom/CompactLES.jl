@@ -155,7 +155,8 @@ width for a resolved material layer.
 Numerics(; n_global, deriv=lele_d1_6(), filter=StateFilter(),
     art=ArtificialProperties(), cfl=0.5, control=nothing,
     patch_interfaces=PatchInterfaces(), execution=Execution(), amr=nothing,
-    polar_truncation=0.0, stretch=(nothing,nothing,nothing))
+    polar_truncation=0.0, stretch=(nothing,nothing,nothing),
+    implicit=nothing, positivity_limiter=false, n_halo=4)
 Numerics(base; cfl=0.3)                     # a copy of `base` with cfl replaced
 ```
 
@@ -172,6 +173,9 @@ Numerics(base; cfl=0.3)                     # a copy of `base` with cfl replaced
 | `amr` | Adaptive refinement: regions, tagging, subcycling, load balancing | `nothing` |
 | `polar_truncation` | Margin κ of the azimuthal mode truncation near a cylindrical axis with resolved θ | `0.0` (off) |
 | `stretch` | Grid stretching per direction | all `nothing` |
+| `implicit` | [`ImplicitConduction`](@ref) advances the molecular heat conduction implicitly, on a single patch in host storage | `nothing` (explicit) |
+| `positivity_limiter` | `true` keeps density and internal energy positive by a conservative flux correction, on the grids [`Numerics`](@ref) lists | `false` |
+| `n_halo` | Halo width; the default covers every stencil, and it is not a tuning parameter | `4` |
 
 `ArtificialProperties`, `StepControl`, `AMR`, `StateFilter`, `PatchInterfaces`,
 and `Execution` have the same copy form: `StepControl(control; retries=4)`.
@@ -192,7 +196,7 @@ Numerics(merge(Presets.converging(), Presets.refined_shock()); n_global=(256,1,1
 | `Presets.resolved()` | Resolved or smooth flow, turbulence, acoustics | `filter=compact_filter(0.49)` |
 | `Presets.refined_shock()` | A shock crossing patch or refinement interfaces | `filter=compact_filter(0.45)`, `patch_interfaces=:closure` |
 | `Presets.converging(; cold_ambient=false)` | A shock converging on an axis or origin | `StepControl(retries=4)`; `validity=:permissive` for a cold ambient |
-| `Presets.smooth_walls()` | Smooth flow whose accuracy is limited at walls | `deriv=lele_d1_6(closures=:brady_livescu)` |
+| `Presets.smooth_walls()` | Smooth viscous flow whose accuracy is limited at walls; not for inviscid slip walls | `deriv=lele_d1_6(closures=:brady_livescu)` |
 
 ### State filter: `StateFilter`
 
@@ -258,7 +262,8 @@ stencils in use: nine with the defaults. Every rank in `comm` must call
 ArtificialProperties(; enabled=true, C_mu=0.002, C_beta=1.0, C_kappa=0.01, C_D=1.0,
           C_Y=100.0, Y_tolerance=1e-4,
           mu_sensor=:strain, beta_sensor=:strain, reduction=:sum,
-          smoother=:gaussian, detector=:species_d8, species_flux=:partial_density)
+          smoother=:gaussian, detector=:species_d8, species_flux=:partial_density,
+          C_sharpen=0.0, sharpen_width=1.0)
 ```
 
 `enabled=false` runs without artificial properties. `C_mu`, `C_beta`,
@@ -272,7 +277,9 @@ how the species diffusivity enters the equations: the default diffuses the
 partial densities and keeps the pressure uniform across an interface between
 gases of unequal molecular weight, `:bulk` diffuses every conserved variable
 on a Cartesian grid, and `:fickian` is Cook's per-species flux (see
-[Filtering and artificial properties](@ref)).
+[Filtering and artificial properties](@ref)). `C_sharpen` is the strength of an
+interface-sharpening flux, off by default, and `sharpen_width` its target width
+in units of the grid spacing; see [`ArtificialProperties`](@ref).
 
 ## Timestep control: `StepControl`
 

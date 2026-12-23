@@ -32,7 +32,19 @@ Subtype [`EOS`](@ref) and implement the following methods:
 A one-species EOS may omit `mole_fraction`.
 Array-level recovery must leave finite placeholders at invalid padded points so
 the following stencil passes remain safe. Keep the hot-loop methods concrete and
-type-stable. See [Thermodynamics and transport](@ref) for the physical
+type-stable.
+
+Two methods carry an assumption about the model. The solver forms the
+constant-volume heat capacity from `cp_mix` and `eos_phi` as
+``c_v = c_p\varphi/(1+\varphi)``, which holds where
+``c_p - c_v = (\partial p/\partial T)_\rho/\rho``: for ideal and stiffened gases,
+and not in general. The value sets the thermal time-step rate and the heat
+capacity of [`ImplicitConduction`](@ref), so a model outside that relation gets an
+approximate step limit and an inconsistent implicit stage. `species_enthalpy`
+receives the temperature alone, so a pressure-dependent partial enthalpy cannot
+be represented in the diffusive energy flux.
+
+See [Thermodynamics and transport](@ref) for the physical
 meaning of the derivatives, and [Supported combinations](@ref) for what a user
 EOS needs on a GPU.
 
@@ -142,6 +154,12 @@ Source objects extend [`add_source!`](@ref), which receives the solver state and
 adds its contribution to the RHS. Store source collections as tuples on
 `Problem` so setup and the RHS remain specialized. A source should be pure with
 respect to the state except for its intended RHS contribution.
+
+No source enters the time-step estimate. A source with a relaxation time shorter
+than the hydrodynamic step makes the explicit integrator unstable, or inaccurate
+well before that. For a linear decay rate ``\lambda`` the integrator is stable up to
+``\lambda\Delta t \approx 4.7``. Bound the step for a stiff source by lowering
+`Numerics(cfl = ...)`, and compare against a run at half the step.
 
 ## API stability
 

@@ -61,6 +61,11 @@ component layout.
 A custom method mutates only the rank-local interior of `dQ`, adds to the
 contributions present without overwriting them, and returns `dQ`. It may inspect `Q`
 and `solver`; any collective operation must be entered by every rank.
+
+No source enters the time-step estimate of [`run!`](@ref). The caller bounds the
+step of a stiff source through `Numerics(cfl = ...)`: for a linear decay rate λ
+the explicit integrator is stable up to λ dt of about 4.7, and accurate well below
+it.
 """
 function add_source!(source::ConstantBodyForce, solver, dQ, Q, t)
     decomp = solver.decomp

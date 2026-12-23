@@ -23,7 +23,9 @@
 #   6. a sentence of a reference file carrying more than two numerals outside
 #      a table, a fenced block, a heading or an inline code span, citations
 #      excepted: a figure in a sentence is a measurement recited, and the
-#      prose states the finding in words while the figures sit in a table.
+#      prose states the finding in words while the figures sit in a table;
+#   7. a file under src/ without a row in the source map of DESIGN.md, or a
+#      row for a file that no longer exists.
 # The checks read the repository only, so the file runs without the package.
 #
 # Standalone: julia --project=. test/reference_tests.jl
@@ -307,6 +309,18 @@ function numeral_sentences()
     return out
 end
 
+# The files under src/ and the rows of DESIGN.md's source map, compared both
+# ways: (files without a row, rows without a file).
+function source_map_gaps()
+    design = read(joinpath(REFERENCE, "DESIGN.md"), String)
+    rows = Set(String(m.captures[1]) for m in eachmatch(r"^\| `(src/[^`]+\.jl)`"m, design))
+    files = Set{String}()
+    for (dir, _, names) in walkdir(joinpath(ROOT, "src")), f in names
+        endswith(f, ".jl") && push!(files, rel(joinpath(dir, f)))
+    end
+    return sort(collect(setdiff(files, rows))), sort(collect(setdiff(rows, files)))
+end
+
 end # module ReferenceLayout
 
 @testset "reference layout" begin
@@ -347,4 +361,14 @@ end # module ReferenceLayout
         @warn "figures recited in prose: $line"
     end
     @test isempty(recited)
+
+    unlisted, stale = RL.source_map_gaps()
+    for file in unlisted
+        @warn "no row in DESIGN.md's source map: $file"
+    end
+    for file in stale
+        @warn "DESIGN.md's source map lists a file that does not exist: $file"
+    end
+    @test isempty(unlisted)
+    @test isempty(stale)
 end

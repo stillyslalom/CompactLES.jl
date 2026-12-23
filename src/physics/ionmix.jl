@@ -582,6 +582,14 @@ thermodynamic consistency relation `rho² ∂e/∂rho = p - T ∂p/∂T` between
 nodes, which holds exactly only when both derive from one interpolated free
 energy; the table carries none.
 
+A field that varies as a power of `T_ion` or `rho` is convex in the logarithms, so
+the interpolant overestimates it between nodes, by an error of second order in
+the logarithmic spacing. The pressure of an ideal gas comes out several percent
+high mid-cell on a table of a few nodes per decade. A sound speed formed from the
+derivatives has a larger error and jumps across cell edges. Use a finer table
+where this matters, or a [`SesameTable`](@ref) with
+`interpolation = :free_energy`.
+
 Outside the table's axes the edge cell is extended linearly in the logarithms,
 never clamped, and the point is reported. `extrapolate = :missing` (the
 default) reports it as `TABLE_OUT_OF_DOMAIN`; `:linear` reports it as

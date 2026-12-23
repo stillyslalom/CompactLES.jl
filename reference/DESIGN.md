@@ -96,15 +96,19 @@ construction and time integration, and `io/` the output.
 | `src/core/kernels_banded.jl`   | `BandedCompactScheme`, the C10 pentadiagonal preset, and the d8 ring detector |
 | `src/physics/physics.jl`          | EOS abstraction, `IdealMixture`, `ConstantTransport`, `primitives!` |
 | `src/physics/nasa9_data.jl`       | Reader for the fixed-column NASA CEA thermodynamic database bundled in `data/` |
+| `src/physics/eos_tables.jl`       | The `EOSTables` submodule, which holds the two table readers below |
+| `src/physics/ionmix.jl`           | IONMIX4 and IONMIX6 reader and writer, and the bilinear table lookup |
+| `src/physics/sesame.jl`           | SESAME ASCII 2 reader and writer, and the free-energy interpolant |
 | `src/physics/transport.jl`        | CEA transport reader, mixture properties, binary diffusion model, and shared pointwise transport dispatch |
-| `src/physics/transport_domain.jl` | Collective neutral-diffusion domain preflight and parent-level failure propagation support |
+| `src/physics/neutral_diffusion_data.jl` | The neutral binary-diffusion correlations and measurements, and the builder of a `BinaryDiffusionPolynomial` from them |
 | `src/physics/ion_transport.jl`    | Standalone fully ionized isotope interdiffusion reference; the state/flux and cold-to-warm design is in [TRANSPORT.md](TRANSPORT.md) |
 | `src/physics/equations.jl`        | `EquationSet`, conserved layout, names, and fold parity rules |
 | `src/physics/boundary.jl`         | `BoundaryCondition` types, wall enforcement, `apply_bcs!` |
 | `src/core/operators.jl`        | `DirPlan`: bind a scheme to a dimension; line fill, distributed solve, scatter |
-| `src/core/operators_banded.jl` | `BandPlan`: the banded counterpart |
 | `src/core/staggered.jl`        | `StaggeredPlan`: the staggered compact derivatives between nodes and midpoints and the midpoint interpolation, with the wall mirror and the half-offset folds; `StaggeredPair`, their paired-fold form; `StaggeredDiffusion`, the implicit diffusion operator of [IMPLICIT.md](IMPLICIT.md) on the solver's metric |
 | `src/solver/implicit.jl`         | `DiffusionStage`: the implicit stage `(I − γΔt L) T = r` on one patch, solved by conjugate gradients (GMRES at the axis and poles) preconditioned by a multigrid V-cycle on the second-order operator; `VariableLines`, its distributed tridiagonal lines with per-line coefficients |
+| `src/solver/imex.jl`             | `ImplicitConduction`, the additive Runge–Kutta tableau and its error estimate, and the per-patch implicit integrator |
+| `src/core/operators_banded.jl` | `BandPlan`: the banded counterpart |
 | `src/core/lines_device.jl`     | `DevicePlan`: the device mirror of a plan, one thread per line, reduced interface stage on the host |
 | `src/amr/transfer.jl`         | AMR level-transfer operators: the invertible 3:1 compact filter pair and its conditioning |
 | `src/core/metric.jl`           | Cartesian/cylindrical/spherical metrics, stretch mappings, curvature corrections, momentum sources, the gradient form of the radial and polar pressure terms |
@@ -113,35 +117,55 @@ construction and time integration, and `io/` the output.
 | `src/physics/artificial.jl`       | Cook artificial μ\*, β\*, κ\*, D\* from δ⁴ or compact-d8 sensors |
 | `src/solver/stepcontrol.jl`      | `StepControl`: timestep floors, prediction, and rollback-and-retry recovery |
 | `src/physics/sources.jl`          | Inferable tuple source interface and `ConstantBodyForce` |
+| `src/physics/ablation.jl`         | `AblationDrive`: the x-ray ablation drive, a rocket closure applied at the ablator's outer surface |
+| `src/physics/ablation_bins.jl`    | The transverse bins an `AblationDrive` finds its surface in |
+| `src/core/precision.jl`           | The element type of the state and its conversion of the operators, models and boundary conditions |
 | `src/amr/reflux_types.jl`     | `RefluxCapture`, a patch's side of a coarse–fine junction |
 | `src/amr/patches.jl`          | `Patch` (per-patch state), `PatchSolver`, slab layout, interface ghost exchange and shared-plane averaging |
 | `src/amr/levels_types.jl`     | Nested level refinement: the design, level and tile ownership, the transfer records |
 | `src/amr/levels_coupling.jl`  | The patch–parent coupling, the `Level` hierarchy, the tile lattice, levels on a boundary or a periodic seam |
 | `src/amr/levels_transfer.jl`  | Prolongation, shell imposition, restriction, the Hermite box of a subcycled run |
 | `src/amr/regrid_types.jl`     | `LatticeCosts` and `RegridSpec` |
+| `src/solver/positivity_types.jl` | The positivity limiter's per-patch storage and its solver-wide bounds |
 | `src/solver/solver.jl`           | `Solver` container, property forwarding, index maps, state readers, `allocate_state` |
 | `src/solver/construction.jl`     | `Solver` construction: validation, plans, root patch, refined levels and tiles |
 | `src/solver/rhs.jl`              | Flux assembly, the conservative NS RHS |
+| `src/amr/level_sensors.jl`      | The artificial coefficients of a tiled level, computed over the level as one field |
+| `src/solver/pointwise_callbacks.jl` | The interface of user point callbacks: `point_spacing`, their geometry argument and their wrappers |
+| `src/physics/transport_domain.jl` | Collective neutral-diffusion domain preflight and parent-level failure propagation support |
 | `src/physics/nscbc.jl`            | Navier–Stokes characteristic boundary conditions (NSCBC): subsonic outflow and inflow |
 | `src/io/io.jl`               | Per-rank checkpoint/restart, parallel VTK output |
 | `src/io/hdf5.jl`             | `BlockRegion` and the shared-file HDF5 interface; the writer itself is the `ext/` extension |
 | `src/solver/callbacks.jl`        | Step-boundary callbacks: the `AtTime` / `EveryTime` / `EveryStep` / `WhenState` / `BeforeWallLimit` triggers and their effects |
 | `src/solver/timestep_rk.jl`      | RK45, the per-level phases, subcycling, CFL timestep, per-step filtering |
 | `src/solver/runloop.jl`          | The `run!` loop, the priming of its first step, rollback, `mpi_main` |
+| `src/solver/imex_step.jl`        | The step of an `ImplicitConduction` run: stages, error control, local retries |
+| `src/solver/positivity_setup.jl` | The positivity limiter: the method, its face relations and its allocation |
+| `src/solver/positivity_step.jl`  | The limiter in the step: the bounds of a run, the limited stage and filter pass |
+| `src/solver/positivity_kernels.jl` | The limiter's per-point bodies |
+| `src/amr/reflux.jl`           | The conservative coarse–fine coupling: junction face fluxes, the conserved quadrature's correction, the gated correction |
 | `src/amr/regrid_tagging.jl`   | The tag criteria and the box regrid |
 | `src/amr/regrid_lattice.jl`   | The tile lattice of a regrid and its cost model |
 | `src/amr/regrid_swap.jl`      | Tile carry and migration, the tiled regrid, the regrid of a deeper hierarchy |
+| `src/amr/amr_frontend.jl`     | `AMR`, the refinement configuration of `Numerics` |
+| `src/io/io_levels.jl`        | The hierarchy record of a refined checkpoint and its restoration |
 | `src/solver/diagnostics.jl`      | Volume and plane reductions, and the variable-density mixing diagnostics built on them |
+| `src/solver/incompressible.jl`   | The `Incompressible` submodule ([INCOMPRESSIBLE.md](INCOMPRESSIBLE.md)) |
 | `src/solver/ledger.jl`           | The budget ledger: composite conserved integrals attributed to the mechanism that changed them |
-| `src/amr/reflux.jl`           | The conservative coarse–fine coupling: junction face fluxes, the conserved quadrature's correction, the gated correction |
 | `src/io/viz.jl`              | Geometry-aware extraction of report fields (`line_profile`, `field_slice`) and the Makie plotting interface |
 | `src/solver/problem.jl`          | Frontend: `Prim`, `Problem`, `Numerics`, `setup`, initialization |
+| `src/solver/phases.jl`           | `setup(solver, Q; ...)`: a run continued under changed conditions, sources, transport or numerics |
+| `src/solver/presets.jl`          | The `Presets` submodule: `Numerics` keywords per regime |
+| `src/physics/thermo_states.jl`    | Shock and interface states for initial and inflow conditions, and `TurbulentInflow` |
+| `src/solver/regions.jl`          | The `Regions` submodule: shapes for initial states and refinement |
 | `src/core/scriptargs.jl`       | `script_args`: `ARGS` parsing for the scripts in `bench/` and at the repo root |
 | `src/io/display.jl`          | Concise `show` methods for `Solver`, `Problem`, `Numerics`, and the `(solver, Q)` pair |
+| `src/precompile.jl`           | The precompilation workload |
 
-The table follows the include order in `CompactLES.jl`, which is bottom-up:
-low-level solvers first, then operators, then physics, then the RHS and frontend
-that compose them.
+The table follows the include order in `CompactLES.jl`. A file precedes the
+files that need its definitions, so the directories interleave: the line
+solvers, the models, the operators, the refinement types, the solver, and then
+the step, the output and the frontend.
 
 ## The frontend/backend split
 

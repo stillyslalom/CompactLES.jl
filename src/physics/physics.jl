@@ -363,7 +363,9 @@ Mixture constant-volume heat capacity from the stored primitives, through the
 EOS contract: `eos_phi` is cv_m/R_m and cp_m = cv_m + R_m, so
 cv_m = cp_m φ/(1 + φ). The explicit thermal-diffusion limit of `compute_dt`
 needs κ/(ρ cv), the diffusivity of the internal-energy equation, and this is
-the one place it is formed.
+the one place it is formed. The implicit conduction reads its heat capacity here
+too. The relation holds where cp − cv = (∂p/∂T)_ρ/ρ, as for the ideal mixture
+and the stiffened gas; a general equation of state does not satisfy it.
 """
 @inline function mixture_cv(eos, ρ, p, T_ion, cp_mix)
     φ = eos_phi(eos, ρ, p, T_ion, cp_mix)

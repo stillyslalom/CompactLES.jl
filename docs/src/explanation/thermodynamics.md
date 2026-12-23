@@ -158,10 +158,27 @@ builder takes a `source` preference list and never estimates a pair no
 source carries; [`neutral_binary_sources`](@ref) reports the choice per
 pair. Pass the result as `CeaTransport(eos; diffusion=:mixture_averaged,
 binary_diffusion=model)`, with the exact EOS species order; every species
-also needs its own CEA viscosity and conductivity record. Thus the standalone
-HD and tritiated molecular coefficients do not by themselves provide complete
-solver transport. The polynomial does not supply atomic H/D/T or ionized-plasma transport, which needs coupled
-driving forces and field closure rather than scalar binary diffusivities.
+also needs its own CEA viscosity and conductivity record.
+
+Species are matched by exact name between the EOS, the CEA transport database
+and the diffusion source, which leaves three gaps in the bundled data:
+
+- No Song–Wang pair can enter a `CeaTransport` directly. The CEA database has no
+  viscosity and conductivity record for HD, HT, DT or T2, and the paper's `3He`
+  and `4He` are not the EOS name `He`. H2-D2 is the hydrogen pair that does
+  work, from Marrero and Mason.
+- Marrero and Mason write `air`, and the thermodynamic database writes `Air`,
+  which has no CEA transport record. Represent air by its N2 and O2.
+- The SF6 fits with N2, Ar, air and CO2 begin at 328 K, so a room-temperature
+  mixture of SF6 with any of them is rejected as outside the range.
+
+To use a fit under another name, construct a
+[`BinaryDiffusionPolynomial`](@ref) with the EOS names and the coefficients of the
+source pair; a species without a CEA record needs a different transport model.
+
+The polynomial does not supply atomic H/D/T or ionized-plasma transport, which
+needs coupled driving forces and field closure rather than scalar binary
+diffusivities.
 
 Polynomial diffusion uses strict source ranges, including pairs whose species
 are locally absent. The solver checks temperature, pressure, coefficient
@@ -198,9 +215,7 @@ contributions; the thermal stability rate uses ``c_v``, while unity Lewis uses
 [`ConstantTransport`](@ref) uses the same molecular diffusivity
 `mu0 / (rho * Sc)` for every species. [`CeaTransport`](@ref) offers a unity-Lewis
 fallback or species-specific mixture-averaged diffusivities from supplied
-binary data. Artificial diffusivity may differ by species because each mass
-fraction has its own sensor.
-The correction-velocity flux
+binary data. The correction-velocity flux
 
 ```math
 \boldsymbol{J}_k=-\rho D_k\nabla Y_k
@@ -209,6 +224,12 @@ The correction-velocity flux
 
 enforces zero total diffusive mass flux. The energy flux includes species
 enthalpy transport `sum(h_k J_k)`.
+
+The artificial species diffusivity takes this form, one diffusivity per species
+from its own sensor, only under `species_flux = :fickian`. By default one
+artificial diffusivity shared by every species acts on the partial densities,
+its fluxes do not sum to zero, and each species carries its internal energy; see
+[Molecular and artificial transport](@ref).
 
 ## Extension contract
 

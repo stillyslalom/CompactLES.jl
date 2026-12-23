@@ -114,8 +114,9 @@ dilatational motion wherever marginally resolved vortices are present.
   with `C_Y` the bound that raises it wherever a mass fraction leaves
   `[0, 1]` by more than `Y_tolerance`.
 
-The resulting fields `mu_art`, `beta_art`, `kappa_art`, and `D_art` enter the
-same stress, heat, and species fluxes as molecular transport. Setting
+The resulting fields `mu_art`, `beta_art` and `kappa_art` enter the same stress
+and heat fluxes as molecular transport. `D_art` enters a species flux of its
+own form, described next. Setting
 `enabled=false` skips their construction.
 
 ### Three forms of the species channel

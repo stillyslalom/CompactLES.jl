@@ -767,7 +767,11 @@ end
 Favre-averaged turbulent kinetic energy ⟨ρ|u − ũ|²⟩ / (2⟨ρ⟩) as a profile along
 `dim`, where ũ is the Favre (density-weighted) plane mean. Subtracting the plane
 mean removes the bulk translation of the interface and retains velocity
-fluctuations associated with the instability. The profile has length
+fluctuations associated with the instability. The means are taken of the stored
+velocity components, which on a cylindrical or spherical grid are the components
+along the local basis vectors. A uniform translation across the axis varies with
+θ in those components, so an average that includes θ counts it as turbulence.
+The profile has length
 `n_global[dim]` and is the same on every rank. Every rank in the plane-average
 communicators must call this function.
 
@@ -875,6 +879,9 @@ Volume-averaged resolved dissipation ⟨τ_ij ∂u_i/∂x_j⟩ / ⟨ρ⟩, with 
 the total viscosity: local molecular μ plus the artificial μ\\* and β\\*. The
 artificial terms represent the subgrid model in this scheme and can dominate
 the energy sink at a shock; they are therefore included in the reported rate.
+The dissipation of the state filter is not included. It acts between steps, has no
+stress, and on a coarse grid is often the largest sink, so the decay of the
+kinetic energy can exceed the reported rate by a wide margin.
 
 Calls `compute_primitives_and_gradients!` and `compute_artificial!`, so
 the result is independent of the current RK stage. This requires one additional

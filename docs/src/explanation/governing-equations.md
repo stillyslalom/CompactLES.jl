@@ -119,10 +119,27 @@ cannot create or destroy mixture mass. The enthalpy carried by that diffusion,
 ``\sum_k h_k\boldsymbol{J}_k`` with ``h_k`` the partial specific enthalpy of
 species ``k``, is included in the energy equation above.
 
-Artificial shear viscosity, bulk viscosity, conductivity, and species
-diffusivity add to their molecular counterparts near under-resolved gradients.
-They are numerical regularization, not constitutive properties of the fluid;
-see [Filtering and artificial properties](@ref).
+Artificial shear viscosity, bulk viscosity and conductivity add to their
+molecular counterparts near under-resolved gradients. They are numerical
+regularization, not constitutive properties of the fluid. The artificial species
+flux has a form of its own. The default,
+`ArtificialProperties(species_flux = :partial_density)`, diffuses the partial
+densities with one coefficient ``D_b`` shared by every species,
+
+```math
+\boldsymbol{J}^*_k = -D_b\nabla(\rho Y_k),
+```
+
+and its sum ``\boldsymbol{J}^* = \sum_k\boldsymbol{J}^*_k = -D_b\nabla\rho`` is
+not zero: this channel moves mixture mass, conservatively. The momentum flux
+gains ``\boldsymbol{J}^*\otimes\boldsymbol{u}`` and the energy flux
+``\tfrac12|\boldsymbol{u}|^2\boldsymbol{J}^* + \sum_k e_k\boldsymbol{J}^*_k``, which
+carries the partial internal energies ``e_k`` where the molecular channel carries
+enthalpies. The statement ``\sum_k\boldsymbol{J}_k = 0`` therefore holds for the
+molecular flux and for the alternative `species_flux = :fickian`, whose artificial
+diffusivity enters the corrected Fickian form above. A third form, `:bulk`,
+diffuses every conserved variable. See
+[Filtering and artificial properties](@ref).
 
 ## Impermeable wall fluxes
 
