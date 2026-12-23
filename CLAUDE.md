@@ -63,9 +63,14 @@ recorded in the repository. `test/reference_tests.jl` enforces the layout.
 
 ## The gate
 
-Before committing, run the checks the change requires; take the union for a
+Before pushing, run the checks the change requires; take the union for a
 mixed change and the full gate when the impact is unclear. Report what ran,
 any baseline change, and any required coverage that was unavailable.
+
+**A group of commits may share one gate.** Each commit of the group runs the test
+files that cover its change. The checks required by the union of the group run
+once at its tip, before the push. A group moves stored references for at most
+one reason, so that a moved digit can be traced to a commit by bisection.
 
 | change | checks |
 |---|---|
@@ -214,7 +219,8 @@ The 1-D cases run single-threaded by design.
 - Run artifacts (`*.dat`, `*.vtr`, `*.pvtr`, `*.ckpt`, `*.cov`) are gitignored;
   prefer `git add <paths>` after running examples.
 - **Commit to `main`.** This is a single-maintainer repository: create no branch
-  unless asked, commit only when asked, and first complete the gate.
+  unless asked, commit only when asked, and complete the gate before the push
+  (one gate may cover a group of commits; see "The gate").
 - A roadmap item is deleted by the commit that closes it; that commit's message
   is the record.
 
