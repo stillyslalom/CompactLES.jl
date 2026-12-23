@@ -84,7 +84,9 @@ julia --project=. -O1 test/runtests.jl   # compile-bound; see the note there
 julia --project=. test/convergence.jl
 julia --project=. test/validation.jl
 "$MPIEXEC" -n 2 julia --project=. -t 1 test/mpi_tests.jl
-"$MPIEXEC" -n 8 julia --project=. -t 1 test/mpi_tests.jl rank_shape=true
+# more ranks than cores: a waiting rank sleeps instead of spinning (MPICH)
+MPIR_CVAR_ENABLE_HEAVY_YIELD=1 "$MPIEXEC" -n 8 julia --project=. -t 1 \
+    test/mpi_tests.jl rank_shape=true
 ```
 
 The full gate replaces the two MPI lines with the full suite at 2, 4 and 8

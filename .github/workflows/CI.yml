@@ -229,8 +229,16 @@ jobs:
       # that the deepest level sits on a subset of the ranks applies from
       # four ranks, and eight add no path to it. `-t 1` because a rank must
       # not also fan out over threads it does not have.
+      #
+      # MPIR_CVAR_ENABLE_HEAVY_YIELD makes a waiting rank sleep between polls
+      # instead of calling sched_yield, so that the scheduler gives its core
+      # to a rank with work. It is for an oversubscribed launch only: where
+      # each rank has a core the sleep adds latency, so the two-rank job
+      # leaves it unset.
       - name: Run rank-shape phases at 8 ranks
         shell: julia --project=. --color=yes {0}
+        env:
+          MPIR_CVAR_ENABLE_HEAVY_YIELD: "1"
         run: |
           using MPI, Printf
           MPI.mpiexec() do mpiexec
