@@ -93,19 +93,22 @@ stage is the kinematic pressure at the stage time, to the order of the
 scheme. Since the projection is exact, the divergence of the state is held
 at the tolerance of the solve and does not accumulate truncation error.
 
-The pressure equation is singular, its null space the constants, on a
-periodic or wall-bounded domain. The right-hand side has zero weighted sum
-by the adjoint identity `W_n G = −D_sᵀ W_m` of the staggered operators,
-which holds on periodic lines and through the wall mirror; its round-off
-mean is removed before the solve. The solve is the stage's conjugate
-gradient iteration at zero capacity, preconditioned by the multigrid cycle
-on the second-order operator, whose coarsest level carries a rank-one term
-that makes it definite and returns the solution of zero sum. The tolerance is
-relative to the larger of the divergence and the divergence scale `‖N‖/h`
-of the field being projected, so a field already divergence free is not
-iterated against its own round-off. Each stage's projection also removes
-the divergence the state carries, at the rate of the reciprocal step: the
-residual of every earlier solve then decays instead of accumulating over
+The pressure equation is singular, its null space the constants, on a periodic
+or wall-bounded domain. The right-hand side has zero weighted sum by the
+adjoint identity `W_n G = −D_sᵀ W_m` of the staggered operators, which holds
+on periodic lines and through the wall mirror; its round-off mean is removed
+before the solve, and in single precision or between no-slip walls the
+round-off sum of the residual is removed in every iteration, since the
+iteration amplifies it. The solve is the stage's conjugate gradient iteration at
+zero capacity, preconditioned by the multigrid cycle on the second-order
+operator, whose coarsest level carries a rank-one term that makes it definite
+and returns the solution of zero sum. The tolerance is relative to the larger
+of the divergence and the divergence scale `‖N‖/h` of the field being
+projected, so a field already divergence free is not iterated against its own
+round-off, and its default is held above the round-off of a divergence on the
+grid, which decides it in single precision. Each stage's projection also
+removes the divergence the state carries, at the rate of the reciprocal step:
+the residual of every earlier solve then decays instead of accumulating over
 the steps, and the term vanishes on a divergence-free state. The multigrid
 hierarchy of the singular operator keeps two nodes per dimension on its
 coarsest levels, since a line with one transverse aggregate and no mass

@@ -119,6 +119,45 @@ end
         form === :skew ? (@test work < 1e-12) : (@test work > 1e-8)
     end
 
+    # Ten steps of 0.1 accumulate to a rounding short of 1: the last one is
+    # stretched onto the endpoint rather than followed by a step of 1e-16,
+    # which would leave the pressure round-off.
+    s = INC.IncompressibleSolver((16, 16, 1); lengths=(2π, 2π, 1.0), nu=0.1,
+                                 comm=MPI.COMM_SELF)
+    vortex(x, y, z) = (sin(x) * cos(y), -cos(x) * sin(y), 0.0)
+    INC.set_velocity!(s, vortex)
+    CL.run!(s; t_end=1.0, dt=0.1)
+    @test s.step == 10 && s.t == 1.0
+    @test maximum(abs(s.phi[I] - (cos(2x) + cos(2y)) * exp(-0.4) / 4)
+                  for I in CL.interior(s.decomp)
+                  for (x, y, _) in (INC._position(s, I, 0),)) < 1e-3
+
+    # The default pressure tolerance is one the element type reaches. Between
+    # closed walls it is reached only because the round-off sum of the residual,
+    # which the singular operator cannot reduce, is removed in every iteration.
+    single(n; kwargs...) = INC.set_velocity!(
+        INC.IncompressibleSolver((n, n, 1); nu=0.1, T=Float32,
+                                 comm=MPI.COMM_SELF, kwargs...), vortex)
+    for n in (16, 64)
+        s = single(n)
+        for _ in 1:4
+            CL.step!(s, 0.01)
+        end
+        @test INC.max_divergence(s) < 1e-4
+    end
+    s = single(17; lengths=(π, π, 1.0), periodic=(false, false, true), walls=:noslip)
+    CL.step!(s, 0.01)
+    @test INC.max_divergence(s) < 1e-5
+    # A zero tolerance runs the solve into breakdown, where the curvature
+    # vanishes and the iteration ends with its last finite residual.
+    message = try
+        CL.step!(single(16; rtol=0), 0.01)
+        ""
+    catch err
+        sprint(showerror, err)
+    end
+    @test occursin("Float32", message) && !occursin("NaN", message)
+
     @test_throws ArgumentError INC.IncompressibleSolver((16, 1, 1); comm=MPI.COMM_SELF)
     @test_throws ArgumentError INC.IncompressibleSolver((16, 16, 1); walls=:open,
                                                         comm=MPI.COMM_SELF)

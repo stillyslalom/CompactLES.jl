@@ -621,6 +621,7 @@ struct DiffusionStage{T}
     wall::NTuple{3,NTuple{2,Bool}}      # this rank owns a wall end (lo, hi)
     dirichlet::Array{Bool,3}            # the wall nodes of an odd temperature
     face_floor::T                       # least face factor of the preconditioner
+    deflation::T                        # 1/ΣV where CG removes a residual's sum, or 0
     applied::Array{T,3}
     weighted_rhs::Array{T,3}
     residual::Array{T,3}
@@ -688,16 +689,23 @@ function DiffusionStage(decomp::Decomp{T}, h; parity::Int=1, singular::Bool=fals
     # A decoupled node would leave the relaxation's line singular, so the
     # preconditioner alone keeps a weak conductance there. Its size enters
     # the iteration count and not the solution.
+    #
+    # The residual of the singular system has zero sum up to round-off, whose
+    # share the iteration amplifies (`_deflate!`). In double precision between
+    # free faces it stays orders of magnitude below any tolerance in use, and
+    # those solves are left without the removal.
     return _diffusion_stage(decomp, dims, ops, parity, true, h, wall, nothing,
                             (false, false, false); keep_two=singular,
-                            face_floor=faces === nothing ? zero(T) : T(1) / 1000)
+                            face_floor=faces === nothing ? zero(T) : T(1) / 1000,
+                            deflate=singular && (faces !== nothing ||
+                                                 eps(T) > eps(Float64)))
 end
 
 # The shared construction: `inv_J` is `nothing` on a unit metric, `last` the
 # dimensions coarsened last and `keep_two` the singular rule (`_stage_levels`).
 function _diffusion_stage(decomp::Decomp{T}, dims, ops, parity, symmetric, h, wall,
                           inv_J, last; keep_two::Bool=false,
-                          face_floor::T=zero(T)) where {T}
+                          face_floor::T=zero(T), deflate::Bool=false) where {T}
     node_weight = ntuple(3) do k
         w = fill(T(h[k]), decomp.n_local[k])
         wall[k][1] && (w[1] /= 2)
@@ -721,11 +729,13 @@ function _diffusion_stage(decomp::Decomp{T}, dims, ops, parity, symmetric, h, wa
     levels = _stage_levels(decomp, last; keep_two=keep_two)
     coarse = CoarseSolve{T}(levels[end], decomp)
     restart = symmetric ? 0 : STAGE_RESTART
+    deflation = deflate ? inv(MPI.Allreduce(sum(volume), +, decomp.comm)) : zero(T)
     inverse_volume = field(decomp)
     inverse_volume[interior(decomp)] .= inv.(volume[interior(decomp)])
     DiffusionStage(decomp, dims, ops, parity, symmetric, ntuple(k -> T(h[k]), 3), volume,
                    inverse_volume, node_weight, wall,
-                   Array(dirichlet), face_floor, field(decomp), field(decomp), field(decomp),
+                   Array(dirichlet), face_floor, deflation,
+                   field(decomp), field(decomp), field(decomp),
                    field(decomp), field(decomp), field(decomp),
                    [field(decomp) for _ in 1:(symmetric ? 0 : restart + 1)],
                    zeros(T, restart + 1, restart), zeros(T, 2, restart),
@@ -998,11 +1008,32 @@ function solve_stage!(T_ion, stage::DiffusionStage{T}, rhs, kappa, gamma_dt;
                       _gmres!(T_ion, stage, b, kappa, T(rtol) * bnorm, maxiter, bnorm)
 end
 
+# Remove from the residual of the singular system its component along the null
+# space, the constants: a vector in the range of the operator has zero sum.
+# Round-off leaves a sum that the operator cannot reduce and that the
+# preconditioner, definite through its rank-one term, returns as a constant
+# in the search direction. In Float32 that constant comes to dominate the
+# direction, and the residual grows from within a few times the tolerance.
+function _deflate!(r, stage::DiffusionStage{T}) where {T}
+    iszero(stage.deflation) && return r
+    total = MPI.Allreduce(sum(view(r, interior(stage.decomp))), +, stage.decomp.comm)
+    r .-= (stage.deflation * total) .* stage.volume
+    return r
+end
+
+# Preconditioned conjugate gradients on the weighted system. The operator is
+# positive definite (semidefinite at zero capacity, on a consistent
+# right-hand side), so a search direction of vanished, negative or non-finite
+# curvature means that the residual has reached the round-off of the system
+# above `tol`, or that the data are not finite. The iteration then returns
+# unconverged with the last finite residual, on every rank, the values being
+# reduced.
 function _pcg!(x, stage::DiffusionStage{T}, b, kappa, tol, maxiter, bnorm) where {T}
     decomp = stage.decomp
     r, z, p, q = stage.residual, stage.precond, stage.direction, stage.product
     _apply_weighted!(q, stage, x, kappa)
     r .= b .- q
+    _deflate!(r, stage)
     rnorm = sqrt(_global_dot(r, r, stage))
     rnorm <= tol && return (converged=true, iterations=0, residual=rnorm / bnorm)
     _precondition!(z, stage, r)
@@ -1010,14 +1041,20 @@ function _pcg!(x, stage::DiffusionStage{T}, b, kappa, tol, maxiter, bnorm) where
     ρ = _global_dot(r, z, decomp)
     for it in 1:maxiter
         _apply_weighted!(q, stage, p, kappa)
-        α = ρ / _global_dot(p, q, decomp)
+        curvature = _global_dot(p, q, decomp)
+        isfinite(curvature) && curvature > 0 ||
+            return (converged=false, iterations=it - 1, residual=rnorm / bnorm)
+        α = ρ / curvature
         x .+= α .* p
         r .-= α .* q
+        _deflate!(r, stage)
         _precondition!(z, stage, r)
         stage.dots[1] = _local_dot(r, z, decomp)
         stage.dots[2] = _local_dot(r, r, stage)
         MPI.Allreduce!(view(stage.dots, 1:2), +, decomp.comm)
         ρnew, rr = stage.dots[1], stage.dots[2]
+        isfinite(rr) && isfinite(ρnew) ||
+            return (converged=false, iterations=it, residual=rnorm / bnorm)
         rnorm = sqrt(rr)
         rnorm <= tol && return (converged=true, iterations=it, residual=rnorm / bnorm)
         p .= z .+ (ρnew / ρ) .* p

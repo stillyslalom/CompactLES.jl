@@ -98,7 +98,7 @@ import ..CompactLES: step!, compute_dt, run!
 
 """
     IncompressibleSolver(n_global; lengths, periodic, nu=0, walls=:slip,
-                         convection=:skew, forcing=nothing, rtol=1e-12,
+                         convection=:skew, forcing=nothing, rtol=nothing,
                          maxiter=200, T=Float64, dims=nothing, comm=MPI.COMM_WORLD)
 
 A constant-density incompressible Navier–Stokes solver on a uniform
@@ -119,6 +119,12 @@ under-resolved scale. `forcing`, when given, is a function `(i, x, y, z, t)`
 returning the acceleration of component `i` at a point. Two or three active
 dimensions are supported, decomposed over the ranks of `comm` like any
 `Decomp`; storage is on the host.
+
+The pressure solve of every projection stops at `rtol` relative to the
+divergence scale of the projected field. The default is `1e-12`, held at or
+above the largest extent of `n_global` times the round-off of `T`, which the
+divergence of a field on that grid carries; in `Float32` that bound is the
+default.
 
 Set the initial velocity with `set_velocity!`, advance with `step!` or
 `run!`, and read `kinetic_energy`, `max_divergence` and the kinematic
@@ -163,7 +169,8 @@ function IncompressibleSolver(n_global::NTuple{3,Int};
                               periodic::NTuple{3,Bool}=(true, true, true),
                               nu::Real=0, walls::Symbol=:slip,
                               convection::Symbol=:skew, forcing=nothing,
-                              rtol::Real=1e-12, maxiter::Int=200, T::Type=Float64,
+                              rtol::Union{Nothing,Real}=nothing, maxiter::Int=200,
+                              T::Type=Float64,
                               dims=nothing, comm=MPI.COMM_WORLD)
     walls in (:slip, :noslip) || throw(ArgumentError(
         "walls must be :slip or :noslip, not :$walls"))
@@ -190,7 +197,9 @@ function IncompressibleSolver(n_global::NTuple{3,Int};
                          (f(), f(), f()), (f(), f(), f()), f(), f(), f(),
                          (f(), f(), f()), f(), unit, f(),
                          Dict{Tuple{Symbol,Int,Int},StaggeredPlan{T}}(), stage,
-                         T(rtol), maxiter, zero(T), 0, 0, 0)
+                         rtol === nothing ? max(T(1e-12), maximum(n_global) * eps(T)) :
+                                            T(rtol),
+                         maxiter, zero(T), 0, 0, 0)
 end
 
 # M_i on the points of velocity component `i`: zero on a wall of any other
@@ -408,7 +417,7 @@ function _project!(s::IncompressibleSolver{T}, F, rate=zero(T)) where {T}
                               maxiter=s.maxiter, capacity=s.capacity)
         result.converged || error("pressure solve did not converge in " *
                                   "$(result.iterations) iterations (residual " *
-                                  "$(result.residual))")
+                                  "$(result.residual), rtol = $(s.rtol) in $T)")
         s.iterations = result.iterations
         s.total_iterations += result.iterations
     end
@@ -494,13 +503,20 @@ function compute_dt(s::IncompressibleSolver{T}; cfl::Real=0.8) where {T}
 end
 
 # Advance to `t_end` at steps of `compute_dt` (or a fixed `dt`), at most
-# `nmax` of them, calling `callback(solver)` after each. Collective.
+# `nmax` of them, calling `callback(solver)` after each. The last step is
+# stretched onto `t_end` by up to √eps of itself, and the clock set there: an
+# accumulated time a rounding short of `t_end` would otherwise take a step of
+# that length, whose reciprocal multiplies the state's divergence in the
+# projection and leaves `phi` round-off. Collective.
 function run!(s::IncompressibleSolver{T}; t_end::Real, cfl::Real=0.8, dt=nothing,
               nmax::Int=typemax(Int), callback=nothing) where {T}
-    while s.t < t_end && s.step < nmax
+    tf = T(t_end)
+    while s.t < tf && s.step < nmax
         Δt = dt === nothing ? compute_dt(s; cfl=cfl) : T(dt)
-        Δt = min(Δt, T(t_end) - s.t)
-        step!(s, Δt)
+        remaining = tf - s.t
+        last = remaining <= Δt * (1 + sqrt(eps(T)))
+        step!(s, last ? remaining : Δt)
+        last && (s.t = tf)
         callback === nothing || callback(s)
     end
     return s
