@@ -524,7 +524,8 @@ function apply_along!(out, sp::StaggeredPair, f, decomp::Decomp)
 end
 
 """
-    StaggeredDiffusion(decomp, dim, h; parity=1, lo_fold=nothing, hi_fold=nothing)
+    StaggeredDiffusion(decomp, dim, h; parity=1, lo_fold=nothing, hi_fold=nothing,
+                       face=nothing)
     StaggeredDiffusion(solver, dim; parity=1)
 
 The conservative diffusion operator `J⁻¹ ∂(C κ ∂T)` along `dim` in its
@@ -537,7 +538,8 @@ coefficient is even. Applied by `staggered_diffusion!`.
 
 The first form is a uniform Cartesian line of spacing `h`, where `lo_fold`
 and `hi_fold` give the temperature's parity across a symmetry plane half a
-cell beyond an end, as in `plan_staggered`. The second takes the spacing,
+cell beyond an end, as in `plan_staggered`, and `face` a factor `C` of the
+caller's at the midpoints. The second takes the spacing,
 the metric, any stretching and the folds of dimension `dim` from a
 single-patch `solver` on host storage, for a scalar temperature; a paired
 fold makes each plan a `StaggeredPair`.
@@ -548,13 +550,13 @@ struct StaggeredDiffusion{P1,P2,P3,A,C,J}
     interpolate::P3
     flux::A
     kappa_mid::A
-    face::C               # J/h_d² at the midpoints, or nothing on a unit line
+    face::C               # C at the midpoints, or nothing on a unit line
     inv_J::J              # 1/J at the nodes, or nothing on a unit line
 end
 
 function StaggeredDiffusion(decomp::Decomp, dim::Int, h::Real; parity::Int=1,
                             lo_fold::Union{Nothing,Int}=nothing,
-                            hi_fold::Union{Nothing,Int}=nothing)
+                            hi_fold::Union{Nothing,Int}=nothing, face=nothing)
     neg(σ) = σ === nothing ? nothing : -σ
     even(σ) = σ === nothing ? nothing : 1
     StaggeredDiffusion(plan_staggered(decomp, :to_mid, dim, h; parity=parity,
@@ -563,7 +565,7 @@ function StaggeredDiffusion(decomp::Decomp, dim::Int, h::Real; parity::Int=1,
                                       lo_fold=neg(lo_fold), hi_fold=neg(hi_fold)),
                        plan_staggered(decomp, :interpolate, dim, h; parity=1,
                                       lo_fold=even(lo_fold), hi_fold=even(hi_fold)),
-                       field(decomp), field(decomp), nothing, nothing)
+                       field(decomp), field(decomp), face, nothing)
 end
 
 function StaggeredDiffusion(solver, dim::Int; parity::Int=1)

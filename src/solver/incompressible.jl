@@ -54,9 +54,22 @@
 # the staggered plans treat as mirror planes: the normal component is odd,
 # the pressure even, and a tangential component even at a slip wall and odd
 # at a no-slip wall. The slip wall is an exact symmetry of the equations, so
-# the mirror keeps the interior order there. A no-slip tangential velocity is
-# not odd about the wall (its second derivative carries the pressure
-# gradient), and the mirror is first order at the wall node.
+# the mirror keeps the interior order there. At a no-slip wall the tangential
+# components have points on the wall itself, where their velocity is zero.
+# The mirror makes the viscous and convective terms vanish there and leaves
+# the forcing and the pressure gradient, which would accelerate the wall
+# value, so these points are not unknowns: with M_i zero on the points of
+# component i on a no-slip wall of another dimension and one elsewhere, the
+# projection becomes
+#
+#     u ← M (u − D_s φ),   Σ_i G_i M_i D_s,i φ = Σ_i G_i M_i u_i,
+#
+# whose operator is symmetric and negative semidefinite like L, and which
+# leaves the wall velocity exactly zero and the divergence at the tolerance
+# of the solve. Zeroing the wall points after the unmasked projection would
+# leave the divergence of the wall nodes unbalanced. The tangential velocity
+# is not odd about the wall (its second normal derivative carries the
+# pressure gradient), so the solution is second order at the wall.
 #
 # Ranks. Every operator is a directional plan on the distributed line
 # solves, and the pressure solve is the collective conjugate-gradient
@@ -79,8 +92,8 @@ module Incompressible
 
 using MPI
 using ..CompactLES: Decomp, DiffusionStage, StaggeredPlan, plan_staggered, field,
-                    interior, at_hi_edge, apply_along!, exchange_dim!, solve_stage!,
-                    RKA, RKB, RKC, _ordered_max
+                    interior, at_lo_edge, at_hi_edge, apply_along!, exchange_dim!,
+                    solve_stage!, RKA, RKB, RKC, _ordered_max
 import ..CompactLES: step!, compute_dt, run!
 
 """
@@ -96,20 +109,22 @@ through the pressure solve of `DiffusionStage` at every stage of the
 low-storage Runge–Kutta step.
 
 A periodic dimension of length `L` holds `N` nodes at spacing `L/N` from
-zero; a closed one holds them at spacing `L/(N − 1)` with a wall through each
-end node, slip or no-slip by `walls` (`:slip` keeps the interior order, and
-`:noslip` is first order at the wall node). `nu` is the kinematic
-viscosity. `convection` is `:skew`, the skew-symmetric form, which does no
-work on the discrete kinetic energy, or `:divergence`, which conserves
-momentum and can feed energy into an under-resolved scale. `forcing`, when
-given, is a function `(i, x, y, z, t)` returning the acceleration of
-component `i` at a point. Two or three active
+zero; a closed one holds them at spacing `L/(N − 1)` with a wall through
+each end node, slip or no-slip by `walls`. `:slip` keeps the interior order;
+`:noslip` holds the tangential velocity on the wall at exactly zero and is
+second order. `nu` is the kinematic viscosity. `convection` is `:skew`, the
+skew-symmetric form, which does no work on the discrete kinetic energy, or
+`:divergence`, which conserves momentum and can feed energy into an
+under-resolved scale. `forcing`, when given, is a function `(i, x, y, z, t)`
+returning the acceleration of component `i` at a point. Two or three active
 dimensions are supported, decomposed over the ranks of `comm` like any
 `Decomp`; storage is on the host.
 
 Set the initial velocity with `set_velocity!`, advance with `step!` or
 `run!`, and read `kinetic_energy`, `max_divergence` and the kinematic
-pressure `solver.phi` of the last projection.
+pressure `solver.phi` of the last projection. Where two no-slip walls meet,
+no velocity point reads the pressure of the shared node, and `phi` there is
+extrapolated linearly from the nodes beside it.
 """
 mutable struct IncompressibleSolver{T,F}
     decomp::Decomp{T}
@@ -119,6 +134,8 @@ mutable struct IncompressibleSolver{T,F}
     dims::Vector{Int}
     nu::T
     noslip::Bool
+    mask::Union{Nothing,NTuple{3,Array{T,3}}}   # M_i, or nothing without such a wall
+    corners::Vector{NTuple{3,CartesianIndex{3}}}   # decoupled nodes (`_wall_corners`)
     skew::Bool                    # skew-symmetric convection, else divergence form
     forcing::F
     U::NTuple{3,Array{T,3}}       # component i at the midpoints along i
@@ -161,15 +178,51 @@ function IncompressibleSolver(n_global::NTuple{3,Int};
         T(lengths[d]) / (decomp.periodic[d] ? n_global[d] : n_global[d] - 1)
     end
     f() = field(decomp)
-    stage = DiffusionStage(decomp, h; parity=1, singular=true)
+    masked = walls === :noslip && any(d -> !decomp.periodic[d], active)
+    mask = masked ? ntuple(i -> _wall_mask(decomp, i), 3) : nothing
+    stage = DiffusionStage(decomp, h; parity=1, singular=true, faces=mask)
     unit = f(); unit .= one(T)
     IncompressibleSolver(decomp, n_global, ntuple(d -> T(lengths[d]), 3), h, active,
-                         T(nu), walls === :noslip, convection === :skew, forcing,
+                         T(nu), walls === :noslip, mask,
+                         masked ? _wall_corners(decomp) : NTuple{3,CartesianIndex{3}}[],
+                         convection === :skew, forcing,
                          (f(), f(), f()),
                          (f(), f(), f()), (f(), f(), f()), f(), f(), f(),
                          (f(), f(), f()), f(), unit, f(),
                          Dict{Tuple{Symbol,Int,Int},StaggeredPlan{T}}(), stage,
                          T(rtol), maxiter, zero(T), 0, 0, 0)
+end
+
+# M_i on the points of velocity component `i`: zero on a wall of any other
+# dimension, one elsewhere.
+function _wall_mask(decomp::Decomp{T}, i::Int) where {T}
+    mask = fill!(field(decomp), one(T))
+    for d in 1:3
+        d == i && continue
+        o = decomp.n_halo_d[d]
+        at_lo_edge(decomp, d) && (selectdim(mask, d, o + 1) .= 0)
+        at_hi_edge(decomp, d) && (selectdim(mask, d, o + decomp.n_local[d]) .= 0)
+    end
+    return mask
+end
+
+# The nodes of this rank on two walls or three, where every M_i beside the
+# node is zero and the pressure enters no equation, each with the unit steps
+# inward from two of its walls. Nodes on three walls come last, since their
+# neighbours are nodes on two.
+function _wall_corners(decomp::Decomp)
+    corners = NTuple{3,CartesianIndex{3}}[]
+    for walls in 2:3, I in interior(decomp)
+        steps = CartesianIndex{3}[]
+        for d in 1:3
+            o = decomp.n_halo_d[d]
+            inward = at_lo_edge(decomp, d) && I[d] == o + 1 ? 1 :
+                     at_hi_edge(decomp, d) && I[d] == o + decomp.n_local[d] ? -1 : 0
+            inward == 0 || push!(steps, CartesianIndex(ntuple(k -> k == d ? inward : 0, 3)))
+        end
+        length(steps) == walls && push!(corners, (I, steps[1], steps[2]))
+    end
+    return corners
 end
 
 # The plan of `op` along `d` for an input of parity `σ` at the walls; one
@@ -315,7 +368,8 @@ end
 _l2(s::IncompressibleSolver, f) = sqrt(_weighted_sum(s, f .^ 2))
 
 # F ← F − D_s φ with L φ = Σ_i G_i F_i + rate Σ_i G_i u_i, in place on the
-# midpoint fields `F`. With `rate` zero this is the projection. Given the
+# midpoint fields `F`, with F and D_s φ masked at a no-slip wall (header of
+# this file). With `rate` zero this is the projection. Given the
 # reciprocal of the step, F becomes the rate that also removes the state's
 # divergence over one step: the solve's residual and round-off then decay
 # instead of accumulating step by step, and the added term vanishes on a
@@ -324,6 +378,12 @@ _l2(s::IncompressibleSolver, f) = sqrt(_weighted_sum(s, f .^ 2))
 # F itself, ‖F‖/h, so that a field already divergence free to round-off is
 # not iterated against its own round-off. Collective.
 function _project!(s::IncompressibleSolver{T}, F, rate=zero(T)) where {T}
+    mask = s.mask
+    if mask !== nothing
+        for i in s.dims
+            F[i] .*= mask[i]
+        end
+    end
     if iszero(rate)
         div = _divergence!(s, F)
         s.rhs .= .-div
@@ -334,6 +394,10 @@ function _project!(s::IncompressibleSolver{T}, F, rate=zero(T)) where {T}
         s.rhs .-= div
     end
     _remove_mean!(s.rhs, s)
+    # The divergence of a decoupled node is zero, and its row takes no mean.
+    for (I, _, _) in s.corners
+        s.rhs[I] = 0
+    end
     dnorm = _l2(s, s.rhs)
     scale = sqrt(sum(_l2(s, F[i])^2 for i in s.dims)) / minimum(s.h[d] for d in s.dims)
     if iszero(dnorm)
@@ -348,9 +412,13 @@ function _project!(s::IncompressibleSolver{T}, F, rate=zero(T)) where {T}
         s.iterations = result.iterations
         s.total_iterations += result.iterations
     end
+    for (I, a, b) in s.corners
+        s.phi[I] = s.phi[I+a] + s.phi[I+b] - s.phi[I+a+b]
+    end
     _remove_mean!(s.phi, s)
     for i in s.dims
         _along!(s.work[1], s, :to_mid, i, 1, s.phi)
+        mask === nothing || (s.work[1] .*= mask[i])
         F[i] .-= s.work[1]
         _clear_dummy!(F[i], s, i)
     end

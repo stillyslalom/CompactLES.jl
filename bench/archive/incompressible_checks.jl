@@ -1,5 +1,5 @@
 # The two-dimensional checks of the incompressible solver
-# (src/incompressible.jl).
+# (src/solver/incompressible.jl).
 #
 #   part=order   The Taylor–Green vortex, an exact solution whose convective
 #                term is a pure gradient, periodic on [0, 2π)² and between
@@ -11,17 +11,24 @@
 #                over 50 steps at cfl 0.5, under both convective forms, on a
 #                periodic plane, a slip box, a no-slip box and a 3-D box with
 #                slip walls in z.
+#   part=walls   Between no-slip walls: plane Poiseuille flow from rest to
+#                t = 1 at ν = 1 under a unit body force, and a manufactured
+#                steady flow in a unit box at ν = 0.05 to t = 0.5, whose
+#                pressure cos πx cos πy has a gradient along every wall: the
+#                velocity errors and orders, the pressure error, the largest
+#                wall velocity, the divergence and the iterations per stage.
 #
 # Run from the checkout root:
 #   julia --project=. -t 1 bench/archive/incompressible_checks.jl part=order
 #   julia --project=. -t 1 bench/archive/incompressible_checks.jl part=energy
+#   julia --project=. -t 1 bench/archive/incompressible_checks.jl part=walls
 #
 # Keys: part (order), convection (skew; the order part's form), rtol (1e-12).
 
 using CompactLES, MPI, Printf
 
 const DEFAULTS = (part="order", convection=:skew, rtol=1e-12)
-const C = CompactLES
+const C = CompactLES.Incompressible
 
 function tgv(N; walls, convection, rtol, nu=0.1, t_end=1.0, cfl=0.2)
     L = walls ? π : 2π
@@ -91,10 +98,80 @@ function energy(opt)
     end
 end
 
+# The largest tangential velocity on the walls of a planar run, the entries of
+# the dummy midpoint slots included, which are zero.
+function wall_velocity(s)
+    worst = 0.0
+    for i in (1, 2)
+        d = 3 - i
+        s.decomp.periodic[d] && continue
+        for I in C.interior(s.decomp)
+            I[d] - s.decomp.n_halo_d[d] in (1, s.n_global[d]) &&
+                (worst = max(worst, abs(s.U[i][I])))
+        end
+    end
+    return worst
+end
+
+box_u(x, y) = π * sinpi(x)^2 * sinpi(2y)
+box_v(x, y) = -box_u(y, x)
+
+# The steady force of the box flow, (u·∇)u + ∇p − ν∇²u, of component 1. The
+# flow is antisymmetric under exchange of the axes, (u, v)(x, y) =
+# −(v, u)(y, x), and the pressure symmetric, so component 2 is the same
+# expression with the axes exchanged and the viscous term reversed.
+box_force(i, x, y, nu) = i == 1 ? box_force(x, y, nu) : box_force(y, x, -nu)
+function box_force(x, y, nu)
+    u, v = box_u(x, y), box_v(x, y)
+    ux = π^2 * sinpi(2x) * sinpi(2y)
+    uy = 2π^2 * sinpi(x)^2 * cospi(2y)
+    lap = 2π^3 * cospi(2x) * sinpi(2y) - 4π^3 * sinpi(x)^2 * sinpi(2y)
+    return u * ux + v * uy - π * sinpi(x) * cospi(y) - nu * lap
+end
+
+function walls(opt)
+    report(label, n, s, err, prev, perr) =
+        @printf("  %-11s N = %3d  u %.3e (%.2f)  p %.2e  wall %.1e  div %.1e  CG/stage %.1f\n",
+                label, n - 1, err, prev === nothing ? NaN : log2(prev / err), perr,
+                wall_velocity(s), C.max_divergence(s), s.total_iterations / (5s.step))
+    prev = nothing
+    for n in (9, 17, 33)
+        s = C.IncompressibleSolver((8, n, 1); lengths=(1.0, 1.0, 1.0), nu=1.0,
+                                   periodic=(true, false, true), walls=:noslip,
+                                   forcing=(i, x, y, z, t) -> i == 1 ? 1.0 : 0.0)
+        C.set_velocity!(s, (x, y, z) -> (0.0, 0.0, 0.0))
+        C.run!(s; t_end=1.0, cfl=1.0)
+        err = maximum(abs(s.U[1][I] - (y = C._position(s, I, 1)[2]; y * (1 - y) / 2))
+                      for I in C.interior(s.decomp))
+        report("Poiseuille", n, s, err, prev, NaN)
+        prev = err
+    end
+    prev = nothing
+    nu = 0.05
+    for n in (17, 33, 65)
+        s = C.IncompressibleSolver((n, n, 1); lengths=(1.0, 1.0, 1.0), nu=nu,
+                                   periodic=(false, false, true), walls=:noslip,
+                                   forcing=(i, x, y, z, t) ->
+                                       i == 3 ? 0.0 : box_force(i, x, y, nu))
+        C.set_velocity!(s, (x, y, z) -> (box_u(x, y), box_v(x, y), 0.0))
+        C.run!(s; t_end=0.5, cfl=0.9)
+        err = perr = 0.0
+        for I in C.interior(s.decomp)
+            x, y, _ = C._position(s, I, 1)
+            x < 1 && (err = max(err, abs(s.U[1][I] - box_u(x, y))))
+            x, y, _ = C._position(s, I, 0)
+            perr = max(perr, abs(s.phi[I] - cospi(x) * cospi(y)))
+        end
+        report("box", n, s, err, prev, perr)
+        prev = err
+    end
+end
+
 function main(opt)
     opt.part == "order" ? order(opt) :
     opt.part == "energy" ? energy(opt) :
-    throw(ArgumentError("part must be order or energy, not $(opt.part)"))
+    opt.part == "walls" ? walls(opt) :
+    throw(ArgumentError("part must be order, energy or walls, not $(opt.part)"))
 end
 
 const _opt = CompactLES.script_args(ARGS, DEFAULTS)

@@ -399,13 +399,14 @@ function test_imex_pair()
 end
 
 # ---------------------------------------------------------------------------
-# The incompressible solver (src/solver/incompressible.jl) decomposed against the
-# same run on COMM_SELF: a periodic plane split along x, a slip-walled box
-# split along y, and a no-slip channel and a three-dimensional box with slip
-# walls in z on the default process grid. The pressure solves stop at their
-# tolerance after different iteration counts on the two grids, since the
-# multigrid aggregates follow the blocks, so agreement is to that tolerance
-# and not bitwise.
+# The incompressible solver (src/solver/incompressible.jl) decomposed against
+# the same run on COMM_SELF: a periodic plane split along x, a slip-walled box
+# split along y, a no-slip channel, a duct with no-slip walls on two
+# dimensions, whose edges the pressure solve decouples, and a
+# three-dimensional box with slip walls in z on the default process grid. The
+# pressure solves stop at their tolerance after different iteration counts on
+# the two grids, since the multigrid aggregates follow the blocks, so
+# agreement is to that tolerance and not bitwise.
 function test_incompressible()
     section("incompressible solver: decomposed against undivided")
     u2(x, y, z) = (sin(x) * cos(y) + 0.1sin(2y), -cos(x) * sin(y) + 0.1cos(3x), 0.0)
@@ -416,6 +417,8 @@ function test_incompressible()
               (π, π, 1.0), :slip, splitdims(2), u2),
              ("no-slip channel", (SPLITN, 17, 1), (true, false, true),
               (2π, π, 1.0), :noslip, nothing, u2),
+             ("no-slip duct", (12, 17, 17), (true, false, false),
+              (2π, π, π), :noslip, nothing, u3),
              ("3-D, slip walls in z", (16, 16, 17), (true, true, false),
               (2π, 2π, π), :slip, nothing, u3))
     for (label, n, periodic, lengths, walls, dims, u) in cases

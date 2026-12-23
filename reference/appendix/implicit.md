@@ -494,6 +494,7 @@ every row.
 ```text
 julia --project=. -t 1 bench/archive/incompressible_checks.jl part=order
 julia --project=. -t 1 bench/archive/incompressible_checks.jl part=energy
+julia --project=. -t 1 bench/archive/incompressible_checks.jl part=walls
 julia --project=. -t 1 bench/archive/incompressible_tgv.jl 32 10.0
 mpiexec -n 8 julia --project=. -t 1 bench/archive/incompressible_tgv.jl 64 10.0
 ```
@@ -538,15 +539,31 @@ to ‖u‖ ‖P N‖ at the initial field, and the relative change of K over 50 
 case                  skew: work   K/K0 − 1     divergence: work   K/K0 − 1
 periodic 32²          -1.3e-17     +4.1e-9      -3.0e-17           +1.8e-4
 slip box 33²          -7.8e-14     -1.3e-11     +4.2e-7            -1.1e-5
-no-slip box 33²       -2.6e-4      -4.0e-3      -2.3e-4            -5.3e-3
+no-slip box 33²       +2.5e-13     -4.8e-11     -1.1e-4            +4.9e-4
 3-D slip z 16²×17     -5.0e-18     -2.0e-8      -4.2e-18           +9.8e-3
 ```
 
-The skew form conserves the energy to the time integration's error on the periodic and
-slip-walled grids. The divergence form's work is at round-off on the two periodic initial
-fields and not on the evolved ones, whose energy it changes by 1e-4 to 1e-2 over the run. The
-no-slip mirror dissipates under both forms: the tangential velocity is not odd about the
-wall, which the first-order wall node turns into a loss rather than a gain.
+The skew form conserves the energy to the time integration's error on every grid. The
+divergence form's work is at round-off on the two periodic initial fields and not on the
+evolved ones, whose energy it changes by 1e-4 to 1e-2 over the run. In the no-slip box the
+skew form is conservative because the masked projection holds the wall velocity at zero, which
+gives every component the parity the adjoint identities assume.
+
+**No-slip walls.** The masked projection keeps the wall velocity at exactly zero and the
+divergence at round-off, and the velocity converges at second order, with and without a
+pressure gradient along the walls:
+
+```
+Poiseuille  from rest under a unit body force, ν = 1, to t = 1, cfl 1; exact maximum 0.125
+box         steady manufactured flow in [0, 1]², ν = 0.05, p = cos πx cos πy, to t = 0.5, cfl 0.9
+case         N    velocity            pressure   wall velocity   divergence   CG/stage
+Poiseuille    8   1.375e-3            -          0               1.4e-16       0.6
+             16   3.445e-4   (2.00)   -          0               1.7e-16       0.8
+             32   8.805e-5   (1.97)   -          0               1.9e-16       1.1
+box          16   1.834e-2            5.45e-2    0               2.8e-13      10.3
+             32   4.935e-3   (1.89)   1.58e-2    0               2.1e-13       9.1
+             64   1.260e-3   (1.97)   5.80e-3    0               1.4e-13       7.5
+```
 
 **Decomposed runs.** The decomposed runs reproduce the run on one rank to round-off. The
 larger differences occur where the walls or the finer blocks make the pressure solves stop at
@@ -554,7 +571,7 @@ different iteration counts on the two grids.
 
 ```
 mpi_tests.jl phase "incompressible", four steps at Δt = 0.02, np = 2, 4 and 8, every case
-maximum velocity difference against one rank / maximum velocity    5.7e-16 to 1.7e-13
+maximum velocity difference against one rank / maximum velocity    4.5e-16 to 1.7e-13
 divergence                                                         4.0e-14 to 1.4e-12
 ```
 

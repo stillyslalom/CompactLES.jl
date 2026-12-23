@@ -620,6 +620,7 @@ struct DiffusionStage{T}
     node_weight::NTuple{3,Vector{T}}    # h, and h/2 on a wall node
     wall::NTuple{3,NTuple{2,Bool}}      # this rank owns a wall end (lo, hi)
     dirichlet::Array{Bool,3}            # the wall nodes of an odd temperature
+    face_floor::T                       # least face factor of the preconditioner
     applied::Array{T,3}
     weighted_rhs::Array{T,3}
     residual::Array{T,3}
@@ -663,28 +664,40 @@ function DiffusionStage(solver; parity::Int=1)
 end
 
 """
-    DiffusionStage(decomp, h; parity=1, singular=false)
+    DiffusionStage(decomp, h; parity=1, singular=false, faces=nothing)
 
 The implicit diffusion stage on a uniform Cartesian grid of spacing `h` (one
 entry per dimension) over `decomp`, every closed dimension bounded by walls
 through its end nodes, with no metric, stretching or fold. `singular`
 prepares the multigrid hierarchy for a zero capacity, the Poisson equation
-whose null space is the constants. The incompressible projection solves its
-pressure equation with this form.
+whose null space is the constants. `faces`, when given, holds one nonnegative
+field per dimension, a factor on the flux at the midpoints along it, stored
+as midpoint data are. The incompressible projection solves its pressure
+equation with this form, its factors zero at the midpoints a no-slip wall
+removes from the gradient. A node whose every face vanishes is decoupled:
+its row of the operator is zero, and so must its right-hand side be.
 """
-function DiffusionStage(decomp::Decomp, h; parity::Int=1, singular::Bool=false)
+function DiffusionStage(decomp::Decomp{T}, h; parity::Int=1, singular::Bool=false,
+                        faces=nothing) where {T}
     abs(parity) == 1 || throw(ArgumentError("parity must be ±1, not $parity"))
     dims = [d for d in 1:3 if decomp.active[d]]
-    ops = Any[StaggeredDiffusion(decomp, d, h[d]; parity=parity) for d in dims]
+    ops = Any[StaggeredDiffusion(decomp, d, h[d]; parity=parity,
+                                 face=faces === nothing ? nothing : faces[d])
+              for d in dims]
     wall = ntuple(k -> (at_lo_edge(decomp, k), at_hi_edge(decomp, k)), 3)
+    # A decoupled node would leave the relaxation's line singular, so the
+    # preconditioner alone keeps a weak conductance there. Its size enters
+    # the iteration count and not the solution.
     return _diffusion_stage(decomp, dims, ops, parity, true, h, wall, nothing,
-                            (false, false, false); keep_two=singular)
+                            (false, false, false); keep_two=singular,
+                            face_floor=faces === nothing ? zero(T) : T(1) / 1000)
 end
 
 # The shared construction: `inv_J` is `nothing` on a unit metric, `last` the
 # dimensions coarsened last and `keep_two` the singular rule (`_stage_levels`).
 function _diffusion_stage(decomp::Decomp{T}, dims, ops, parity, symmetric, h, wall,
-                          inv_J, last; keep_two::Bool=false) where {T}
+                          inv_J, last; keep_two::Bool=false,
+                          face_floor::T=zero(T)) where {T}
     node_weight = ntuple(3) do k
         w = fill(T(h[k]), decomp.n_local[k])
         wall[k][1] && (w[1] /= 2)
@@ -712,7 +725,7 @@ function _diffusion_stage(decomp::Decomp{T}, dims, ops, parity, symmetric, h, wa
     inverse_volume[interior(decomp)] .= inv.(volume[interior(decomp)])
     DiffusionStage(decomp, dims, ops, parity, symmetric, ntuple(k -> T(h[k]), 3), volume,
                    inverse_volume, node_weight, wall,
-                   Array(dirichlet), field(decomp), field(decomp), field(decomp),
+                   Array(dirichlet), face_floor, field(decomp), field(decomp), field(decomp),
                    field(decomp), field(decomp), field(decomp),
                    [field(decomp) for _ in 1:(symmetric ? 0 : restart + 1)],
                    zeros(T, restart + 1, restart), zeros(T, 2, restart),
@@ -801,7 +814,7 @@ end
 
 # γΔt C κ̄ times the face area over the spacing, on the faces above each node
 # along `d` that lie inside the domain; `face` is C at the midpoints, or
-# nothing on a unit line.
+# nothing on a unit line, held at or above the stage's `face_floor`.
 function _fine_conductance!(cond, stage::DiffusionStage{T}, face, kappa, d::Int,
                             gamma_dt::T) where {T}
     decomp = stage.decomp
@@ -816,7 +829,7 @@ function _fine_conductance!(cond, stage::DiffusionStage{T}, face, kappa, d::Int,
     @inbounds for I in CartesianIndices(n)
         (closed_hi && I[d] == n[d]) && continue
         J = I + pad
-        C = face === nothing ? one(T) : face[J]
+        C = face === nothing ? one(T) : max(face[J], stage.face_floor)
         area = nw[t1][I[t1]] * nw[t2][I[t2]]
         cond[I+pl] = scale * C * area * (kappa[J] + kappa[J+ed]) / 2
     end

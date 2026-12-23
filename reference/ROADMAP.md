@@ -1474,12 +1474,14 @@ and the production configuration they lead to are in
   **Gate:** a scalar's mean and bounds held to the solve tolerance, the
   single-mode Rayleigh–Taylor growth rate against linear theory with
   diffusion, and the decomposed run against the undivided one.
-- [ ] **I3 — Close the no-slip wall at the interior order.** The mirror is
-  first order at the wall node for a tangential velocity. Closure rows on the
+- [ ] **I3 — Raise the no-slip wall to the interior order.** The masked
+  projection holds the wall velocity at zero and the divergence at the solve
+  tolerance, and the mirror leaves the solution second order, since a
+  tangential velocity is not odd about the wall. Closure rows on the
   tangential components only, keeping the mirror for the normal component and
   the pressure so that the projection stays exact.
-  **Gate:** plane Poiseuille flow and the start-up of Couette flow at the
-  interior order or a stated wall order.
+  **Gate:** plane Poiseuille flow and the start-up of Couette flow above
+  second order.
 - [ ] **I4 — Run the incompressible solver on refined levels.** Face-centred
   coarse–fine transfer of the velocity that conserves face fluxes, and the
   composite projection over the hierarchy.

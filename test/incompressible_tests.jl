@@ -70,15 +70,37 @@ end
     @test abs(box.err - fine.err) < 1e-3 * fine.err
     @test INC.max_divergence(box.s) < 1e-12
 
-    # A no-slip box is not a Taylor–Green solution; the projection still
-    # holds the divergence at the solve tolerance.
+    # A no-slip box is not a Taylor–Green solution: the projection holds the
+    # divergence at the solve tolerance and the tangential velocity on the
+    # walls at zero, and the unforced flow loses energy at every step.
     s = INC.IncompressibleSolver((17, 17, 1); lengths=(π, π, 1.0),
                                  periodic=(false, false, true), nu=0.1,
                                  walls=:noslip, comm=MPI.COMM_SELF)
     INC.set_velocity!(s, (x, y, z) -> (sin(x) * cos(y), -cos(x) * sin(y), 0.0))
-    CL.run!(s; t_end=0.2, cfl=0.2)
-    @test INC.max_divergence(s) < 1e-12
-    @test INC.kinetic_energy(s) < π^2 / 4
+    energy = [INC.kinetic_energy(s)]
+    CL.run!(s; t_end=0.2, cfl=0.2, callback=s -> push!(energy, INC.kinetic_energy(s)))
+    @test INC.max_divergence(s) < 1e-11
+    @test all(<(0), diff(energy))
+    o1, o2, o3 = s.decomp.n_halo_d
+    @test all(iszero, view(s.U[1], :, [o2 + 1, o2 + 17], o3 + 1))
+    @test all(iszero, view(s.U[2], [o1 + 1, o1 + 17], :, o3 + 1))
+
+    # Plane Poiseuille flow from rest under a unit body force: the wall stays
+    # at zero, and the steady profile y(1 − y)/2 is approached at second order.
+    errs = map((9, 17)) do n
+        s = INC.IncompressibleSolver((8, n, 1); lengths=(1.0, 1.0, 1.0), nu=1.0,
+                                     periodic=(true, false, true), walls=:noslip,
+                                     forcing=(i, x, y, z, t) -> i == 1 ? 1.0 : 0.0,
+                                     comm=MPI.COMM_SELF)
+        INC.set_velocity!(s, (x, y, z) -> (0.0, 0.0, 0.0))
+        CL.run!(s; t_end=1.0, cfl=1.0)
+        o1, o2, o3 = s.decomp.n_halo_d
+        profile = view(s.U[1], o1 + 1, o2+1:o2+n, o3 + 1)
+        @test profile[1] == 0 && profile[n] == 0
+        maximum(abs, profile .- [y * (1 - y) / 2 for y in range(0, 1; length=n)])
+    end
+    @test errs[1] < 1.5e-3
+    @test 3.5 < errs[1] / errs[2] < 4.5
 
     # The skew-symmetric convective term does no work on the discrete kinetic
     # energy, periodic and between slip walls, where the divergence form does.

@@ -117,15 +117,34 @@ A closed dimension is bounded by walls through its end nodes, treated by the
 staggered plans as mirror planes. The normal component is odd, the pressure
 even, and a tangential component even at a slip wall and odd at a no-slip
 wall. A slip wall is a symmetry of the equations, so every field has the
-mirror's parity and the operators keep the interior order. A no-slip
-tangential velocity is not odd about the wall: its second normal derivative
-there balances the tangential pressure gradient and the viscous stress
-divergence, so the mirror is first order at the wall node. The candidate
-remedy is closure rows on the tangential components only, keeping the
-mirror for the normal component and the pressure so that the projection
-stays exact and symmetric; [IMPLICIT.md](IMPLICIT.md#open-questions) records
-why a symmetric closure was not found for the conduction operator, and the
-same search applies here.
+mirror's parity and the operators keep the interior order.
+
+At a no-slip wall the tangential components have points on the wall. Under the
+mirror the viscous and convective terms vanish there and the forcing and the
+pressure gradient do not, so those points are held at zero and removed from the
+projected space. With `M_i` zero on the points of component i on a no-slip
+wall of another dimension and one elsewhere, the projection is
+`P N = M (N − D_s φ)` with `Σ_i G_i M_i D_s,i φ = Σ_i G_i M_i N_i`. The
+operator stays symmetric and negative semidefinite, the wall velocity is
+exactly zero, and the divergence stays at the tolerance of the solve. Setting
+the wall velocity to zero after an unmasked projection would instead leave the
+divergence of the wall nodes unbalanced wherever the pressure has a tangential
+gradient. Where two no-slip walls meet, every face of the shared node is
+masked: the pressure there enters no equation, its right-hand side is zero, and
+the value stored for output is extrapolated from the nodes beside it. The
+preconditioner keeps a weak conductance at the masked faces, since its line
+relaxation would be singular at such a node.
+
+The no-slip wall is second order
+([appendix](appendix/implicit.md#the-incompressible-prototype)): the
+tangential velocity is not odd about the wall, its second normal derivative
+there balancing the tangential pressure gradient, and the mirror drops that
+term from the rows beside the wall. The candidate for the interior order is
+closure rows on the tangential components only, keeping the mirror for the
+normal component and the pressure so that the projection stays exact and
+symmetric; [IMPLICIT.md](IMPLICIT.md#open-questions) records why a symmetric
+closure was not found for the conduction operator, and the same search applies
+here.
 
 Inflow and outflow boundaries are not in the prototype. Both change the
 pressure equation's null space and the compatibility condition on its
@@ -184,8 +203,8 @@ prototype covers its first part.
 1. **Constant density on one patch, host storage, decomposed.**
    `src/solver/incompressible.jl`: the arrangement, the operators, the projection
    and the projected low-storage step, the skew-symmetric and divergence
-   forms, periodic and slip-wall dimensions, and the no-slip mirror at first
-   order. Delivered with the Taylor–Green vortex at sixth order periodic and
+   forms, periodic and slip-wall dimensions, and the masked no-slip wall at
+   second order. Delivered with the Taylor–Green vortex at sixth order periodic and
    between slip walls, the divergence at the solve tolerance, the convective
    work on the kinetic energy at round-off, the decomposed run against the
    undivided one at two, four and eight ranks, and the three-dimensional
@@ -198,9 +217,10 @@ prototype covers its first part.
    coefficient 1/ρ, and the divergence constraint of the mixing model.
    Gate: a Rayleigh–Taylor single-mode growth rate against linear theory,
    and the decomposed run against the undivided one.
-3. **No-slip closure.** Closure rows for the tangential components at a
-   no-slip wall. Gate: plane Poiseuille and the start-up of Couette flow at
-   the interior order or a stated wall order.
+3. **No-slip closure at the interior order.** Closure rows for the
+   tangential components beside a no-slip wall, whose velocity the masked
+   projection already holds at zero. Gate: plane Poiseuille and the start-up of
+   Couette flow above the second order of the mirror.
 4. **Refined levels.** Face-centred coarse–fine transfer and the composite
    projection. Gate: the two-level Taylor–Green and single-mode
    Rayleigh–Taylor against the uniform run at the fine spacing.
