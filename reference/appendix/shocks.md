@@ -1207,8 +1207,8 @@ mixing between these forms was found.
 
 The consistent channels add the conserved gradients and a second sensed field, and two
 reductions keep the partial-density right-hand side at the Fickian one's. Under
-`ConstantTransport(mu0 = 0)` the shared-D_b channels skip `grad_Y`, whose only other reader
-is `NSCBCInflowBC`, which computes it itself. With two species only the first is sensed,
+`ConstantTransport(mu0 = 0)` the shared-D_b channels skip `grad_Y`, whose only other readers
+are the two NSCBC conditions, which compute the rows they read themselves. With two species only the first is sensed,
 since the second's detector outputs and excursions equal the first's to round-off. On the
 two-species tube of `bench/phases.jl` the Fickian channel's mass-fraction gradients and the
 partial-density gradients that take their place cost the same, and the partial-density
@@ -1501,8 +1501,9 @@ e/e₀                                  +2.6e5         −1.6e4
 β*                                    5.7                         0.06
 ```
 
-`:gated_strain` at ν = 2, `cfl = 0.2`, the one setting that moves a ceiling, migrates the
-worst-energy cell off the axis and reduces its magnitude about sixtyfold.
+`:gated_strain` at ν = 2, `cfl = 0.2`, the one setting that raised a ceiling before `run!`
+[primed the first step](#the-first-step-of-a-run), migrates the worst-energy cell off the
+axis and reduces its magnitude about sixtyfold.
 
 ### Sensor intermittency at the damage site
 
@@ -2976,8 +2977,8 @@ C_D = 0              | 1.0000 0.9938 0.8540    1  1.00  | 0        1.8e-15     |
 C_beta = 0           | 1.0000 0.9938 0.8540    1  1.00  | 5.01e-5  1.21e-5     | 1.52e-6  2.82e-7       | 0        4.11e-6
 C_kappa = 0          | 1.0000 0.9938 0.8540    1  1.00  | 5.01e-5  1.21e-5     | 0        4.9e-15       | 6.51e-3  1.89e-4
 C_mu = 0             | 1.0000 0.9938 0.8540    1  1.00  | 5.01e-5  1.21e-5     | 1.52e-6  2.82e-7       | 6.51e-3  1.89e-4
-beta :gated_strain   | 1.0000 0.9938 0.8540    1  1.00  | 5.01e-5  1.21e-5     | 1.52e-6  2.82e-7       | 6.57e-3  1.22e-4
-beta :dilatation     | 1.0000 0.9938 0.8540    1  1.00  | 5.01e-5  1.21e-5     | 1.52e-6  2.82e-7       | 1.04e-3  4.26e-5
+beta :gated_strain   | 1.0000 0.9938 0.8540    1  1.00  | 5.01e-5  1.21e-5     | 1.52e-6  2.82e-7       | 2.90e-4  1.09e-5
+beta :dilatation     | 1.0000 0.9938 0.8540    1  1.00  | 5.01e-5  1.21e-5     | 1.52e-6  2.82e-7       | 9.88e-5  6.60e-6
 beta :ungated_dil    | 1.0000 0.9938 0.8540    1  1.00  | 5.01e-5  1.21e-5     | 1.52e-6  2.82e-7       | 1.04e-3  5.45e-5
 detector :d8         | 1.0000 0.9938 0.8540    1  1.00  | 1.76e-8  4.06e-9     | 4.70e-10 7.32e-11      | 3.51e-3  1.01e-4
 smoother :compact    | 1.0000 0.9938 0.8540    1  1.00  | 5.67e-5  1.56e-5     | 1.70e-6  3.91e-7       | 1.04e-2  1.93e-4
@@ -2991,9 +2992,10 @@ cfl 0.25, filter_cfl 0 | 1.0000 0.9938 0.8540  1  1.00  | 5.01e-5  1.21e-5     |
 
 The deposit is linear in the constant of the channel that carries it, and the μ\* channel
 carries none of it in one dimension. Of the sensor fields only the β\* settings move
-anything, and only on the acoustic case: the dilatation sensor lowers the coefficient
-sixfold and the deposit 4.4-fold, since ∇·u carries no absolute value; the compression
-switch alone takes a third off. The detector is the largest lever on D\* and κ\*: `:d8`
+anything, and only on the acoustic case. The dilatation field alone lowers the coefficient
+sixfold and the deposit about threefold, since ∇·u carries no absolute value. The compression
+switch removes most of what either field leaves, since the dilatation of so weak a pulse lies
+below the switch's rate floor. The detector is the largest lever on D\* and κ\*: `:d8`
 lowers both coefficients by three to four orders and the deposits by the same, to below
 the art-off error, and halves β\* on the pulse. The `:compact` smoother raises every row by
 10 to 60%. The species channel changes nothing on a slab at uniform pressure except under

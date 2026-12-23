@@ -235,7 +235,7 @@ Choose each face's condition from its physics, as described in
 | [`SymmetryPlaneBC`](@ref) | the interior operator's | unconditional: the folded step is the periodic step restricted by parity | none; an unstretched run without `patch_grid`, refined at the plane on the host backend | the slip wall half a cell outside the end node; nothing is injected and no closure row exists |
 | [`NoSlipWallBC`](@ref) | closure rows: 3, evolution 4 | neutral, viscosity damps every closure's wall mode | the wall flux contract | adiabatic by default; a wall temperature makes it isothermal |
 | [`DirichletBC`](@ref) | closure rows | neutral under every closure option | none | shock tubes and supersonic inflow |
-| [`NSCBCInflowBC`](@ref), [`NSCBCOutflowBC`](@ref) | closure rows | depends on the relaxation scale | one to three compact solves per face per stage, six for an inflow carrying its transverse terms | faces with a unit scale factor only; both carry the transverse coupling of Yoo and Im, weighted by `beta_t` |
+| [`NSCBCInflowBC`](@ref), [`NSCBCOutflowBC`](@ref) | closure rows | depends on the relaxation scale | two to four compact solves per face per stage, six for a 3-D inflow carrying its transverse terms, and those of the mass-fraction gradients where the right-hand side skips them | faces with a unit scale factor only; both carry the transverse coupling of Yoo and Im, weighted by `beta_t` |
 | folds ([`AxisBC`](@ref), [`OriginBC`](@ref), [`PoleBC`](@ref)) | 3 | neutral | the fold exchange | a strong shock at the spherical origin needs a CFL of 0.5 or less, 0.15 from a singular start and 0.2 for a blast |
 
 When the problem's symmetry permits a periodic or folded dimension, use it
