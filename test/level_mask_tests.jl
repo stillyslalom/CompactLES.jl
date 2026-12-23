@@ -418,6 +418,13 @@ end
         unmasked = sum(CL._local_volume_integral(PatchSolver(s, p), fs[i], false)
                        for (i, p) in enumerate(s.patches))
         @test unmasked - 3 > 0.05
+        # The failsafe's tally is the change of the composite integral: a parent
+        # node under a child is repaired and weighs nothing.
+        lifted = deepcopy(states)
+        mass = volume_integral(s, lifted, :rho)
+        tally = CL.apply_positivity_floor!(s, lifted, 1.5, -Inf, :representable)
+        @test tally.mass ≈ volume_integral(s, lifted, :rho) - mass rtol = 1e-12
+        @test sum(tally.species) ≈ tally.mass rtol = 1e-12
         c = (1, 2, 3)
         for d in 1:3
             prof = plane_profile(s, fs, d)

@@ -1648,6 +1648,12 @@ function _local_positivity_repair!(solver::PatchSolver, Q, rho_floor, e_floor,
     m1, m2, m3 = solver.equations.i_mom
     i_energy = solver.equations.i_energy
     dV = cell_measure(solver)
+    # On a composite layout the tally carries the weight of `volume_integral`
+    # (`_conserved_fraction`), which is zero at a parent node its child covers
+    # and at the child's two nodes nearest a face its parent feeds. The repair
+    # and the cell counts do include such nodes.
+    masked = !_single_patch(solver)
+    covered = solver.amr.covered
     repair_e = scope === :internal_energy
     # The rescale below divides by the positive part of the species mass,
     # which is bounded away from zero only because the floor itself is;
@@ -1685,6 +1691,7 @@ function _local_positivity_repair!(solver::PatchSolver, Q, rho_floor, e_floor,
                 # tally is comparable with an integral of the field it perturbs.
                 vol = wj * quad_weight(solver, 1, i) * _edge_factors(solver, i, j, k, I) *
                       dV / solver.inv_J[I]
+                masked && (vol *= _conserved_fraction(solver, covered[I], i, j, k))
                 repaired = false
                 if clip && ρ >= rho_floor
                     repaired = true

@@ -395,7 +395,8 @@ the solver as `floor_tally` and accumulated over every [`run!`](@ref) call.
 
 - `steps`: steps on which the failsafe detected or repaired at least one cell.
 - `cells`: repaired cells, summed over steps and ranks. A cell repaired on
-  twenty steps counts twenty times.
+  twenty steps counts twenty times. On a refined run a parent node under a child
+  is a cell of its own here and in `low_energy`.
 - `low_energy`: cells *observed* carrying internal energy below the floor,
   counted the same way. Under `floor_scope = :representable` these are not
   repaired, so on a run whose density and total energy stay positive it and
@@ -411,9 +412,12 @@ the solver as `floor_tally` and accumulated over every [`run!`](@ref) call.
 
 The physical quantities are volume-weighted on the same convention as
 [`volume_integral`](@ref), so each is directly comparable with the integral of
-the field it perturbs. All seven are global: `run!` reduces the per-step tally
-across the communicator before accumulating it here. Every field stays zero
-under the default `StepControl(floor_ratio = 0)`.
+the field it perturbs. On a refined run that includes the zero weight of a
+covered parent node and of a child's two nodes nearest a coarse-fine face; the
+correction `volume_integral` adds beside such a face is not tallied. All seven
+are global: `run!` reduces the per-step tally across the communicator before
+accumulating it here. Every field stays zero under the default
+`StepControl(floor_ratio = 0)`.
 """
 mutable struct FloorTally
     steps::Int
