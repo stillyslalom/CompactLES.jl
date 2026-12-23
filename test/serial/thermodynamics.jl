@@ -354,6 +354,11 @@ end
     @test s2.p[J] ≈ 101325.0 rtol = 1e-9
     @test 1400 < s2.c[J] < 1700                      # c = sqrt(γ(p+p∞)/ρ)
     @test s2.c[J] ≈ sqrt(4.4 * (101325.0 + 6.0e8) / 1000.0) rtol = 1e-12
+    # The defaults are water at ambient conditions from (p, T) as well, the pair
+    # that involves c_v.
+    ambient = thermodynamic_state(StiffenedGas(), Prim(p=101325.0, T_ion=300.0))
+    @test ambient.rho ≈ 1000.0 rtol = 5e-3
+    @test ambient.c ≈ 1625.0 rtol = 1e-2
     # Uniform state ⇒ zero RHS, the same freestream statement made for every
     # other configuration in this suite.
     apply_bcs!(s2, Q2)

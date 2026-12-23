@@ -424,7 +424,7 @@ end
 # next member of this family.
 
 """
-    StiffenedGas(; gamma=4.4, p_inf=6.0e8, cv=1816.0, name="liquid")
+    StiffenedGas(; gamma=4.4, p_inf=6.0e8, cv=588.0, name="liquid")
 
 Single-component stiffened-gas equation of state,
 `p = (gamma - 1) * rho * e - gamma * p_inf`.
@@ -439,14 +439,18 @@ Single-component stiffened-gas equation of state,
 The thermal relation is `p + p_inf = rho * R * T_ion`, with
 `R = (gamma - 1) * cv`. Parameters must use a consistent unit system and be
 fitted over the intended material and state range. The defaults are a
-water-like starting point in SI units, not a general liquid model. Setting
+water-like starting point in SI units, not a general liquid model: they give
+1000 kg/m³ and a sound speed of 1625 m/s at 300 K and one atmosphere. Three
+parameters cannot fit the heat capacity as well. Its implied value
+`gamma * cv` is 2587 J/(kg K) against 4180 for water, so a problem with
+conduction or thermal waves needs its own set. Setting
 `p_inf = 0` recovers the perfect-gas algebra of a one-species
 [`IdealMixture`](@ref).
 """
 Base.@kwdef struct StiffenedGas{T} <: EOS
     gamma::T = 4.4
     p_inf::T = 6.0e8
-    cv::T    = 1816.0
+    cv::T    = 588.0     # p + p_inf = ρ(γ − 1)c_v T at 1000 kg/m³, 300 K, 1 atm
     name::String = "liquid"
     function StiffenedGas{T}(gamma, p_inf, cv, name) where {T}
         isfinite(gamma) && gamma > 1 ||

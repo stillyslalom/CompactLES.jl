@@ -150,5 +150,5 @@ end
     ideal_display = sprint(show, MIME("text/plain"), IdealMixture(["He", "CO2"]))
     @test occursin("gamma", ideal_display) && length(ideal_display) < 200
     @test sprint(show, StiffenedGas()) ==
-          "StiffenedGas(gamma=4.4, p_inf=6.0e8, cv=1816.0, name=\"liquid\")"
+          "StiffenedGas(gamma=4.4, p_inf=6.0e8, cv=588.0, name=\"liquid\")"
 end

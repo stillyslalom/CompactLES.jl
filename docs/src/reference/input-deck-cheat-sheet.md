@@ -82,7 +82,7 @@ IdealSpecies("gas"; R=1.0, gamma=1.4)       # explicit calorically perfect gas
 IdealMixture(["He", "CO2"])                 # constant cp for each named species
 Nasa9Mixture(["He", "CO2"])                 # temperature-dependent cp (NASA-9)
 Nasa9Mixture([Nasa9Species("He"), Nasa9Species("CO2")]; T_guess=300.0)
-StiffenedGas(gamma=4.4, p_inf=6.0e8, cv=1816.0, name="liquid")  # the defaults
+StiffenedGas(gamma=4.4, p_inf=6.0e8, cv=588.0, name="liquid")  # the defaults
 ```
 
 `IdealSpecies("CO2")` evaluates the bundled NASA-9 thermodynamics at the
