@@ -1181,9 +1181,11 @@ end
 # 38–40): J_k = −D_b ∂_d(ρY_k) on each species, the mass flux ΣJ carried into
 # momentum as (ΣJ) u and into energy as (ΣJ) |u|²/2 + Σ_k e_k J_k, with the
 # species internal energy e_k and not the enthalpy. At uniform (u, p, T) every
-# added term is a fixed linear combination of the species fluxes, so the state
-# is an exact discrete invariant, and no stress or conduction is added beyond
-# what the mass flux carries. Under `sharpen` each J_k first takes the
+# added term is a fixed linear combination of the species fluxes, so on a
+# Cartesian grid the state is an exact discrete invariant, and no stress or
+# conduction is added beyond what the mass flux carries. On a curvilinear grid
+# the momentum the mass flux carries has curvature sources of its own
+# (`add_mass_flux_sources!`, metric.jl). Under `sharpen` each J_k first takes the
 # sharpening flux S_k that `_sharpening_fluxes!` left in `gQ[d, n_species + k]`,
 # so the consistency terms are those of the total species flux.
 @inline function _partial_density_flux_point!(flux, eos, D_b, gQ, gS, u, v, w, T_ion,
@@ -2746,6 +2748,7 @@ function compute_rhs!(solver::PatchSolver, Q, dQ, primitives_current::Bool=false
     end
     _reflux_defer!(solver, false)
     add_metric_sources!(solver, dQ, Q, solver.metric)
+    add_mass_flux_sources!(solver, dQ, solver.metric)
     for d in 1:3, side in 1:2
         decomp.active[d] || continue
         correct_rhs!(solver.bcs[d][side], solver, Q, dQ, d, side)

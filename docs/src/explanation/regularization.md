@@ -130,7 +130,9 @@ and the mole fraction of every species. The mass it moves carries its own
 momentum and kinetic energy, and each species carries its internal energy,
 following [Brill, Olson & Bokman (2025)](https://arxiv.org/abs/2503.12680).
 A state of uniform velocity, pressure and temperature therefore stays
-uniform to round-off whatever the composition, and the channel adds no
+uniform to round-off whatever the composition on a Cartesian grid, and to the
+scheme's truncation error on a curvilinear grid with a resolved angle, where
+the components of a uniform velocity vary with the angle. The channel adds no
 viscosity or conduction of its own. It produces thermodynamic entropy
 wherever every partial density is positive: the internal energy it carries
 with each species, rather than the enthalpy, is what makes the production

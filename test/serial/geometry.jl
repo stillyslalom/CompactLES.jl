@@ -444,3 +444,79 @@ end
     end
     @test smax < 1e-8
 end
+
+@testset "momentum sources of the artificial mass flux at a resolved angle" begin
+    # (a) The pass alone, on plain arrays at a few angles. A uniform velocity u
+    # has ∇·(J ⊗ u) = u ∇·J, so the sources of a mass flux J are (J·∇)u_b, the
+    # derivatives of the components of u along J. A collapsed direction
+    # contributes nothing, whatever its flux arrays hold.
+    r, θs, φ = 1.3, [0.7, 1.1, 1.9, 2.6], 0.4
+    J = (0.5, 0.7, -0.4)
+    cylindrical(θ) = (cos(θ), -sin(θ), 0.0)
+    spherical(θ) = (sin(θ)cos(φ), cos(θ)cos(φ), -sin(φ))
+    line(f) = reshape(map(f, θs), 4, 1, 1)
+    for (metric, u, active) in ((CylindricalMetric(), cylindrical, (true, true, true)),
+                                (SphericalMetric(), spherical, (true, true, true)),
+                                (SphericalMetric(), spherical, (true, true, false)))
+        ball = metric isa SphericalMetric
+        flux(d, sp) = active[d] ? line(θ -> (0.3, 0.7)[sp] * (2u(θ)[d] + J[d])) :
+                                  fill(NaN, 4, 1, 1)
+        stand_in = (; decomp=(n_halo_d=(0, 0, 0), n_local=(4, 1, 1), active=active),
+                    equations=(n_species=2, i_mom=(3, 4, 5)), art=ArtificialProperties(),
+                    field_tuples=(; flux=CL.FieldMatrix([flux(d, sp) for d in 1:3, sp in 1:2])),
+                    rho=fill(2.0, 4, 1, 1), u=line(θ -> u(θ)[1]), v=line(θ -> u(θ)[2]),
+                    w=line(θ -> u(θ)[3]), inv_r=fill(1 / r, 4, 1, 1),
+                    cot_over_r=line(θ -> cot(θ) / r))
+        host, kernel = zeros(4, 1, 1, 6), zeros(4, 1, 1, 6)
+        CL.add_mass_flux_sources!(stand_in, host, metric)
+        CL.with_knob(CL.FORCE_KA => true) do
+            CL.add_mass_flux_sources!(stand_in, kernel, metric)
+        end
+        @test host == kernel
+        for (i, θ) in enumerate(θs)
+            along_θ = ball ? (cos(θ)cos(φ), -sin(θ)cos(φ), 0.0) : (-sin(θ), -cos(θ), 0.0)
+            along_φ = ball && active[3] ? (-sin(θ)sin(φ), -cos(θ)sin(φ), -cos(φ)) :
+                                          (0.0, 0.0, 0.0)
+            @test host[i, 1, 1, :] ≈ [0.0; 0.0; collect(@. J[2] * along_θ / r +
+                                      J[3] * along_φ / (r * sin(θ))); 0.0] atol = 1e-14
+        end
+    end
+
+    # (b) The right-hand side. A uniform stream crosses a cylinder of a gas five
+    # times as dense at uniform p and T, on a polar sector, with one prescribed
+    # species diffusivity and no other artificial coefficient. Its
+    # acceleration, (∂_t(ρu) − u ∂_tρ), is the truncation error of the scheme:
+    # 2.2e-3 and 2.8e-4 below, against 7.8e-2 and 8.5e-2 without the sources.
+    eos = IdealMixture([IdealSpecies{Float64}("light", 1.0, 1.4),
+                        IdealSpecies{Float64}("heavy", 0.2, 1.4)])
+    open_ends = (ExtrapolationBC(), ExtrapolationBC())
+    function acceleration(n)
+        s = build_solver(
+            Problem(domain=((1.0, 2.0), (-0.5, 0.5), (0.0, 1.0)), eos=eos,
+                    metric=CylindricalMetric(), bcs=(open_ends, open_ends, per3[3]),
+                    transport=ConstantTransport(mu0=0.0), ic=nothing),
+            Numerics(n_global=(n, n, 1), art=ArtificialProperties(enabled=true)))
+        Q = allocate_state(s)
+        initialize!(s, Q, (r, θ, z) -> begin
+            V = CL.tanh_blend(0.2, hypot(r * cos(θ) - 1.5, r * sin(θ)), 0.08)
+            Y = 5V / (5V + 1 - V)
+            Prim(Y=(1 - Y, Y), p=1.0, T_ion=1.0, u=0.5 .* cylindrical(θ))
+        end)
+        CL.exchange_state!(Q, s.decomp)
+        CL.compute_primitives_and_gradients!(s, Q)
+        foreach(f -> fill!(f, 0), (s.mu_art, s.beta_art, s.kappa_art))
+        foreach(f -> fill!(f, 0.01), s.D_art)
+        dQ = zero(Q)
+        compute_rhs!(s, Q, dQ, true, true)
+        m = s.equations.i_mom
+        inner = n÷6+1:n-n÷6              # clear of the ends' closure rows
+        return maximum(Iterators.product(inner, inner)) do (i, j)
+            I = padded_index(s, i, j, 1)
+            dρ = dQ[I, 1] + dQ[I, 2]
+            sqrt(sum(c -> (dQ[I, m[c]] - dρ * Q[I, m[c]] / s.rho[I])^2, 1:3))
+        end
+    end
+    coarse, fine = acceleration(32), acceleration(64)
+    @test coarse < 5e-3
+    @test fine < coarse / 4
+end

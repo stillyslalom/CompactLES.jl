@@ -698,7 +698,9 @@ assuming boundary conditions have been enforced on `Q`. Step by step:
    appear in curvilinear coordinates (e.g. +Π_θθ/r in cylindrical). A source
    carries the pressure only where the momentum it enters takes the area form
    along a resolved dimension, which leaves the cylindrical Π_θθ/r with θ
-   resolved on an unstretched radial grid.
+   resolved on an unstretched radial grid. A second pass,
+   `add_mass_flux_sources!`, adds the sources of the momentum the artificial
+   mass flux carries ([The species channel](#the-species-channel)).
 10. **Boundary corrections.** For every face, `correct_rhs!` applies any
     characteristic (NSCBC) correction to the RHS.
 11. **Explicit sources.** `add_sources!` walks the concrete source tuple at the
@@ -831,14 +833,15 @@ J_k = −ρ D\*_k ∇Y_k + ρ Y_k Σ_j D\*_j ∇Y_j, whose correction velocity k
 Σ_k J_k = 0, with the enthalpy flux Σ_k h_k J_k in the energy equation
 (`_fluxes_point!`). It moves no bulk mass and no momentum. It does move
 energy: at uniform u, p and T with unequal gas constants the h_k differ, so
-Σ_k h_k J_k ≠ 0 while ρ and ρu are fixed, and the pressure changes. Every
-other operator in the scheme preserves a uniform (u, p, T) state to round-off,
-because at that state each conserved variable is a fixed linear combination
-of the partial densities and the convective fluxes reduce to u q plus a
-constant, so a linear derivative or filter applied componentwise keeps the
-combination. The Fickian flux is the one operator that does not, and on an
-advected interface of density ratio 100 it leaves a pressure error after ten
-periods eight orders above that of the rest of the scheme
+Σ_k h_k J_k ≠ 0 while ρ and ρu are fixed, and the pressure changes. On a
+Cartesian grid every other operator in the scheme preserves a uniform
+(u, p, T) state to round-off, because at that state each conserved variable is a
+fixed linear combination of the partial densities and the convective fluxes
+reduce to u q plus a constant, so a linear derivative or filter applied
+componentwise keeps the combination. The Fickian flux is the one operator
+that does not, and on an advected interface of density ratio 100 it leaves a
+pressure error after ten periods eight orders above that of the rest of the
+scheme
 ([CALIBRATION_APPENDIX.md](CALIBRATION_APPENDIX.md), "The bulk species channel").
 A mass flux that sums to zero carries a net volume between gases of unequal
 molecular weight, and at uniform p and T that volume has to be produced
@@ -912,8 +915,25 @@ five-equation model, and Jain, Mani & Moin 2020 the analogous terms for a
 volume-fraction flux). Property 1 holds as for `:bulk`. Property 2 holds
 with one D_b for every species: at uniform u and T each added momentum and
 energy term is a fixed multiple of a species flux, and
-∂_t(p/T) = −Σ_k R_k ∇·J_k = ∇·(D_b ∇(Σ_k R_k ρ_k)) = 0 at uniform p. The
-gradients are those of the partial densities only, n_species line solves per
+∂_t(p/T) = −Σ_k R_k ∇·J_k = ∇·(D_b ∇(Σ_k R_k ρ_k)) = 0 at uniform p. The state
+is held to round-off on Cartesian coordinates. On a curvilinear metric the
+momentum flux J ⊗ u, with J = Σ_k J_k, has curvature sources as ρu ⊗ u has:
+
+```
+cylindrical   r: +J_θ u_θ/r     θ: −J_θ u_r/r
+spherical     r: +(J_θ u_θ + J_φ u_φ)/r
+              θ: −J_θ u_r/r + (cotθ/r) J_φ u_φ
+              φ: −J_φ u_r/r − (cotθ/r) J_φ u_θ
+```
+
+`add_mass_flux_sources!` adds them wherever an angle is resolved, with J the
+assembled species fluxes summed less ρu, so that the sharpening flux and the
+wall corrections are included. The components of a uniform velocity vary with
+a resolved angle, and there the state is held to the truncation error of the
+scheme. With every angle collapsed J has no angular component and the sources
+vanish.
+
+The gradients are those of the partial densities only, n_species line solves per
 direction. The argument of property 3 does not apply (item 4), but the
 thermodynamic entropy obeys an inequality of its own. With the channel's terms alone the kinetic-energy parts cancel and
 ∂_t(ρe) = −∇·(Σ_k e_k J_k); the Gibbs relation T d(ρs) = d(ρe) − Σ_k g_k dρ_k

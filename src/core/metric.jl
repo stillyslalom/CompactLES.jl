@@ -8,7 +8,8 @@
 #   2. Gradients:   (∇f)_d = (1/h_d) ∂f/∂x_d, and physical velocity-gradient
 #      components pick up curvature corrections from the rotating unit vectors.
 #   3. Momentum sources: the divergence of the momentum flux tensor Π
-#      (Π_ab = ρ u_a u_b + p δ_ab − τ_ab) acquires per-metric algebraic terms.
+#      (Π_ab = ρ u_a u_b + p δ_ab − τ_ab) acquires per-metric algebraic terms,
+#      and so does the momentum an artificial mass flux carries.
 #
 # Geometry arrays (J⁻¹, A_d, 1/h_d, 1/r, cotθ/r) are filled analytically over
 # the full padded arrays, so they need no halo exchange. Scale factors are
@@ -473,4 +474,102 @@ function add_metric_sources!(solver, dQ, Q, ::SphericalMetric)
                solver.p, solver.inv_r, solver.cot_over_r, m[1], m[2], m[3],
                o1, o2, o3)
     return solver
+end
+
+# ---------------------------------------------------------------------------
+# Momentum sources of the artificial mass flux. The shared-D_b species channels
+# move mixture mass, so the assembled momentum flux is
+# Π_ab = M_a u_b + p δ_ab − τ_ab with M_a = Σ_k F_{a,k}, the sum of the species
+# fluxes, and M_a = ρ u_a + J_a. The sources above are built from ρ u_a u_b; the
+# pass below adds the J_a u_b they leave out. Without it a uniform velocity is
+# accelerated wherever J has a component along a resolved angle, at a rate the
+# grid spacing does not reduce.
+#
+# J_a is read from the assembled flux and not rebuilt from D_b ∇ρ_k. It then
+# includes the sharpening flux, and at a wall it is the flux after
+# `correct_flux!`, which is what the divergence differenced. The pass
+# therefore runs after the flux assembly and before the flux arrays are
+# reused, and is separate from `add_metric_sources!`, which needs no assembled
+# flux. The per-species channel, `:fickian`, has J = 0, and `:bulk` is rejected
+# at setup on a curvilinear metric, so the channel here is `:partial_density`.
+
+# The mass flux along `d` beyond the momentum density `momentum` of the same
+# direction: J_d. No flux is assembled along a collapsed dimension, whose
+# arrays share one placeholder, and none crosses it. `ifelse`, not a branch,
+# as device bodies require.
+@inline function _excess_mass_flux(flux, d::Int, active::Bool, n_species, momentum, I)
+    @inbounds begin
+        total = flux[d, 1][I]
+        for sp in 2:n_species
+            total += flux[d, sp][I]
+        end
+        return ifelse(active, total - momentum, zero(momentum))
+    end
+end
+
+@inline function _mass_flux_src_cyl_point!(dQ, flux, rho, u, v, inv_r, n_species,
+                                           m1, m2, o1, o2, o3, i, j, k)
+    @inbounds begin
+        I = CartesianIndex(i + o1, j + o2, k + o3)
+        Jθ = _excess_mass_flux(flux, 2, true, n_species, rho[I] * v[I], I)
+        ir = inv_r[I]
+        dQ[I, m1] += ir * (Jθ * v[I])
+        dQ[I, m2] -= ir * (Jθ * u[I])
+    end
+    return nothing
+end
+
+@inline function _mass_flux_src_sph_point!(dQ, flux, rho, u, v, w, inv_r, cot_over_r,
+                                           active, n_species, m1, m2, m3,
+                                           o1, o2, o3, i, j, k)
+    @inbounds begin
+        I = CartesianIndex(i + o1, j + o2, k + o3)
+        Jθ = _excess_mass_flux(flux, 2, active[2], n_species, rho[I] * v[I], I)
+        Jφ = _excess_mass_flux(flux, 3, active[3], n_species, rho[I] * w[I], I)
+        ir  = inv_r[I]
+        ctr = cot_over_r[I]
+        dQ[I, m1] += ir * (Jθ * v[I] + Jφ * w[I])
+        dQ[I, m2] += ctr * (Jφ * w[I]) - ir * (Jθ * u[I])
+        dQ[I, m3] -= ir * (Jφ * u[I]) + ctr * (Jφ * v[I])
+    end
+    return nothing
+end
+
+"""
+    add_mass_flux_sources!(solver, dQ, metric)
+
+Add to the momentum of `dQ` the curvature sources of the net mass flux of the
+artificial species channel, which `add_metric_sources!` does not include. A
+no-op on `CartesianMetric`, with one species or without a shared artificial
+species diffusivity, and where every angle is collapsed.
+
+`solver.flux` must hold the flux of the state in the primitives, as
+`compute_rhs!` leaves it after `correct_flux!`. Rank-local.
+"""
+add_mass_flux_sources!(solver, dQ, ::CartesianMetric) = nothing
+
+function add_mass_flux_sources!(solver, dQ, ::CylindricalMetric)
+    decomp = solver.decomp
+    _shared_species_diffusivity(solver) && decomp.active[2] || return nothing
+    o1, o2, o3 = decomp.n_halo_d
+    nx, ny, nz = decomp.n_local
+    m = solver.equations.i_mom
+    pointwise!(_mass_flux_src_cyl_point!, solver.inv_r, nx, ny, nz,
+               dQ, solver.field_tuples.flux, solver.rho, solver.u, solver.v,
+               solver.inv_r, solver.equations.n_species, m[1], m[2], o1, o2, o3)
+    return nothing
+end
+
+function add_mass_flux_sources!(solver, dQ, ::SphericalMetric)
+    decomp = solver.decomp
+    _shared_species_diffusivity(solver) && (decomp.active[2] || decomp.active[3]) ||
+        return nothing
+    o1, o2, o3 = decomp.n_halo_d
+    nx, ny, nz = decomp.n_local
+    m = solver.equations.i_mom
+    pointwise!(_mass_flux_src_sph_point!, solver.inv_r, nx, ny, nz,
+               dQ, solver.field_tuples.flux, solver.rho, solver.u, solver.v, solver.w,
+               solver.inv_r, solver.cot_over_r, decomp.active,
+               solver.equations.n_species, m[1], m[2], m[3], o1, o2, o3)
+    return nothing
 end

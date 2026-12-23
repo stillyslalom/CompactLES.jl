@@ -253,7 +253,7 @@ end
 # of a device level's spanning patch (construction.jl).
 #
 # The fluxes, the species gradients and the conserved gradients of a collapsed
-# dimension are neither computed nor read: every pass over them, the flux
+# dimension are neither computed nor used: every pass over them, the flux
 # assembly, the species channels, the sharpening flux, the boundary hooks, the
 # exchanges and the ledger, takes only the active dimensions. Their slots
 # therefore hold one array between them, `sink`, which keeps every slot a
@@ -262,7 +262,9 @@ end
 # 2 n_cons + n_species on a planar or r-z run. The positivity limiter, which
 # borrows flux rows as scratch, takes arrays of its own for a collapsed row
 # (`_limiter_flux_rows`). The columns of `grad_Q` past `grad_Q_columns`,
-# which the channel leaves alone, share the same array.
+# which the channel leaves alone, share the same array. `_excess_mass_flux`
+# (metric.jl) loads the placeholder at a point and discards the value, so it
+# may hold anything but must keep the padded extent.
 function _rhs_workspace(f::F, empty, n_species::Int, n_cons::Int,
                         ring::Bool, grad_Q_columns::Int, child::Bool=false;
                         active::NTuple{3,Bool}=(true, true, true)) where {F}

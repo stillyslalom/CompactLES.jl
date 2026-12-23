@@ -150,7 +150,10 @@ given keywords replaced, keeping its element type.
   D_b = c · G[max over species and over f ∈ {Y_k, X_k} of max(C_D Δ_d|D_d f|,
   C_Y Δ_g · excursion(f))] is the bracket above sensed on the mass and the
   mole fraction. A uniform (u, p, T) state stays uniform to round-off
-  whatever the composition, no stress or conduction is added, and the
+  whatever the composition on a Cartesian grid. On a cylindrical or spherical
+  grid with a resolved angle the components of a uniform velocity vary with
+  the angle, and a stream crossing a composition gradient stays uniform to the
+  truncation error of the scheme. No stress or conduction is added, and the
   channel produces thermodynamic entropy wherever the partial densities are
   positive. Under `ConstantTransport(mu0 = 0)` it takes as many line solves as the
   Fickian channel and about the same time per step.

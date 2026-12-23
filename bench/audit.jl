@@ -182,6 +182,14 @@ function float64_in_point_bodies()
         ((; domain=unit, metric=CylindricalMetric(), bcs=((AxisBC(), SlipWallBC()), per, per)),
          (; n_global=(32, 1, 1), art=ArtificialProperties(enabled=true)),
          (r, θ, z) -> Prim(u=(0, 0, 0), p=1 + 0.1exp(-40(r - 0.4)^2), rho=1.0)),
+        # A mixture with an angle resolved, whose artificial mass flux has
+        # curvature sources.
+        ((; domain=((1.0, 2.0), (0.8, 1.6), (0.0, 1.0)), metric=CylindricalMetric(),
+            bcs=(iso, iso, per), eos=mix),
+         (; n_global=(24, 24, 1), art=ArtificialProperties(enabled=true)), pair),
+        ((; domain=((1.0, 2.0), (0.8, 1.6), (0.0, 1.0)), metric=SphericalMetric(),
+            bcs=(iso, iso, per), eos=mix),
+         (; n_global=(24, 24, 1), art=ArtificialProperties(enabled=true)), pair),
     ]
     for (problem, numerics, ic) in runs
         s = build_solver(Problem(; problem..., ic=nothing),
