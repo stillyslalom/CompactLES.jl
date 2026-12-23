@@ -44,6 +44,11 @@
     # Retries keep a savepoint, whose clock is Float64 in either precision.
     run!(solver, Q; tfinal=T(1e-3), nmax=3, control=StepControl(retries=2))
     @test solver.step > 1 && solver.t isa T && all(isfinite, parent(Q))
+
+    # The default stage tolerance of the implicit conduction lies below the
+    # round-off of Float32, where no stage reaches it, so the integrator holds
+    # it at eight units.
+    @test CL.ImexIntegrator(solver, ImplicitConduction()).rtol == 8eps(T)
 end
 
 @testset "Float32 operator accuracy to the roundoff floor" begin

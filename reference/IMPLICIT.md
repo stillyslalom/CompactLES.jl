@@ -153,7 +153,9 @@ Each implicit stage solves `(I − γΔt L) Y = r`, nonlinear in `Y` through
   Newton–Krylov, whose Jacobian action is a finite difference of the
   residual. The residual is the stage equation evaluated with the high-order
   operator, so the converged stage carries the operator's accuracy whatever
-  preconditioner is used.
+  preconditioner is used. The residual is a difference of energies, so its
+  tolerance is held above the round-off of the solver's element type, which in
+  single precision lies above the default tolerance.
 - **Krylov method.** Conjugate gradients while the system is symmetric
   (conduction alone); GMRES once exchange or anisotropy breaks the symmetry,
   and at the cylindrical axis and the spherical poles, where the staggered

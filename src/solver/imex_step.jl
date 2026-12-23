@@ -243,15 +243,15 @@ end
 # The outer iteration of an implicit stage: E, the stage energy held in Q, is
 # driven to G(E) = E − R − γh L_κ(T) T = 0 by Newton steps in T with κ lagged,
 # (m − γh L_κ) δT = −G, E ← E + m δT. The iteration stops when the residual
-# falls below `rtol` times the thermal energy; each linear solve is asked for
-# half of that, so a κ independent of T and an energy linear in T stop after
-# one. Every decision reads reduced values, so every rank takes it.
+# falls below `integ.rtol` times the thermal energy; each linear solve is
+# asked for half of that, so a κ independent of T and an energy linear in T
+# stop after one. Every decision reads reduced values, so every rank takes it.
 function _solve_implicit_stage!(solver, integ::ImexIntegrator{T}, Q, γh) where {T}
     settings = integ.settings
     decomp = solver.decomp
     ie = solver.equations.i_energy
     stage = integ.stage
-    rtol = T(settings.rtol)
+    rtol = integ.rtol
     sums = zeros(T, 2)
     for k in 0:settings.max_outer
         primitives!(sole_patch(solver), Q)

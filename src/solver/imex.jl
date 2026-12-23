@@ -131,8 +131,10 @@ no-slip), symmetry planes, coordinate folds or periodic ends.
   rejecting a step that changed it by more than twice that. `:none` takes the
   explicit limit alone.
 - `rtol`: the stage residual at which an outer iteration stops, relative to
-  the thermal energy `ρ c_v T`. A linear κ and an energy linear in T converge
-  in one linear solve.
+  the thermal energy `ρ c_v T`, held at or above eight units of round-off of
+  the solver's element type: in `Float32` the default stops at about `1e-6`.
+  The value in effect is `solver.implicit.rtol`. A linear κ and an energy
+  linear in T converge in one linear solve.
 - `max_iterations`, `max_outer`: the Krylov iterations of one linear solve
   and the outer iterations of one stage. A stage that does not converge
   within them fails with `SolverFailure(:implicit_solve)`, which
@@ -205,16 +207,17 @@ transport_domain_status(tr::WithoutConduction, eos, temperature, rho, Y) =
     ImexIntegrator
 
 The implicit half of a solver built with [`ImplicitConduction`](@ref): the
-settings, the tableau in the solver's element type, the conduction stage
-(`DiffusionStage`), the stage registers (the explicit right-hand side of
-every stage, the implicit energy tendency of every stage and the state at the
-start of the step), the conduction's lagged coefficients, the accuracy limit
-on the next step, the cap a failed stage leaves on every later step, and
-counters of the work done. Held by the solver as
-`solver.implicit`; `nothing` there selects the default integrator.
+settings, the stage tolerance and the tableau in the solver's element type,
+the conduction stage (`DiffusionStage`), the stage registers (the explicit
+right-hand side of every stage, the implicit energy tendency of every stage
+and the state at the start of the step), the conduction's lagged
+coefficients, the accuracy limit on the next step, the cap a failed stage
+leaves on every later step, and counters of the work done. Held by the
+solver as `solver.implicit`; `nothing` there selects the default integrator.
 """
 mutable struct ImexIntegrator{T,S}
     settings::ImplicitConduction
+    rtol::T                               # the stage tolerance in effect
     explicit_matrix::Matrix{T}
     implicit_matrix::Matrix{T}
     weights::Vector{T}
@@ -250,7 +253,11 @@ function ImexIntegrator(solver, settings::ImplicitConduction)
     ps = sole_patch(solver)
     Q = allocate_state(ps)
     f() = field(decomp)
-    ImexIntegrator{T,typeof(Q)}(settings, T.(ARK436_EXPLICIT), T.(ARK436_IMPLICIT),
+    # The stage residual is a difference of energies and carries their
+    # round-off, which a tolerance below it asks the iteration to remove.
+    rtol = max(T(settings.rtol), 8eps(T))
+    ImexIntegrator{T,typeof(Q)}(settings, rtol,
+                                T.(ARK436_EXPLICIT), T.(ARK436_IMPLICIT),
                                 T.(ARK436_WEIGHTS), T.(ARK436_EMBEDDED),
                                 T.(ARK436_NODES), T(ARK436_IMPLICIT[2, 2]), stage, Q,
                                 [allocate_state(ps) for _ in 1:ARK436_STAGES],
