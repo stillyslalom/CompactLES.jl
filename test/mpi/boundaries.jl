@@ -239,6 +239,12 @@ end
 # Hydrostatic initial state with the acceleration along a decomposed
 # dimension. Every rank solves its own lines whole, so the state must match the
 # serial one exactly and stay at rest through the distributed divergence.
+#
+# The same solvers evaluate the binned ablation drive, whose front is a sum over
+# the grid of a density derivative. The capsule's front crosses the plane that
+# divides the ranks, where the derivative must read the neighbor's value. The hook
+# before a level's right-hand side receives halos of any age: the state it is given
+# here holds none.
 # ---------------------------------------------------------------------------
 function test_hydrostatic()
     section("hydrostatic state: balance along a decomposed dimension")
@@ -277,6 +283,35 @@ function test_hydrostatic()
         check("hydrostatic column at rest after 50 steps, split along dim $ax",
               gmax(m), 1e-13)
     end
+    capsule(x, y, z) = (b = 0.5 * (1 - tanh((hypot(x + 0.4, y, z) - 0.4) / 0.1));
+                        Prim(rho=b + 0.01, p=0.1, Y=(b / (b + 0.01), 0.01 / (b + 0.01))))
+    walls = (SlipWallBC(), SlipWallBC())
+    drive = AblationDrive([0.0, 1.0], [100.0, 100.0]; layer=0.2, center=(-0.4, 0.0, 0.0),
+                          bins=(4, 8), units=(pressure=1.0, mass_flux=1.0, time=1.0))
+    function source(c, dims)
+        solver, Q = setup(Problem(eos=eos, bcs=(walls, walls, walls), ic=capsule,
+                                  domain=((-1.0, 1.0), (-1.0, 1.0), (-1.0, 1.0)),
+                                  sources=(ConstantBodyForce((0.0, 0.0, 0.0)),)),
+                          Numerics(n_global=(SPLITN, 12, 12), filter=nothing,
+                                   execution=Execution(comm=c, dims=dims),
+                                   art=ArtificialProperties(enabled=false)))
+        CL.refresh_primitives!(solver, Q)
+        rates = CL.add_source!(drive, solver, zero(Q), Q, 1.0)
+        bare = fill!(zero(Q), NaN)
+        for I in CL.interior(solver.decomp), component in 1:solver.equations.n_cons
+            bare[I, component] = Q[I, component]
+        end
+        level = only(getfield(solver, :levels))
+        CL.prepare_source!(drive, solver, level, CL._patch_states(bare), c)
+        CL.release_source!(drive, solver, level)
+        return solver, rates, copy(drive.binned.front[].Rf)
+    end
+    s, dQ, front = source(comm, splitdims(1))
+    ref, dQref, front_ref = source(MPI.COMM_SELF, (1, 1, 1))
+    check("binned ablation source matches serial, relative",
+          gmax(blockdiff(s, dQ, ref, dQref)) / maximum(abs, parent(dQref)), 1e-11)
+    check("binned ablation front from a state without halos",
+          gmax(maximum(abs, front - front_ref)), 1e-12)
 end
 
 # ---------------------------------------------------------------------------

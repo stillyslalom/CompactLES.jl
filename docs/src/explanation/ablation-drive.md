@@ -122,9 +122,12 @@ its direction `(μ, φ)` and the components of `R̂` in the grid's local basis a
 geometry, computed once per patch.
 
 1. *Front.* The marker `g = ρₐ(−∂ρₐ/∂R)⁺`, with `∂/∂R = R̂·∇` from central
-   differences along each grid direction (mirrored at an axis, origin, pole or
-   symmetry plane, one-sided at any other block end), gives per bin
-   `R_f = Σ g R dV/R² / Σ g dV/R²`.
+   differences along each grid direction, gives per bin
+   `R_f = Σ g R dV/R² / Σ g dV/R²`. The differences are mirrored at an axis,
+   origin, pole or symmetry plane and read the halo where the block continues on
+   another rank or on an abutting tile of the same level, so the front does not
+   depend on how the grid is divided. They are one-sided at a face of the domain,
+   a periodic one included, and at a coarse-fine face.
 2. *Normalization.* The layer weight `k` (the same one-sided or Gaussian weight as on
    lines, about `R_f` interpolated at the point) and the kernel
    `a = e^{−x²}/(√π δ)` give per bin `N = Σ a dV/R² / Σ k dV/R²`. Weighting by

@@ -54,8 +54,11 @@ end
 # The static per-point geometry of one patch: distance R from the centre, the
 # components q_d = e_d · R̂ of the radial direction in the local orthonormal basis,
 # its direction (μ, φ), the volume weight J (dV up to the constant h₁h₂h₃) and bin,
-# and per dimension whether each block end is a fold or symmetry plane (the density
-# is mirrored there; other block ends take one-sided differences).
+# and per dimension how the density is differenced at each block end (`folds`,
+# `halos`): mirrored at a fold or symmetry plane; central, through the halo, where
+# the block continues on another rank or on a same-level neighbor; one-sided at
+# the ends of the domain, periodic ones included, and at a coarse–fine face. The
+# front then depends on neither the decomposition nor the tiling.
 function _build_bin_geometry(d::AblationDrive, solver)
     T = eltype(solver.rho)
     decomp = solver.decomp
@@ -107,12 +110,16 @@ function _build_bin_geometry(d::AblationDrive, solver)
         iφ = clamp(floor(Int, φ / 2π * nφ) + 1, 1, nφ)
         bin[i, j, k] = iμ + (iφ - 1) * nμ
     end
+    last_block(dd, side) = side == 1 ? decomp.sub_rank[dd] == 0 :
+                                       decomp.sub_rank[dd] == decomp.sub_size[dd] - 1
     fold(dd, side) = decomp.active[dd] && solver.bcs[dd][side] isa _ABLATION_FOLDS &&
-                     (side == 1 ? decomp.sub_rank[dd] == 0 : decomp.sub_rank[dd] == decomp.sub_size[dd] - 1)
-    rules = (ntuple(dd -> fold(dd, 1), 3), ntuple(dd -> fold(dd, 2), 3))
+                     last_block(dd, side)
+    halo(dd, side) = decomp.active[dd] && (!last_block(dd, side) || shared(dd, side))
+    folds = (ntuple(dd -> fold(dd, 1), 3), ntuple(dd -> fold(dd, 2), 3))
+    halos = (ntuple(dd -> halo(dd, 1), 3), ntuple(dd -> halo(dd, 2), 3))
     dev(A) = _on_device(solver.rho, A)
     return (; R = dev(R), q1 = dev(q1), q2 = dev(q2), q3 = dev(q3), μ = dev(μa),
-            φ = dev(φa), dV = dev(dV), bin, nμ, nφ, polar, azim, rules,
+            φ = dev(φa), dV = dev(dV), bin, nμ, nφ, polar, azim, folds, halos,
             v1 = dev(zeros(T, nx, ny, nz)), v2 = dev(zeros(T, nx, ny, nz)))
 end
 
@@ -124,28 +131,36 @@ function _bin_geometry(d::AblationDrive, solver)
 end
 
 # ∂f/∂ξ_d of the partial density at padded `I` (local index `idx` of `n`), central
-# inside the block, mirrored at a fold end (`fold`), one-sided at any other block end.
-@inline function _ablation_dξ(Q, s, I, d, idx, n, fold_lo, fold_hi, h)
+# inside the block and at an end with a neighbor (`halo`), mirrored at a fold end
+# (`fold`), one-sided at any other end. It reads one halo layer of the state:
+# `compute_rhs!` exchanges it before the sources of a single patch, and
+# `prepare_source!` exchanges the rank halos of a level's patches itself.
+@inline function _ablation_dξ(Q, s, I, d, idx, n, fold_lo, fold_hi, halo_lo, halo_hi, h)
     @inbounds begin
         e = CartesianIndex(d == 1 ? 1 : 0, d == 2 ? 1 : 0, d == 3 ? 1 : 0)
         f0 = Q[I, s]
         n == 1 && return zero(f0)
-        idx == 1 && return (Q[I+e, s] - f0) / (fold_lo ? 2h : h)
-        idx == n && return (f0 - Q[I-e, s]) / (fold_hi ? 2h : h)
+        (idx == 1) & !halo_lo && return (Q[I+e, s] - f0) / ifelse(fold_lo, 2h, h)
+        (idx == n) & !halo_hi && return (f0 - Q[I-e, s]) / ifelse(fold_hi, 2h, h)
         return (Q[I+e, s] - Q[I-e, s]) / (2h)
     end
 end
 
 @inline function _ablation_bin_marker_point!(v1, v2, Q, s, o1, o2, o3, n1, n2, n3, a1, a2,
-                                             a3, lo, hi, h1, h2, h3, ih1, ih2, ih3, R,
-                                             q1, q2, q3, dV, i, j, k)
+                                             a3, folds, halos, h1, h2, h3, ih1, ih2,
+                                             ih3, R, q1, q2, q3, dV, i, j, k)
     @inbounds begin
+        lo, hi = folds
+        hlo, hhi = halos
         I = CartesianIndex(i + o1, j + o2, k + o3)
         ρ = Q[I, s]
         dρ = zero(ρ)
-        a1 && (dρ += q1[i, j, k] * ih1[I] * _ablation_dξ(Q, s, I, 1, i, n1, lo[1], hi[1], h1))
-        a2 && (dρ += q2[i, j, k] * ih2[I] * _ablation_dξ(Q, s, I, 2, j, n2, lo[2], hi[2], h2))
-        a3 && (dρ += q3[i, j, k] * ih3[I] * _ablation_dξ(Q, s, I, 3, k, n3, lo[3], hi[3], h3))
+        a1 && (dρ += q1[i, j, k] * ih1[I] *
+                     _ablation_dξ(Q, s, I, 1, i, n1, lo[1], hi[1], hlo[1], hhi[1], h1))
+        a2 && (dρ += q2[i, j, k] * ih2[I] *
+                     _ablation_dξ(Q, s, I, 2, j, n2, lo[2], hi[2], hlo[2], hhi[2], h2))
+        a3 && (dρ += q3[i, j, k] * ih3[I] *
+                     _ablation_dξ(Q, s, I, 3, k, n3, lo[3], hi[3], hlo[3], hhi[3], h3))
         g = max(ρ, zero(ρ)) * max(-dρ, zero(dρ)) * dV[i, j, k]
         v1[i, j, k] = g
         v2[i, j, k] = g * R[i, j, k]
@@ -233,7 +248,7 @@ function _ablation_bins(d::AblationDrive, items, nb::Int, ::Type{T}, comm, t) wh
         h = map(T, ps.h)
         ih = ps.inv_h
         pointwise!(_ablation_bin_marker_point!, G.v1, nx, ny, nz, G.v1, G.v2, Q, d.species,
-                   o1, o2, o3, nx, ny, nz, a[1], a[2], a[3], G.rules[1], G.rules[2],
+                   o1, o2, o3, nx, ny, nz, a[1], a[2], a[3], G.folds, G.halos,
                    h[1], h[2], h[3], ih[1], ih[2], ih[3], G.R, G.q1, G.q2, G.q3, G.dV)
         _bin_sums!(S1, S2, G.bin, G.v1, G.v2)
     end
@@ -388,6 +403,13 @@ function prepare_source!(d::AblationDrive, solver, lev, states, comm)
     patches = getfield(solver, :patches)
     T = isempty(states) ? Float64 : eltype(first(states))
     nμ, nφ, _, _ = _bin_layout(d, solver.metric, map(>(1), solver.n_global))
+    # The front's derivative reads the rank halos, and the right-hand side exchanges
+    # them only after this hook. They are stale here on a level of one tile, which
+    # `_sync_level!` skips, and after the conditions or a shell were imposed since
+    # the last synchronization.
+    for pi in lev.patches
+        _exchange_patch_state!(states, pi, _cold(patches[pi]))
+    end
     items = [(ps, states[pi], _bin_geometry(d, ps))
              for (pi, ps) in ((pi, PatchSolver(solver, patches[pi])) for pi in lev.patches)]
     prep = _ablation_bins(d, items, nμ * nφ, T, comm, solver.tstage)
