@@ -1586,14 +1586,18 @@ function state_admissibility end
 
 # A calorically perfect mixture puts zero internal energy at zero temperature,
 # so T = e/cv_m is positive exactly when e and the mixture cv are. The pressure
-# and sound speed follow from T and are then positive as well.
-@inline function state_admissibility(eos::IdealMixture, ρ, e, Yat::F,
-                                     n_species::Int) where {F}
-    cvm = zero(e)
+# and the squared sound speed also carry the sign of R_m, which a negative mass
+# fraction can reverse on its own: the gas constants of a light and a heavy gas
+# are further apart than their heat capacities, so R_m vanishes at a smaller
+# undershoot than cv_m does (0.028 of helium in SF6, inside the default band).
+@inline function state_admissibility(eos::Union{IdealMixture,IdealMixtureCoeffs}, ρ, e,
+                                     Yat::F, n_species::Int) where {F}
+    cvm = zero(e); Rm = zero(e)
     for k in 1:n_species
         cvm += Yat(k) * eos.cvk[k]
+        Rm  += Yat(k) * eos.Rk[k]
     end
-    return (cvm > 0 && e > 0) ? STATE_OK : STATE_INADMISSIBLE
+    return ifelse((cvm > 0) & (Rm > 0) & (e > 0), STATE_OK, STATE_INADMISSIBLE)
 end
 
 # ρe = ρ c_v T + p∞, so the thermal part of the internal energy is e − p∞/ρ and
@@ -1606,7 +1610,9 @@ end
 # is described by the extrapolation policy rather than by the data. Whether that
 # policy makes the state a failure is the mixture's `extrapolate` setting, not
 # the validation's: `:polynomial` and `:linear` accept the extension and report
-# the point, `:missing` declares the fit undefined there.
+# the point, `:missing` declares the fit undefined there. The mixture gas constant
+# is tested as for the calorically perfect mixture, since the sound speed takes
+# the square root of the same product.
 @inline function state_admissibility(eos::Nasa9Model, ρ, e, Yat::F,
                                      n_species::Int) where {F}
     _, status = mixture_temperature_status(eos, e, Yat)
@@ -1618,5 +1624,19 @@ end
         flags |= STATE_EXTRAPOLATED
         _nasa9_missing(eos) && (flags |= STATE_INADMISSIBLE)
     end
+    Rm = zero(e)
+    for k in 1:n_species
+        Rm += Yat(k) * eos.Rk[k]
+    end
+    Rm > 0 || (flags |= STATE_INADMISSIBLE)
     return flags
+end
+
+# The largest undershoot of a light species in a heavy one that keeps the
+# mixture gas constant positive, 1/(r - 1) with r the largest ratio of gas
+# constants. A species band above it accepts compositions the test above rejects.
+_gas_constant_band(::EOS) = Inf
+function _gas_constant_band(eos::Union{IdealMixture,Nasa9Mixture})
+    lightest, heaviest = maximum(eos.Rk), minimum(eos.Rk)
+    return lightest > heaviest ? Float64(heaviest / (lightest - heaviest)) : Inf
 end

@@ -193,6 +193,10 @@ opt-out for its interfaces. The positivity failsafe clips a composition on the
 same band, so a point the validation accepts is also left unchanged by the
 repair. A zero band clips every negative partial density.
 
+The equation of state rejects a light gas in a much heavier one at a smaller
+undershoot, where the mixture gas constant vanishes: 0.028 for helium in SF₆.
+`setup` warns when the band is wider than that limit.
+
 ## Read the completed state
 
 Between steps, `Q` is current. Cached primitive arrays on `solver` still

@@ -1206,10 +1206,26 @@ function setup(prob::Problem, num::Numerics)
     # path reads the closure but `initialize!`, which is compiled for it.
     @nospecialize prob
     solver, Q = _setup(prob, num)
+    _warn_species_band(solver.eos, solver.control, solver.comm)
     # The deck as given, before the default control is filled in, so a phase
     # change to other boundary conditions derives that default again.
     setfield!(solver, :inputs, (problem=prob, numerics=num))
     return solver, Q
+end
+
+# A band wide enough to accept a composition of negative mixture gas constant
+# promises more than the validation grants: the point is rejected as inadmissible,
+# and the failsafe, which clips on the band, leaves it.
+@noinline function _warn_species_band(eos, control, comm)
+    limit = _gas_constant_band(eos)
+    control.species_band > limit && MPI.Comm_rank(comm) == 0 &&
+        @warn "setup: a species band of $(control.species_band) accepts a mass " *
+              "fraction below -$(round(limit; sigdigits=3)), where the mixture gas " *
+              "constant of the lightest species in the heaviest is negative. Such a " *
+              "point is rejected as inadmissible, and the positivity failsafe does " *
+              "not clip it; StepControl(species_band = ...) below that value makes " *
+              "the two agree."
+    return nothing
 end
 
 function _setup(prob::Problem, num::Numerics)

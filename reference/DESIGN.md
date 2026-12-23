@@ -1696,10 +1696,15 @@ every negative partial density. The density and energy repairs are described
 | ideal-gas primitives at e ≤ 0 | T = `positive_floor` (1e-300 in Float64, `floatmin` in narrower types) | p and c near zero; the κ\* scale divides by max(T, eps) |
 | `mole_fraction` | Σ_j Y_j R_j floored at `positive_floor`, X_k clamped to [−1, 2] | the mole-fraction excursion saturates at a light-gas undershoot of −1/R, R the density ratio |
 | NASA-9 inversion | relative step max(1e-10, eps^(2/3)), 40 iterations, bracket [1e-3, 1e9] K, the range margin at the same relative tolerance | not converged or unbracketed: unrecoverable; outside the fitted range: extrapolated, and inadmissible under `extrapolate = :missing` |
-| `state_admissibility` | `IdealMixture`: c_v,m > 0 and e > 0; `StiffenedGas`: e − p∞/ρ > 0; NASA-9: the inversion status | the sweep's inadmissible and unrecoverable counts |
+| `state_admissibility` | `IdealMixture`: c_v,m > 0, R_m > 0 and e > 0; `StiffenedGas`: e − p∞/ρ > 0; NASA-9: the inversion status and R_m > 0 | the sweep's inadmissible and unrecoverable counts |
 
-The mixture c_v is formed from the mass fractions as they are, negative ones
-included, so a point inside the band stays admissible while c_v,m is positive.
+The mixture c_v and gas constant are formed from the mass fractions as they are,
+negative ones included, so a point inside the band stays admissible while both
+are positive. For a light gas in a heavy one the gas constant is the binding
+one: R_m is negative below Y = −1/(r − 1), r the ratio of gas constants, which
+lies inside the default band for helium in SF6. The pressure and the squared
+sound speed carry its sign. `setup` warns when the band is the wider of the two.
+A state just above that limit is admissible and its pressure is far too low.
 
 ### Where the sweeps read the state
 

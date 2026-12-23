@@ -245,7 +245,10 @@ repair changes states produced by the scheme but does not change the scheme.
   every bounded excursion measured, so a bounded interface passes, and below
   the unbounded peak. It is separate from the bound's own dead band
   `ArtificialProperties.Y_tolerance`, which is 500 times smaller. `0` rejects,
-  and the failsafe clips, any negative mass fraction.
+  and the failsafe clips, any negative mass fraction. With gas constants in a
+  ratio r, the mixture gas constant is negative for a light-gas mass fraction
+  below `-1/(r - 1)`, which the EOS rejects whatever the band; [`setup`](@ref)
+  warns when the band is wider than that.
 
 - `validity_interval = 0`: how often [`run!`](@ref) validates the state entering
   a step, in steps, with 0 checking none of them. The state entering `run!` and

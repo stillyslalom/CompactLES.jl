@@ -775,7 +775,12 @@ end
         @test reduce(|, UInt8.(host[2, :])) & hard == hard
         verdicts = reduce(|, UInt8.(host[3, :]))
         @test verdicts & CL.STATE_EXTRAPOLATED != 0
-        @test (verdicts & CL.STATE_INADMISSIBLE != 0) == (policy === :missing)
+        # A composition of nonpositive gas constant is inadmissible under every
+        # policy, and any other only where the fit is declared missing.
+        Rm = [sum(Ym[k, i] * eos.Rk[k] for k in 1:3) for i in 1:n]
+        inadmissible = UInt8.(host[3, :]) .& CL.STATE_INADMISSIBLE .!= 0
+        @test any(Rm .< 0) && all(inadmissible[Rm .<= 0])
+        @test any(inadmissible[Rm .> 0]) == (policy === :missing)
     end
 end
 

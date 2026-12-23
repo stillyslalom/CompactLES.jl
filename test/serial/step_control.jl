@@ -395,6 +395,38 @@ end
     @test solver.floor_tally.momentum > 0
 end
 
+@testset "state validity: the mixture gas constant must be positive" begin
+    # With gas constants in the ratio of He to SF6, 36.5, a helium mass fraction
+    # below -1/35.5 leaves c_v,m positive and makes R_m, and with it the pressure
+    # and the squared sound speed, negative.
+    He, SF6 = IdealSpecies("He"; R=2077.3, gamma=5/3), IdealSpecies("SF6"; R=56.93, gamma=1.094)
+    ideal = IdealMixture([He, SF6])
+    real_gas = Nasa9Mixture(["He", "SF6"])
+    device_form = CL.Adapt.adapt_structure(Array, ideal)
+    Yat(y) = k -> k == 1 ? y : 1 - y
+    for (y, flag) in ((0.0, CL.STATE_OK), (-0.0275, CL.STATE_OK),
+                      (-0.029, CL.STATE_INADMISSIBLE), (-0.045, CL.STATE_INADMISSIBLE))
+        @test state_admissibility(ideal, 1.0, 2e5, Yat(y), 2) == flag
+        @test state_admissibility(real_gas, 1.0, 2e5, Yat(y), 2) & CL.STATE_INADMISSIBLE == flag
+        @test state_admissibility(device_form, 1.0, 2e5, Yat(y), 2) == flag
+    end
+    # A state the band accepts is reported by the validation, where evaluating
+    # its sound speed throws a DomainError.
+    build(y, eos=ideal) = setup(
+        Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=per3, eos=eos,
+                ic=(x, y1, z) -> Prim(rho=6.0, T_ion=300.0, Y=(y, 1 - y))),
+        Numerics(n_global=(12, 12, 12)))
+    solver, Q = @test_logs (:warn, r"species band") match_mode=:any build(0.0)
+    I = padded_index(solver, 3, 3, 3)
+    Q[I, 1], Q[I, 2] = -0.03 * 6.0, 1.03 * 6.0
+    r = state_report(solver, Q)
+    @test (r.negative_species, r.inadmissible) == (0, 1)
+    @test_throws SolverFailure validate_state!(solver, Q)
+    # No warning where the band stays inside the limit.
+    @test_logs min_level=Base.CoreLogging.Warn build(0.5,
+        IdealMixture([He, IdealSpecies("Ar"; R=208.1, gamma=5/3)]))
+end
+
 @testset "state validity: a repair before the step renews the prepared state" begin
     # run! measures the rate, which refreshes the primitives the first stage
     # reuses, and then validates. A repair there rewrites points after that
