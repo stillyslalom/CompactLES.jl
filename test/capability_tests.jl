@@ -298,6 +298,16 @@ include("capability_cases.jl")
                 bulk((24, 1, 1)))
         accepts(annulus(one), bulk((24, 1, 24)))
         accepts(C.problem(eos=pair), bulk((24, 1, 1)))
+        # Each scheme in the other's place, and every preset in its own.
+        rejects("deriv must be a first-derivative scheme", gas,
+                Numerics(n_global=(32, 1, 1), deriv=compact_filter()))
+        rejects("filter must be a compact filter", gas,
+                Numerics(n_global=(32, 1, 1), filter=lele_d1_6()))
+        for deriv in (lele_d1_6(), lele_d1_8(), lele_d1_10(),
+                      CompactLES.pade_d1_4()),
+            filt in (compact_filter(), pyranda_filter(), gaussian_filter())
+            @test CompactLES._validate_scheme_roles(deriv, filt) === nothing
+        end
         rejects("the solver components carry different floating-point types", gas,
                 Numerics(n_global=(32, 1, 1), deriv=lele_d1_6(Float32)))
 

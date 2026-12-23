@@ -121,6 +121,21 @@ function _validate_configuration(transport, eos, art, bcs, metric, n_global,
     return nothing
 end
 
+# Derivatives and filters are values of the same scheme types, told apart by
+# `symmetric` alone. Exchanged, neither fails at once: a filter taken as the
+# derivative runs to completion on a wrong solution, and a derivative taken as
+# the filter destroys the state within a step.
+function _validate_scheme_roles(deriv, filt)
+    deriv.symmetric &&
+        throw(ArgumentError("deriv must be a first-derivative scheme, such as " *
+                            "lele_d1_6(); '$(deriv.name)' is a filter"))
+    filt.symmetric ||
+        throw(ArgumentError("filter must be a compact filter, such as " *
+                            "compact_filter(); '$(filt.name)' is a first-derivative " *
+                            "scheme"))
+    return nothing
+end
+
 # The configurations the implicit conduction covers: one patch on host
 # storage, and ends whose temperature is even through a mirror plane or a
 # fold, or periodic, which is what the staggered stage imposes. An isothermal
@@ -402,6 +417,7 @@ function _validate_config(inp::BuildInputs{T}) where {T}
     _validate_configuration(inp.transport, eos, art, bcs, prob.metric, n_global,
                             L_domain, origin, num.cfl, num.filter.interval,
                             num.filter.cfl)
+    _validate_scheme_roles(deriv, filt)
     if num.positivity_limiter
         interface_flux = _limited_interface_flux(inp)
         if interface_flux !== interfaces.flux
