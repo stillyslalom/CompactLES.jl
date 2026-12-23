@@ -223,10 +223,12 @@ _rhs_state(x::_LimiterRHS) = x
 div_subtract_along!(dQ::_LimiterRHS, c::Int, f, solver::PatchSolver, d::Int, σf::Int,
                     inv_J) = _limited_subtract!(dQ, c, c, f, solver, d, σf, inv_J)
 
-# The radial pressure gradient, kept in register n_cons + 1 of its direction.
+# The radial pressure gradient, kept in register n_cons + 1 of its direction. Its
+# scalar is the one the unlimited method takes, β* ∇·u in it at a spherical
+# origin; the first-order flux it is limited against is inviscid and keeps p.
 pressure_subtract_along!(dQ::_LimiterRHS, c::Int, solver::PatchSolver, d::Int) =
-    _limited_subtract!(dQ, c, solver.equations.n_cons + 1, solver.p, solver, d, 1,
-                       solver.inv_h[d])
+    _limited_subtract!(dQ, c, solver.equations.n_cons + 1, _gradient_pressure(solver),
+                       solver, d, 1, solver.inv_h[d])
 
 # The subtraction from component `c` and the update of register `slot`.
 function _limited_subtract!(dQ::_LimiterRHS, c::Int, slot::Int, f, solver, d::Int,

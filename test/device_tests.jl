@@ -218,6 +218,25 @@ end
                  u=(0.08cos(π * y) * sin(2π * x), 0.1sin(π * y), 0.0)))
         return s, Q
     end
+
+    # A blast off the centre of a sphere, its shock reaching the origin, where
+    # the radial and polar momentum difference p − β* ∇·u as one scalar with
+    # its own halo exchange, along a paired fold at the origin and a
+    # self-paired one at each pole.
+    @test compare(; nmax=6, tfinal=1.0) do backend
+        s = build_solver(
+            Problem(domain=((0.0, 1.0), (0.0, Float64(π)), (0.0, 1.0)),
+                    metric=SphericalMetric(),
+                    bcs=((OriginBC(), SlipWallBC()), (PoleBC(), PoleBC()), per),
+                    transport=ConstantTransport(mu0=0.0), ic=nothing),
+            Numerics(n_global=(20, 20, 1), art=ArtificialProperties(enabled=true),
+                     execution=Execution(storage=backend)))
+        Q = allocate_state(s)
+        initialize!(s, Q, (r, θ, φ) ->
+            Prim(rho=1.0, u=(0.0, 0.0, 0.0),
+                 p=0.1 + 10 * exp(-(r^2 + 0.04 - 0.4r * cos(θ)) / 0.04)))
+        return s, Q
+    end
 end
 
 @testset "device-resident patch: freestream and max_rate" begin
@@ -1112,6 +1131,7 @@ const POINTWISE_BODIES = (
     :_gate_beta_point!,
     :_grad_corr_cyl_point!, :_grad_corr_sph_point!, :_hermite_point!,
     :_internal_energy_point!, :_interp_point!, :_inviscid_flux_point!,
+    :_isotropic_point!,
     :_kappa_point!, :_limiter_anchor_point!, :_limiter_correct_point!,
     :_limiter_end_anchor_point!, :_limiter_end_face_point!,
     :_limiter_offset_point!, :_limiter_radial_correct_point!,

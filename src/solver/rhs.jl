@@ -274,8 +274,44 @@ end
 # The pressure term inv_h_d ∂p/∂ξ_d of component `c` where it enters as a
 # gradient (`_pressure_gradient`), subtracted from `dQ`. A separate function so
 # that the positivity limiter's stage array keeps it in a register of its own.
+# The scalar is `_gradient_pressure`'s, the one the area-weighted flux of the
+# same component omits.
 pressure_subtract_along!(dQ, c::Int, solver::PatchSolver, d::Int) =
-    div_subtract_along!(dQ, c, solver.p, solver, d, 1, solver.inv_h[d])
+    div_subtract_along!(dQ, c, _gradient_pressure(solver), solver, d, 1,
+                        solver.inv_h[d])
+
+@inline function _isotropic_point!(q, p, beta_art, grad_u, o1, o2, o3, i, j, k)
+    @inbounds begin
+        I = CartesianIndex(i + o1, j + o2, k + o3)
+        q[I] = p[I] - beta_art[I] *
+                      (grad_u[1, 1][I] + grad_u[2, 2][I] + grad_u[3, 3][I])
+    end
+    return nothing
+end
+
+# q = p − β* ∇·u into `sensor_sp` where `_isotropic_gradient` holds, with the
+# halos of the dimensions it is differenced along: β* and ∇u hold interior
+# values only, so q's halos cannot be formed locally as the pressure's are.
+# The mirror values across the origin and the poles are the fold's, q being
+# even as p is. `sensor_sp` is dead once the coefficients are assembled, and
+# from here to the end of the component loop of `compute_rhs!` it is q. A
+# boundary condition borrows it in `correct_rhs!`, which runs after the loop;
+# nothing before that may. The metric and the folds are types, so a solver
+# without a spherical origin compiles this to nothing. Collective where the
+# rule holds, which is a setup constant.
+@noinline function _isotropic_scalar!(solver::PatchSolver)
+    _isotropic_gradient(solver) || return nothing
+    decomp = solver.decomp
+    nx, ny, nz = decomp.n_local
+    o1, o2, o3 = decomp.n_halo_d
+    q = solver.sensor_sp
+    pointwise!(_isotropic_point!, q, nx, ny, nz,
+               q, solver.p, solver.beta_art, solver.field_tuples.grad_u, o1, o2, o3)
+    for d in 1:2
+        decomp.active[d] && exchange_dim!(q, decomp, d)
+    end
+    return nothing
+end
 
 # --- Derivatives on a parent level ---------------------------------------------
 #
@@ -986,8 +1022,9 @@ end
     return nothing
 end
 
-# The same product with the pressure taken out of the flux, for the radial
-# momentum whose pressure term is ∂p/∂r.
+# The same product with the pressure taken out of the flux, for a momentum
+# whose pressure term is a gradient (`_pressure_gradient`); `p` is the scalar
+# of `_gradient_pressure`.
 @inline function _area_flux_less_point!(tmp_b, Ad, F, p, i, j, k)
     @inbounds tmp_b[i, j, k] = Ad[i, j, k] * (F[i, j, k] - p[i, j, k])
     return nothing
@@ -1881,7 +1918,11 @@ function _ghost_flux_divergence!(dQ, c::Int, Fdc, solver::PatchSolver, Q, d::Int
     # The pressure term as a gradient, through the gradient plans, whose
     # interface rows read the pressure's ghosts; p is even across the axis,
     # the origin and the poles. Ahead of the early return below, since it is
-    # a line solve every rank of the patch takes.
+    # a line solve every rank of the patch takes. It is the pressure alone:
+    # a patch with an interface end is never folded at a spherical origin
+    # (refinement refuses the spherical metric and `patch_grid` the folds), so
+    # β* ∇·u stays in the flux (`_isotropic_gradient`). Refinement there would
+    # have to carry β* ∇·u through the ghost layers with the flux.
     less_p = _pressure_gradient(solver, d, c)
     less_p && _ext_pressure_subtract!(dQ, c, solver, d)
     # The whole flux waits for phase two (`_remainder_ghosted`).
@@ -2622,16 +2663,20 @@ end
 # where the coefficients were computed beforehand (`coefficients_current`),
 # only the compression switch of a gated β*, which reads this patch's velocity
 # gradients and so cannot be applied before them, the shared workspace holding
-# one patch's at a time. The branch sits here rather than in `compute_rhs!`,
-# whose unoptimized body bench/audit.jl reads: there each branch statement
-# counts as a value of type `Any`.
+# one patch's at a time. With β* final and the gradients still this patch's,
+# the scalar the momentum differences at a spherical origin is formed here too.
+# Both sit here rather than in `compute_rhs!`, whose unoptimized body
+# bench/audit.jl reads: there each such statement counts as a value of type
+# `Any`.
 function _artificial_step!(solver, Q, coefficients_current::Bool,
                            mask_child::Bool=true)
     if coefficients_current
         _gated(solver.art) && gate_beta!(solver)
-        return solver
+    else
+        compute_artificial!(solver, Q, mask_child)
     end
-    return compute_artificial!(solver, Q, mask_child)
+    _isotropic_scalar!(solver)
+    return solver
 end
 
 """
@@ -2737,9 +2782,11 @@ function compute_rhs!(solver::PatchSolver, Q, dQ, primitives_current::Bool=false
                 if _pressure_gradient(solver, d, c)
                     # inv_J ∂(A_d(F − p))/∂ξ_d + inv_h_d ∂p/∂ξ_d, p even
                     # across the axis, the origin and the poles (metric.jl
-                    # says why).
+                    # says why), and with p − β* ∇·u in place of p at a
+                    # spherical origin (`_isotropic_gradient`).
                     pointwise!(_area_flux_less_point!, solver.tmp_b, n1f, n2f, n3f,
-                               solver.tmp_b, Ad, Fdc, solver.p)
+                               solver.tmp_b, Ad, Fdc,
+                               _gradient_pressure(solver))
                     div_subtract_along!(dQ, c, solver.tmp_b, solver, d, σ,
                                         solver.inv_J)
                     pressure_subtract_along!(dQ, c, solver, d)

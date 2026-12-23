@@ -60,7 +60,7 @@
 #   Sedov      R_s 0.8083 vs 0.8000 analytic (+1.04%), peak rho 5.14 (jump 6)
 #   Noh nu=1   plateau 3.9988/4    shock 0.2021/0.2   wall deficit 24%
 #   Noh nu=2   plateau 15.010/16   shock 0.2091/0.2   wall deficit 55%
-#   Noh nu=3   plateau 62.581/64   shock 0.2089/0.2   wall deficit 25%
+#   Noh nu=3   plateau 62.598/64   shock 0.2089/0.2   wall deficit 26%
 #   Shock/SF6  worst Y -0.0050 / 1.0050, width 5 cells, 642 steps, TV - 1 0.0045
 #   Pulse lh   N=1600  R 0.3189/0.3290  T 1.3293/1.3290  energy 0.9937  err 7.9e-2
 #   Pulse hl   N=1600  R -0.3258/-0.3290  T 0.6710/0.6710  energy 0.9981  err 3.0e-2
@@ -85,6 +85,16 @@
 #                     (on the plane 27%)
 #   Noh aligned folded N=100 AR=4  plateau 3.9994/4  wall deficit 29%
 #                     (on the plane 30%)  shock 0.2093  4887 steps
+#
+# The two rows with a spherical origin moved when the artificial bulk stress
+# came to be differenced there together with the pressure, in place of the
+# area form less its hoop part (`_isotropic_gradient`, metric.jl). The two
+# forms differ by the scheme's error on the first nodes: Sedov's peak density
+# went from 5.1403 to 5.1408, and spherical Noh from plateau 62.581, wall
+# deficit 25.3% and pre-shock L1 1.93e-3 to 62.598, 26.0% and 1.90e-3. R_s,
+# the shock position and the counts of inadmissible cells held to the digits
+# printed, and the planar and cylindrical rows are bit-identical. No guard
+# moved.
 #
 # Every row was re-measured when the default filter strength went from
 # αf = 0.45 to 0.47, and both STORED references were regenerated with it.

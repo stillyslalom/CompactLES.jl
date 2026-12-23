@@ -349,6 +349,49 @@ function test_offrank_folds()
         check("three steps through the axis, $label",
               detector_diff(s, ref, states[1][1], states[2][1], ncons), 1e-10)
     end
+
+    # (e) The scalar p − β* ∇·u that the radial and polar momentum difference
+    # at a spherical origin, whose halos come from an exchange of its own. A
+    # self-paired fold reads them: the origin's with both angles collapsed,
+    # and the poles' with φ collapsed. A paired one takes its line solve
+    # through the butterfly's own buffers. The pressure falls across a layer
+    # that crosses the rank boundaries, about a point off the centre where θ
+    # is resolved, so β* is nonzero on both sides of them.
+    ball(comm_here, dims_here, n_global) = build_solver(
+        Problem(domain=((0.0, 1.0), n_global[2] > 1 ? (0.0, Float64(π)) :
+                                                      (π / 2, π / 2 + 1), (0.0, 1.0)),
+                metric=SphericalMetric(), transport=ConstantTransport(mu0=0.0),
+                bcs=((OriginBC(), SlipWallBC()),
+                     n_global[2] > 1 ? (PoleBC(), PoleBC()) : per3[2], per3[3]),
+                ic=nothing),
+        Numerics(n_global=n_global, art=ArtificialProperties(enabled=true),
+                 execution=Execution(comm=comm_here, dims=dims_here)))
+    for (label, n_global, dims_here) in (("a line, r split", (SPLITN, 1, 1), splitdims(1)),
+                                         ("θ split", (40, SPLITN, 1), splitdims(2)),
+                                         ("r and θ split", (40, SPLITN, 1), rdims))
+        center = n_global[2] > 1 ? 0.4 : 0.0
+        jump = (r, θ, φ) ->
+            Prim(rho=1.0, u=(0.2 * r * (1 - r), 0.0, 0.0),
+                 p=1 + 5 * (1 - tanh_blend(sqrt(r^2 + center^2 - 2center * r * cos(θ)),
+                                           0.45, 0.15)))
+        s = ball(comm, dims_here, n_global)
+        ref = ball(MPI.COMM_SELF, (1, 1, 1), n_global)
+        states = map((s, ref)) do sv
+            Q = allocate_state(sv)
+            initialize!(sv, Q, jump)
+            apply_bcs!(sv, Q)
+            dQ = zero(Q)
+            compute_rhs!(sv, Q, dQ)
+            (Q, dQ)
+        end
+        ncons = s.equations.n_cons
+        check("RHS of a blast through the origin, $label",
+              detector_diff(s, ref, states[1][2], states[2][2], ncons), 1e-10)
+        run!(s, states[1][1]; tfinal=1e9, nmax=3)
+        run!(ref, states[2][1]; tfinal=1e9, nmax=3)
+        check("three steps of a blast through the origin, $label",
+              detector_diff(s, ref, states[1][1], states[2][1], ncons), 1e-10)
+    end
 end
 
 # ---------------------------------------------------------------------------

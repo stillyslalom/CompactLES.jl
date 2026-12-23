@@ -217,7 +217,8 @@ function _nscbc_outflow!(bc::NSCBCOutflowBC, f::PatchFields, eos, metric, inv_r,
     # `compute_rhs!` calls the boundary corrections
     # after add_metric_sources!, by which point compute_artificial! has
     # consumed both sensors into mu_art/beta_art/kappa_art/D_art and the flux
-    # divergence has finished with tmp_a/tmp_b. See the invariant recorded in
+    # divergence has finished with tmp_a/tmp_b, and with the scalar it holds in
+    # sensor_sp at a spherical origin. See the invariant recorded in
     # the `compute_artificial!` docstring. `sensor` itself is not
     # reused: io.jl exposes it as the `:sensor` output field, so clobbering it
     # would make a post-step dump of the sensor show a pressure derivative.

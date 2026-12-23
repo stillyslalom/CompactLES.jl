@@ -343,11 +343,12 @@ add_metric_sources!(solver, dQ, Q, ::CartesianMetric) = solver
 
 # The stress-tensor sample takes the field arrays, not the solver, so
 # the momentum-source bodies below stay launchable as device kernels. The
-# pressure enters a diagonal component only under `with_p`.
+# pressure enters a diagonal component only under `with_p`, and the artificial
+# bulk stress only under `with_beta`.
 @inline function _Pi(grad_u, mu0, mu_art, beta_art, rho, u, v, w, p, I, a, b,
-                     with_p::Bool=true)
+                     with_p::Bool=true, with_beta::Bool=true)
     μ = mu0 + mu_art[I]
-    β = beta_art[I]
+    β = ifelse(with_beta, beta_art[I], zero(eltype(beta_art)))
     divu = grad_u[1, 1][I] + grad_u[2, 2][I] + grad_u[3, 3][I]
     τ = μ * (grad_u[a, b][I] + grad_u[b, a][I]) +
         (a == b ? (β - 2μ/3) * divu : zero(divu))
@@ -412,6 +413,46 @@ _polar_pressure_gradient(solver) =
     (d == 1 && c == solver.equations.i_mom[1] && _radial_pressure_gradient(solver)) ||
     (d == 2 && c == solver.equations.i_mom[2] && _polar_pressure_gradient(solver))
 
+# Whether the artificial bulk stress β* ∇·u enters the radial and the polar
+# momentum with the pressure, as the gradient of the one scalar q = p − β* ∇·u,
+# rather than in the area-weighted divergence less its hoop part
+# 2 β* ∇·u / r: on `SphericalMetric` with a fold at the origin, φ collapsed and
+# the artificial properties on. The bulk stress is isotropic, as the pressure
+# is, and the two forms agree analytically. Discretely the area form with its
+# hoop part has an eigenvector concentrated on the first node, r = h/2, whose
+# eigenvalue on a radial line is −44 β*/(ρh²) under the sixth-order scheme and
+# −66 β*/(ρh²) under the tenth-order one, against −4 and −6 in the gradient
+# form and on a Cartesian line. The step is sized for the Cartesian value
+# (`max_rate`), so a run whose β* set the step was unstable at the first node
+# above a CFL number of 0.2 and 0.14 respectively.
+#
+# Only the β* part moves. The −(2/3) μ ∇·u part of the stress stays in the
+# area form with the rest of the shear stress, since moving it alone doubles
+# the shear operator's largest eigenvalue under the sixth-order scheme. At the
+# cylindrical axis the area form's largest eigenvalue is −6 to −7, inside what
+# the step allows, and on a spherical shell it is large only where the inner
+# radius lies within about a spacing of zero, so both keep the area form.
+#
+# So does an origin with φ resolved, with θ resolved or not. There the operator
+# of the gradient form has growing modes at the first nodes: of rate up to
+# 0.19 β*/(ρh²) with θ collapsed, where ∇·u of a stream through the origin is
+# u·r̂/r and unbounded, against 0.001 β*/(ρh²) in the area form, which
+# differences r² times it; and of 0.6 against 0.02 with θ resolved and an odd
+# number of φ pairs. An off-centre blast on an r-φ grid that the area form
+# completes developed noise at the first nodes under the gradient form and
+# failed under the tenth-order scheme. The angular spacing at the first node
+# sets the step there, and the area form's CFL ceiling is 1.41 at the least.
+# A setup constant, identical on every rank.
+_isotropic_gradient(solver) =
+    solver.metric isa SphericalMetric && _fold_at(solver, 1) !== nothing &&
+    solver.art.enabled && !solver.decomp.active[3]
+
+# The scalar whose gradient `_pressure_gradient` components carry, and which
+# their area-weighted flux omits: q where the rule above holds, held in
+# `sensor_sp` by `_isotropic_scalar!`, and the pressure otherwise.
+@inline _gradient_pressure(solver) =
+    _isotropic_gradient(solver) ? solver.sensor_sp : solver.p
+
 @inline function _metric_src_cyl_point!(dQ, grad_u, transport, eos, T_ion, cp_mix, Y, mu_art, beta_art,
                                         rho, u, v, w, p, inv_r, m1, m2, with_p,
                                         o1, o2, o3, i, j, k)
@@ -444,16 +485,21 @@ end
 
 @inline function _metric_src_sph_point!(dQ, grad_u, transport, eos, T_ion, cp_mix, Y, mu_art, beta_art,
                                         rho, u, v, w, p, inv_r, cot_over_r,
-                                        m1, m2, m3, o1, o2, o3, i, j, k)
+                                        m1, m2, m3, with_beta,
+                                        o1, o2, o3, i, j, k)
     @inbounds begin
         I = CartesianIndex(i + o1, j + o2, k + o3)
         mu0 = transport_at(transport, eos, T_ion, rho, cp_mix, Y, I).mu
         ir  = inv_r[I]
         ctr = cot_over_r[I]
         # Π_θθ and Π_φφ without the pressure, on the radial momentum and on
-        # the θ-momentum alike (the note above the momentum sources).
-        Pθθ = _Pi(grad_u, mu0, mu_art, beta_art, rho, u, v, w, p, I, 2, 2, false)
-        Pφφ = _Pi(grad_u, mu0, mu_art, beta_art, rho, u, v, w, p, I, 3, 3, false)
+        # the θ-momentum alike (the note above the momentum sources), and
+        # without β* ∇·u where it is differenced with the pressure
+        # (`_isotropic_gradient`).
+        Pθθ = _Pi(grad_u, mu0, mu_art, beta_art, rho, u, v, w, p, I, 2, 2, false,
+                  with_beta)
+        Pφφ = _Pi(grad_u, mu0, mu_art, beta_art, rho, u, v, w, p, I, 3, 3, false,
+                  with_beta)
         dQ[I, m1] += ir * (Pθθ + Pφφ)
         dQ[I, m2] += -ir * _Pi(grad_u, mu0, mu_art, beta_art, rho, u, v, w, p, I, 2, 1) +
                      ctr * Pφφ
@@ -472,7 +518,7 @@ function add_metric_sources!(solver, dQ, Q, ::SphericalMetric)
                solver.T_ion, solver.cp_mix, solver.field_tuples.Y, solver.mu_art,
                solver.beta_art, solver.rho, solver.u, solver.v, solver.w,
                solver.p, solver.inv_r, solver.cot_over_r, m[1], m[2], m[3],
-               o1, o2, o3)
+               !_isotropic_gradient(solver), o1, o2, o3)
     return solver
 end
 

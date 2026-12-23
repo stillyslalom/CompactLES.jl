@@ -217,6 +217,37 @@ function sedov(; N=SEDOV_N, R=1.2, σ=SEDOV_S, art=ArtificialProperties(enabled=
            state_report(solver, Q)
 end
 
+"""
+    origin_blast(r0, w; N, cfl, amplitude, nmax, control) -> (x, rho, completed, solver)
+
+A top-hat deposit of the [`sedov`](@ref) energy, multiplied by `amplitude`, over
+the ball of radius `r0` about the spherical origin, its edge a `tanh` of width
+`w` spacings, integrated until the shock is near r = 0.43. The rarefaction of
+the deposit focuses on the origin and reflects there as a shock, at which the
+artificial coefficients of the first nodes set the step, so the case measures
+the largest CFL number at which a run without retries completes. A run that
+fails throws its [`SolverFailure`](@ref).
+"""
+function origin_blast(r0, w; N=256, cfl=0.5, amplitude=1.0, nmax=20_000,
+                      control=StepControl(validity=:permissive))
+    R = 1.2
+    h = R / N
+    # The top hat's volume is that of the ball, so p = (γ − 1) E / V. The end
+    # time scales with the shock speed, which keeps the final radius.
+    pin = amplitude * SEDOV_E * 0.4 / (4π / 3 * r0^3)
+    tfinal = 0.2 / sqrt(amplitude)
+    prob = Problem(eos=IdealSpecies("gas"; gamma=1.4, R=1.0),
+                   transport=ConstantTransport(mu0=0.0), metric=SphericalMetric(),
+                   domain=((0.0, R), (π / 2, π / 2 + 1), (0.0, 1.0)),
+                   bcs=((OriginBC(), SlipWallBC()), per3[2], per3[3]),
+                   ic=(r, θ, φ) -> Prim(rho=1.0, u=(0.0, 0.0, 0.0),
+                                        p=1e-5 + pin * (1 - tanh_blend(r, r0, w * h))))
+    solver, Q = setup(prob, Numerics(n_global=(N, 1, 1), cfl=cfl, control=control))
+    run!(solver, Q; tfinal=tfinal, nmax=nmax)
+    x, rho = case_line_profile(solver, Q)
+    return x, rho, completed(solver, tfinal), solver
+end
+
 # --- Noh --------------------------------------------------------------------
 #
 # Cold gas at u = −1 stagnating on a symmetry point. Every feature of the answer

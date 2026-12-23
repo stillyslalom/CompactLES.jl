@@ -73,6 +73,16 @@ scheme's truncation error, and the gradient form is taken instead. The
 curvature terms that remain in the momentum sources use the analytic
 ``\cot\theta/r``.
 
+On a spherical grid that reaches the origin with ``\varphi`` collapsed, the
+artificial bulk stress ``\beta^* \nabla\cdot u``, which is isotropic as the
+pressure is, enters the two momenta under the same gradient. The area-weighted
+form of that stress is an order of magnitude stiffer at the first node than on
+a line, and a shock at the origin then requires a smaller timestep than the
+accepted CFL number gives.
+With ``\varphi`` resolved the area-weighted form is kept: the spacing in
+``\varphi`` at the first node already limits the step, and the gradient form
+amplifies grid-scale modes there.
+
 A collapsed dimension takes no derivative. For a collapsed ``r``, and for a
 collapsed spherical ``\theta`` away from ``\pi/2``, the divergence of a flux
 through it would still contribute a curvature term, ``s/r`` (``s = 1``

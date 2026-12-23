@@ -208,6 +208,90 @@ end
     @test ferr(solver, df, (r, θ, φ) -> 0.0) < 1e-8
 end
 
+@testset "spherical origin: the artificial bulk stress is as stiff as on a line" begin
+    # The radial momentum operator of β* alone on gas at rest, assembled by
+    # perturbing one node at a time. Its eigenvalue of largest magnitude, in
+    # units of β*/(ρh²), is −4.1 under C6 and −5.5 under C10 with β* ∇·u
+    # differenced as p is. Taken in the area form less its hoop part it was
+    # −44 and −66, on a mode of the first node, while `max_rate` charges 2.
+    n = 32
+    for deriv in (lele_d1_6(), lele_d1_10())
+        solver, state = setup(
+            Problem(metric=SphericalMetric(),
+                    domain=((0.0, 1.0), (π / 2, π / 2 + 1), (0.0, 1.0)),
+                    bcs=((OriginBC(), SlipWallBC()), per3[2], per3[3]),
+                    transport=ConstantTransport(mu0=0.0),
+                    ic=(r, θ, φ) -> Prim(rho=1.0, u=(0.0, 0.0, 0.0), p=1e-8)),
+            Numerics(n_global=(n, 1, 1), deriv=deriv))
+        ps, Q = CL.sole_patch(solver), CL.sole_state(state)
+        dQ = zero(Q)
+        m = solver.equations.i_mom[1]
+        index(i) = padded_index(solver, i, 1, 1)
+        function momentum_rate(j, ε)
+            q = copy(Q)
+            q[index(j), m] += ε
+            CL.exchange_state!(q, ps.decomp)
+            CL.compute_primitives_and_gradients!(ps, q)
+            fill!(ps.mu_art, 0)
+            fill!(ps.kappa_art, 0)
+            fill!(ps.beta_art, 1)
+            compute_rhs!(ps, q, dQ, true, true)
+            return [dQ[index(i), m] for i in 1:n]
+        end
+        ε = 1e-4
+        A = reduce(hcat, [(momentum_rate(j, ε) - momentum_rate(j, -ε)) / 2ε for j in 1:n])
+        λ = eigvals(A) .* solver.h[1]^2
+        @test maximum(abs, λ) < 8
+        @test maximum(real, λ) < 1e-4
+    end
+end
+
+@testset "spherical origin with φ resolved: the artificial bulk stress damps" begin
+    # β* ∇·u keeps the area form where φ is resolved. Differencing it with the
+    # pressure gave the operator on this grid an eigenvalue of real part
+    # 0.19 β*/(ρh²), and a blast on a finer one failed under C10.
+    n = (12, 1, 12)
+    solver, state = setup(
+        Problem(metric=SphericalMetric(),
+                domain=((0.0, 1.0), (π / 2, π / 2 + 1), (0.0, 2π)),
+                bcs=((OriginBC(), SlipWallBC()), per3[2], per3[3]),
+                transport=ConstantTransport(mu0=0.0),
+                ic=(r, θ, φ) -> Prim(rho=1.0, u=(0.0, 0.0, 0.0), p=1e-8)),
+        Numerics(n_global=n))
+    ps, Q = CL.sole_patch(solver), CL.sole_state(state)
+    dQ = zero(Q)
+    m = solver.equations.i_mom
+    # The nodes of the radial and azimuthal momentum.
+    entries = [(padded_index(solver, i, 1, k), m[c])
+               for i in 1:n[1], k in 1:n[3], c in (1, 3)]
+    function momentum_rate(entry, ε)
+        q = copy(Q)
+        q[entry...] += ε
+        CL.exchange_state!(q, ps.decomp)
+        CL.compute_primitives_and_gradients!(ps, q)
+        fill!(ps.mu_art, 0)
+        fill!(ps.kappa_art, 0)
+        fill!(ps.beta_art, 1)
+        compute_rhs!(ps, q, dQ, true, true)
+        return [dQ[e...] for e in vec(entries)]
+    end
+    ε = 1e-4
+    A = reduce(hcat, [(momentum_rate(e, ε) - momentum_rate(e, -ε)) / 2ε for e in entries])
+    @test maximum(real, eigvals(A)) * solver.h[1]^2 < 0.01
+end
+
+@testset "spherical origin: a blast completes at the default CFL number" begin
+    # A top-hat deposit whose reflected wave drives β* to its maximum at the
+    # first nodes. With β* ∇·u in the area form the run failed at t = 0.046 at
+    # any CFL number from 0.3 up and completed at 0.2.
+    x, rho, ok, solver = origin_blast(0.1, 1; N=128)
+    x2, rho2, ok2, _ = origin_blast(0.1, 1; N=128, cfl=0.2)
+    @test ok && ok2
+    @test solver.control.retries == 0
+    @test front_position(x, rho, 2.0) ≈ front_position(x2, rho2, 2.0) rtol = 0.02
+    @test maximum(rho) ≈ maximum(rho2) rtol = 0.02
+end
+
 @testset "symmetry plane: construction, spacing and the self-paired fold" begin
     # The plane sits half a cell outside the end it is applied to, so each
     # folded end takes half a cell off the line: one fold gives L/(N − ½) and

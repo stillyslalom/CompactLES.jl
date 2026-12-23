@@ -691,9 +691,18 @@ assuming boundary conditions have been enforced on `Q`. Step by step:
 
    The spherical θ-momentum takes
    `inv_h₂ · ∂p` along θ for the same reason at the poles
-   (`_polar_pressure_gradient`). A stretched cylindrical radial grid with θ
-   resolved also takes `inv_h₁ · ∂p`, since there the area form does not
-   preserve a uniform state.
+   (`_polar_pressure_gradient`). Where the radial grid reaches the origin, φ
+   is collapsed and the artificial properties are on, the artificial bulk
+   stress moves with the pressure: both momenta difference the scalar
+   q = p − β\*∇·u, whose halos are exchanged once more, and the hoop stresses
+   omit β\*∇·u (`_isotropic_gradient`). In the area form that stress is
+   several times stiffer at the first node than on a line, which the diffusive
+   rate of `max_rate` does not represent.
+   The shear stress, its dilatational part included, stays in the area form,
+   and so does the bulk stress where φ is resolved, since the gradient form
+   has growing modes at the first nodes there. A stretched cylindrical radial
+   grid with θ resolved also takes `inv_h₁ · ∂p`, since there the area form
+   does not preserve a uniform state.
 9. **Momentum sources** (`add_metric_sources!`) add the algebraic ∇·Π terms that
    appear in curvilinear coordinates (e.g. +Π_θθ/r in cylindrical). A source
    carries the pressure only where the momentum it enters takes the area form

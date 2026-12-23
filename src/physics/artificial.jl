@@ -1292,7 +1292,10 @@ scratch for the RHS computation, as is `solver.ring_buf` under
 `detector = :d8`. After the coefficient arrays have been assembled, later RHS
 phases may overwrite `sensor_sp`, `tmp_a`, `tmp_b`, and `ring_buf`.
 `NSCBCOutflowBC` uses `tmp_b` and `sensor_sp` for transverse pressure
-derivatives under this contract.
+derivatives under this contract. At a spherical origin `sensor_sp` holds
+q = p − β\\* ∇·u from the end of the coefficients to the end of the flux
+divergence (`_isotropic_scalar!`), so of the later phases only `correct_rhs!`
+and those after it may borrow it.
 
 `solver.strain_mag` and `solver.sensor` are retained after the RHS so that
 `scalar_field(solver, :strain_mag)` and `:sensor` can return the most recently
