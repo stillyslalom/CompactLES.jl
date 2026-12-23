@@ -1190,11 +1190,11 @@ at three or more levels is an unguarded case; the three-level Sod gate runs
 at cfl 0.4 without a per-substep rate check, so it is not yet a compounding
 ceiling. A non-finite trajectory leaves NaN in the low-storage `du`
 accumulator, which a state restore does not touch (0.0·NaN = NaN, so
-`RKA[1] = 0` cannot forget it); that reset is gated on `:nonfinite`
-failures. The artificial coefficient arrays, which `max_rate` reads before
-the retry's first RHS, are banked with the savepoint and restored beside
-the state, since a finite failure can leave them large enough to size the
-retry's first step at zero.
+`RKA[1] = 0` cannot forget it), so every rollback clears it, whatever the
+failure was reported as. The artificial coefficient arrays, which
+`max_rate` reads before the retry's first RHS, are banked with the
+savepoint and restored beside the state, since a finite failure can leave
+them large enough to size the retry's first step at zero.
 
 ### Cost structure
 
@@ -1943,8 +1943,10 @@ guarded somewhere; none should be re-derived.
 9. **Filtered restriction must stand off the imposed boundary**
    (`RESTRICT_MARGIN`); without the margin the `:filter` coupling amplifies
    from step to step, while injection does not.
-10. **NaN survives rollback** in the artificial coefficient arrays and the
-    low-storage accumulator; the resets are gated on `:nonfinite` failures.
+10. **NaN survives a restore of the state alone.** The savepoint carries the
+    artificial coefficient arrays, every rollback clears the low-storage
+    accumulator, and the conservative coupling holds back no non-finite
+    correction.
 11. **A device package loaded inside `main` is a world-age trap.** Bench
     scripts load the backend at top level before `mpi_main`.
 12. **`MPI.Dims_create` takes no account of scheme minima.** `_amr_dims`

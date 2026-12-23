@@ -580,6 +580,11 @@ function check_step(control::StepControl, dt, rho_min, dt_seen, step, t, cfl)
     fail(reason, detail) = SolverFailure(reason, step, t, dt, cfl, detail)
     isfinite(dt) ||
         return fail(:nonfinite, "timestep is $dt; the state has gone non-finite")
+    # `primitives!` substitutes finite values where the density is NaN, so the
+    # timestep above can be finite in a state that is not.
+    isfinite(rho_min) ||
+        return fail(:nonfinite, "minimum mixture density is $rho_min; the state " *
+                                "has gone non-finite")
     rho_min > 0 ||
         return fail(:negative_density,
                     "minimum mixture density is $rho_min; the state is unphysical " *

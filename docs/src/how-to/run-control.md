@@ -94,8 +94,9 @@ The result reports `dt`, the owning rank, local index, physical coordinates,
 direction, and limiting mechanism. The mechanism is one of:
 
 - `:acoustic`: advection and sound propagation;
-- `:diffusive`: molecular or artificial transport; or
-- `:curvature`: a collapsed-coordinate geometric source.
+- `:diffusive`: molecular or artificial transport;
+- `:curvature`: a collapsed-coordinate geometric source; or
+- `:nonfinite`: a point whose rate is NaN or infinite, in a state that has failed.
 
 A diffusive limit localized at a shock can be physical for the configured
 artificial properties. A limit near a resolved polar axis often reflects the

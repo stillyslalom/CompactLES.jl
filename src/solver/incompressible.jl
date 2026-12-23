@@ -80,7 +80,7 @@ module Incompressible
 using MPI
 using ..CompactLES: Decomp, DiffusionStage, StaggeredPlan, plan_staggered, field,
                     interior, at_hi_edge, apply_along!, exchange_dim!, solve_stage!,
-                    RKA, RKB, RKC
+                    RKA, RKB, RKC, _ordered_max
 import ..CompactLES: step!, compute_dt, run!
 
 """
@@ -416,8 +416,8 @@ end
 function compute_dt(s::IncompressibleSolver{T}; cfl::Real=0.8) where {T}
     rate = zero(T)
     for d in s.dims
-        umax = MPI.Allreduce(maximum(abs, view(s.U[d], interior(s.decomp))), max,
-                             s.decomp.comm)
+        umax = _ordered_max(maximum(abs, view(s.U[d], interior(s.decomp))),
+                            s.decomp.comm)
         rate += umax / s.h[d]
     end
     rate += T(5) / 2 * s.nu * sum(1 / s.h[d]^2 for d in s.dims)
@@ -491,7 +491,7 @@ Collective.
 """
 function max_divergence(s::IncompressibleSolver)
     div = _divergence!(s, s.U)
-    return MPI.Allreduce(maximum(abs, view(div, interior(s.decomp))), max, s.decomp.comm)
+    return _ordered_max(maximum(abs, view(div, interior(s.decomp))), s.decomp.comm)
 end
 
 """

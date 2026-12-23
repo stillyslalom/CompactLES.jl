@@ -11,6 +11,12 @@
     @test r.kind in (:acoustic, :diffusive, :curvature)
     @test r.dim in 1:3
     @test all(1 .<= r.index .<= 16)
+    # A NaN compares false with every rate, so without a branch of its own the
+    # point is passed over and no rank holds the reduced maximum.
+    parent(CL.sole_state(Q))[padded_index(solver, 3, 5, 7), solver.equations.i_energy] = NaN
+    r = dt_report(solver, Q)
+    @test isnan(r.dt) && r.kind === :nonfinite
+    @test r.rank == 0 && r.index == (3, 5, 7)
 end
 
 @testset "curvature_rate: collapsed angular dims restrict dt" begin
@@ -51,6 +57,7 @@ end
     @test ok(Inf, 1.0).reason === :nonfinite
     @test ok(1e-3, -1e-9).reason === :negative_density
     @test ok(1e-3, 0.0).reason === :negative_density
+    @test ok(1e-3, NaN).reason === :nonfinite          # finite dt on placeholders
     @test ok(1e-50, 1.0).reason === :planck            # below the Planck failsafe
     @test ok(1e-40, 1.0).reason === :dt_collapse       # above it, but collapsed
     # The Planck floor is unconditional: it fires even with every user floor off.
@@ -84,6 +91,34 @@ end
     solver.rate_prev = 0.0
     solver.dt_prev = 1e-9
     @test CL.predicted_dt(solver, StepControl(max_growth=1.5), rate) ≈ 1.5e-9 rtol = 1e-14
+end
+
+@testset "a rollback clears a NaN from the RK accumulator" begin
+    # A NaN at a Runge-Kutta stage is left in the state and in the low-storage
+    # accumulator, which the savepoint does not restore. Both are written here
+    # after step 3, once. `primitives!` substitutes finite values at a NaN
+    # density, so the timestep stays finite there; with the accumulator kept,
+    # every retry fails at its first step whatever the CFL.
+    solver = mkslv(n_global=(16, 16, 16))
+    Q = allocate_state(solver)
+    initialize!(solver, Q, (x, y, z) -> Prim(u=(0.2sin(x), 0, 0), p=1.0, rho=1.0))
+    workspace = Workspace(Q)
+    cfl = solver.cfl
+    poisoned = Ref(false)
+    function poison(s, state)
+        (s.step == 3 && !poisoned[]) || return nothing
+        poisoned[] = true
+        I = padded_index(s, 5, 5, 5)
+        parent(CL.sole_state(state))[I, 1] = NaN
+        parent(CL.sole_state(workspace.du))[I, 1] = NaN
+        return nothing
+    end
+    @test_logs (:warn, r"nonfinite at step 3; rolled back to step 2") begin
+        run!(solver, Q, workspace; tfinal=1e9, nmax=5, callback=poison,
+             control=StepControl(retries=3, savepoint_interval=2))
+    end
+    @test solver.step == 5 && solver.cfl == cfl / 2
+    @test state_valid(state_report(solver, Q))
 end
 
 @testset "positivity failsafe: floors, scope, and what each conserves" begin

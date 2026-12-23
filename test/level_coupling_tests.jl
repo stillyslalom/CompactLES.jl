@@ -126,6 +126,18 @@ end
     # Measured 7.0e-6 under the defaults, the coarse-fine correction and the
     # parent's derivative mask. The unrefined run drifts 5e-11.
     @test drift < 1e-5
+    # A step whose registers went non-finite marks the parent's state and holds
+    # nothing back: no rollback restores the held corrections, so a NaN among
+    # them would fail the first step of every retry. A held amount flags its
+    # line, so the correction is taken wherever the shock is.
+    held = CL._reflux_carry(solver).carry[1]
+    held .= 1e-12
+    for p in solver.patches, cap in p.amr.reflux_captures
+        fill!(cap.reg, NaN)
+    end
+    CL._reflux_apply!(solver, CL._patch_states(states), 1)
+    @test any(isnan, states.patches[1])
+    @test all(iszero, held)
 
     # The :d8 detector and the pentadiagonal filter at the same faces. The
     # momentum ahead of the shock measured 7.3e-6 (2.0e-6 on the unrefined

@@ -156,13 +156,17 @@ function _rollback!(solver, Q, workspace, callback, control, save, failure,
     solver.dt_prev = zero(solver.dt_prev)
     solver.rate_prev = zero(solver.rate_prev)
     solver.filter_rate_prev = map(zero, solver.filter_rate_prev)
-    # A trajectory that failed NON-FINITE also leaves NaN in the
-    # low-storage accumulator, which the restore does not touch and whose
-    # usual amnesia via RKA[1] = 0 cannot forget NaN (0.0 · NaN is NaN);
-    # it re-failed every retry on a subcycled Sod whose plain restart at
-    # the same lowered CFL succeeded. The artificial coefficient arrays
-    # were the other such place until the savepoint began carrying them.
-    failure.reason in (:nonfinite, :substep_cfl) && _reset_workspace!(workspace)
+    # A trajectory that produced a NaN also leaves it in the low-storage
+    # accumulator, which the restore does not touch and whose usual amnesia
+    # via RKA[1] = 0 cannot forget NaN (0.0 · NaN is NaN); it re-failed every
+    # retry on a subcycled Sod whose plain restart at the same lowered CFL
+    # succeeded. The reset does not depend on `failure.reason`, since a NaN
+    # reaches this point under several names: `primitives!` substitutes finite
+    # values where the density is NaN, so the step size can stay finite, and an
+    # endpoint or substep check reports the state as invalid. The artificial
+    # coefficient arrays were the other such place until the savepoint began
+    # carrying them.
+    _reset_workspace!(workspace)
     # Instants between the savepoint and the failure were visited on a
     # trajectory that no longer exists. Re-arm them so the replacement
     # trajectory visits them too; see `rewind!` for what is and is not

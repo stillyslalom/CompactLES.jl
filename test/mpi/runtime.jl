@@ -162,6 +162,44 @@ function test_observation_clock()
     check("state unchanged by observation", gmax(err), 1e-300)
     check("clock unchanged by observation", gmax(abs(s0.t - s1.t)), 1e-300)
 
+    # A NaN held by one rank. MPI leaves its order under a maximum undefined,
+    # and MPICH drops it unless the highest rank holds it, or returns different
+    # values to the ranks when one element is reduced.
+    lost = 0
+    for holder in 0:np-1
+        x = rank == holder ? NaN : 1.0 + rank
+        values = (CL._ordered_max(x, comm), CL._ordered_max!([0.5, x], comm)...,
+                  CL._ordered_min!([0.5, x], comm)...)
+        lost += count(isnan.(values) .!= (true, false, true, false, true))
+    end
+    check("a NaN on any rank reaches every rank", gsum(lost), 0.5)
+    # The same in a run, written after step 4, a savepoint step: a NaN lost by
+    # the reduction is accepted, banked and restored by every retry.
+    for holder in unique((0, np - 1))
+        s, Q = build()
+        poisoned = Ref(false)
+        poison(sv, q) = begin
+            if sv.step == 4 && !poisoned[]
+                poisoned[] = true
+                rank == holder &&
+                    (parent(CL.sole_state(q))[padded_index(sv, 4, 1, 1), 1] = NaN)
+            end
+            nothing
+        end
+        completed, _ = recorded_warnings() do
+            try
+                run!(s, Q; tfinal=1e9, nmax=6, callback=poison,
+                     control=StepControl(retries=1, savepoint_interval=2))
+                true
+            catch err
+                err isa SolverFailure || rethrow()
+                false
+            end
+        end
+        check("a NaN on rank $holder is rolled back on every rank",
+              gmax(completed && s.step == 6 && s.cfl == 0.075 ? 0.0 : 1.0), 0.5)
+    end
+
     # A Float32 clock and an endpoint it cannot represent: 0.03 rounds down to
     # 0.0299999993294477, and comparing against the unconverted value leaves a
     # remainder no step can add to the clock. The run then turns over its

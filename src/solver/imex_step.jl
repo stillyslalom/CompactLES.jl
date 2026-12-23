@@ -115,7 +115,7 @@ function _imex_attempt!(solver, integ::ImexIntegrator{T}, Q, t0, h,
         end
     end
     measure = _combine_stages!(Q, integ, solver, h)
-    measure = MPI.Allreduce(measure, max, solver.comm)
+    measure = _ordered_max(measure, solver.comm)
     integ.measure = measure
     isfinite(measure) ||
         return _imex_failure(solver, h, "the step rule's measure is not finite")

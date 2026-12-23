@@ -110,9 +110,9 @@
 # On the Solver: the clock and step history (t, step, tstage, dt_prev,
 # rate_prev, filter_rate_prev, cfl), which a rollback restores or zeroes and a
 # checkpoint records. Held by the caller or by `run!`: the `Workspace` pair
-# dQ/du, whose accumulator stage 1 forgets (RKA[1] = 0) except for a NaN, which
-# a rollback after a non-finite failure clears; and the savepoint (Q, the
-# coefficients, the clock, the switch flags), banked at a vetted step entry.
+# dQ/du, whose accumulator stage 1 forgets (RKA[1] = 0) except for a NaN, and
+# which every rollback clears; and the savepoint (Q, the coefficients, the
+# clock, the switch flags), banked at a vetted step entry.
 #
 # Material caches of the planned material interface (a per-point equilibrium
 # or table state) would sit on the patch beside the primitives and go stale

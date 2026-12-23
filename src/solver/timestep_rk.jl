@@ -853,12 +853,12 @@ function _refreshed_substep_status!(solver, lev, states, dt, stage, count,
         r = _local_max_rate(PatchSolver(solver, patches[pi]), states[pi])[1]
         rate = max(rate, r)
     end
-    # A NaN cannot be meaningfully ordered by the MPI max reduction.  It is a
-    # CFL violation in its own right, represented by Inf so every rank agrees.
-    rate = isfinite(rate) ? rate : oftype(rate, Inf)
     t0 = time_ns()
-    rate = MPI.Allreduce(rate, max, lev.level_comm.comm)
+    rate = _ordered_max(rate, lev.level_comm.comm)
     _wait!(solver, t0)
+    # A NaN is a CFL violation in its own right, represented by Inf so that the
+    # comparisons below order it.
+    rate = isnan(rate) ? oftype(rate, Inf) : rate
     cfl = dt * rate
     if cfl > guard.dt * guard.rate
         guard.rate = rate
@@ -1079,6 +1079,9 @@ recorded by [`run!`](@ref) beside the step taken, so that a directional filter
 pass is relaxed against the rate of its own direction and not against the
 maximum that sized the step.
 
+A NaN or an infinity in one of these quantities on any rank is returned as NaN
+on every rank, so that `run!` rejects the state wherever it became non-finite.
+
 Before the loop it exchanges `Q`'s halos and refreshes the primitive fields from
 `Q`, which [`run!`](@ref) relies on when it passes `prepared = true` to
 [`step!`](@ref).
@@ -1099,7 +1102,7 @@ function max_rate(solver::Solver, state::SimulationState)
     # One collective, not five: every quantity is reduced with `max` by
     # negating the density, and this runs every step of every run.
     t0 = time_ns()
-    red = MPI.Allreduce([rate, -ρ_min, dir[1], dir[2], dir[3]], max, solver.comm)
+    red = _ordered_max!([rate, -ρ_min, dir[1], dir[2], dir[3]], solver.comm)
     _wait!(solver, t0)
     return (red[1], -red[2], (red[3], red[4], red[5]))
 end
@@ -1144,7 +1147,7 @@ function _composite_max_rate(solver::Solver, states)
         dir = max.(dir, rd)
     end
     t0 = time_ns()
-    red = MPI.Allreduce([rate, -ρ_min, dir[1], dir[2], dir[3]], max, solver.comm)
+    red = _ordered_max!([rate, -ρ_min, dir[1], dir[2], dir[3]], solver.comm)
     _wait!(solver, t0)
     return (red[1], -red[2], (red[3], red[4], red[5]))
 end
@@ -1165,6 +1168,38 @@ end
 # account for this step; see the `wall_wait` field of `Solver`.
 _wait!(solver::Solver, t0::UInt64) =
     (solver.wall_wait += (time_ns() - t0) / 1e9; nothing)
+
+# The extrema that control a run, reduced over `comm` with NaN ordered above
+# every other value: a NaN on any rank is returned as NaN on every rank. MPI
+# leaves the order of NaN under MPI_MAX and MPI_MIN undefined. In MPICH the
+# result depends on which rank holds it, so a vector reduction drops a NaN held
+# by any but the highest rank, and a reduction of one element can return
+# different values on different ranks, which a branch on the result turns into
+# a deadlock.
+#
+# Each NaN travels as Inf and an Inf in the result comes back as NaN, whether a
+# rank held Inf or NaN. The rate of a failed state has then no finite step:
+# `cfl / Inf` is a step of zero, which `check_step` would report as one below
+# the Planck time instead of a non-finite state. The minimum is the same
+# reduction of the negated values, so its NaN stands for -Inf, and an Inf, the
+# minimum of a rank with nothing to report, stays as it is.
+@noinline function _ordered_max!(x::Vector{T}, comm) where {T<:AbstractFloat}
+    for i in eachindex(x)
+        isnan(x[i]) && (x[i] = T(Inf))
+    end
+    MPI.Allreduce!(x, max, comm)
+    for i in eachindex(x)
+        x[i] == T(Inf) && (x[i] = T(NaN))
+    end
+    return x
+end
+function _ordered_min!(x::Vector{<:AbstractFloat}, comm)
+    x .= .-x
+    _ordered_max!(x, comm)
+    x .= .-x
+    return x
+end
+_ordered_max(x::AbstractFloat, comm) = _ordered_max!([x], comm)[1]
 
 # The interior sweep of max_rate over one patch, rank-local and free of
 # collectives. `Array` storage keeps the fused serial loop; device storage
@@ -1423,7 +1458,9 @@ carrying the largest acoustic rate there, and `kind` is `:acoustic`,
 `:diffusive` or `:curvature`, whichever of the diffusive rate, the curvature rate
 and the acoustic rate in direction `dim` is largest, ties going to `:acoustic`.
 The acoustic entry in that comparison is the one direction, not the sum over
-directions that the selecting rate and `dt` are built from.
+directions that the selecting rate and `dt` are built from. In a state whose rate
+is not finite `dt` is NaN, `rank` is the lowest rank holding such a point,
+`index` its first one, and `kind` is `:nonfinite`.
 
 Only `dt` and `rank` are global. The remaining four describe the calling rank's
 own local maximum, so read them from the rank named by `rank`.
@@ -1475,14 +1512,18 @@ function dt_report(solver::Solver, Q)
                             solver.equations.n_species)
         drate = 2 * ν * dsum
         total = acc + crate + drate
-        if total > best.rate
-            kind = drate > max(wrate, crate) ? :diffusive :
+        # A NaN compares false with every rate, so it is taken by name, unless a
+        # point whose rate is not finite has been found already.
+        if total > best.rate || (isnan(total) && best.kind !== :nonfinite)
+            kind = !isfinite(total) ? :nonfinite :
+                   drate > max(wrate, crate) ? :diffusive :
                    crate > wrate ? :curvature : :acoustic
             best = (rate=total, i=i, j=j, k=k, dim=wdim, kind=kind)
         end
     end
-    grate = MPI.Allreduce(best.rate, max, solver.comm)
-    mine = best.rate >= grate ? MPI.Comm_rank(solver.comm) : typemax(Int)
+    grate = _ordered_max(best.rate, solver.comm)
+    holds = isnan(grate) ? best.kind === :nonfinite : best.rate >= grate
+    mine = holds ? MPI.Comm_rank(solver.comm) : typemax(Int)
     owner = MPI.Allreduce(mine, min, solver.comm)
     return (dt=solver.cfl / grate, rank=owner, index=(best.i, best.j, best.k),
             coords=(xcoord(solver, 1, best.i), xcoord(solver, 2, best.j),
@@ -1526,7 +1567,7 @@ function positivity_floors(solver::Solver, state::SimulationState,
         e_min = min(e_min, e)
     end
     t0 = time_ns()
-    red = MPI.Allreduce([ρ_min, e_min], min, solver.comm)
+    red = _ordered_min!([ρ_min, e_min], solver.comm)
     _wait!(solver, t0)
     rho_floor = control.floor_ratio * red[1]
     _energy_floor_applies(solver.eos) || return red[1] > 0 ? (rho_floor, -Inf) : (0.0, 0.0)

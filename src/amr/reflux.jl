@@ -1028,14 +1028,23 @@ function _reflux_apply!(solver::Solver{T}, states::AbstractVector,
                        base, n_cons, ℓp)
     end
     t1 = time_ns()
-    MPI.Allreduce!(θs, min, lev.level_comm.comm)
+    _ordered_min!(θs, lev.level_comm.comm)
     _wait!(solver, t1)
     fill!(carry, 0)
-    for (r, (jn, run, _)) in enumerate(runs), k in run, c in 1:n_cons
-        i = cat(jn, k, c)
-        # What a line holds back is its share of the run's, by its weight.
-        carry[i] = (1 - θs[r]) * change[i] * buf[at(jn, k, n_cons + 1)]
-        change[i] *= θs[r]
+    for (r, (jn, run, _)) in enumerate(runs)
+        # A non-finite correction is not held back. It is still added to the
+        # parent, which `run!` then rejects, but the state a rollback restores
+        # does not include the held corrections, so a NaN stored here would be
+        # added again in the first step of every retry.
+        held_back = isfinite(θs[r]) &&
+                    all(c -> isfinite(change[cat(jn, first(run), c)]), 1:n_cons)
+        for k in run, c in 1:n_cons
+            i = cat(jn, k, c)
+            # What a line holds back is its share of the run's, by its weight.
+            held_back &&
+                (carry[i] = (1 - θs[r]) * change[i] * buf[at(jn, k, n_cons + 1)])
+            change[i] *= θs[r]
+        end
     end
     for (pi, p) in enumerate(patches)
         _reflux_change!(p.amr.reflux_captures, states[pi], change, base, n_cons, ℓp, ns)
