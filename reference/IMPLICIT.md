@@ -208,6 +208,19 @@ higher, so a `cfl` chosen for RK45 is stable under the pair
 The stage equations share one right-hand side, so components contribute to
 one residual and are not updated in sequence, as H2 requires.
 
+A stage that fails, because its iterations did not converge or a trial
+temperature is not positive, rejects the attempt as the step rule does: the
+interval is covered by shorter pieces, which lengthen again as the stages
+converge, and the CFL number is unchanged. The number of attempts on one
+interval is bounded, and the rollback of `StepControl` is reached only past
+that bound. The outer iteration lags κ(T), so on a Spitzer front the pieces are
+sized by its convergence rather than by accuracy. A front one cell wide
+completes at a temperature ratio of ten and does not at a ratio of a hundred,
+where every length the attempts reach leaves a stage unconverged or the cold
+side below zero; the same ratio over a few cells completes
+([appendix](appendix/implicit.md#the-outer-iteration-on-a-conduction-front)).
+Roadmap item H11 carries the remedy.
+
 ## Rejected alternatives
 
 - **RKL2 super-time-stepping.** Explicit, with no linear solve, and it reuses
@@ -298,6 +311,10 @@ Spitzer–Härm coefficient with its flux limiter, and H6 the radiation energy.
   units. Stage 3 measures both on the existing conduction.
 - A flux limiter makes the coefficient depend on the gradient, so the
   Picard iteration may stall; JFNK with the limited flux is the fallback.
+- The linearization on a steep κ(T): the term in ∂κ/∂T in the Newton operator,
+  which makes the linear system nonsymmetric, or a conductivity potential
+  (the Kirchhoff transform ∫κ dT), which keeps it symmetric for a κ of the
+  temperature alone but not across a material interface.
 - The V-cycle's counts are measured on smooth coefficients; a coefficient
   contrast beyond the 1e3 of the 1-D study remains to be measured with it.
 - Whether the explicit molecular fluxes should also move to the staggered

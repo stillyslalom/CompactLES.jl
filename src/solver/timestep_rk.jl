@@ -110,10 +110,10 @@ Every rank must call this function because each stage evaluates
 [`compute_rhs!`](@ref).
 
 A solver built with [`ImplicitConduction`](@ref) advances instead by one step
-of the additive Runge–Kutta pair, `dQ` and `du` unused, and throws
-[`SolverFailure`](@ref) when an implicit stage does not converge. Its step
-rule may subdivide the step; the state returned is the one at `solver.t + dt`
-either way.
+of the additive Runge–Kutta pair, `dQ` and `du` unused. Its step rule, or an
+implicit stage that does not converge, may subdivide the step; the state
+returned is the one at `solver.t + dt` either way. It throws
+[`SolverFailure`](@ref) when the subdivision does not reach that time.
 
 `prepared = true` asserts that boundary conditions are enforced on `Q` at
 `solver.t` and that the primitive fields are current for it, which lets the first

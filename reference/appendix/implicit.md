@@ -461,6 +461,34 @@ largest bounded cfl, inviscid acoustic wave on 64 periodic  2.305   2.195       
   properties, bisected to 1%
 ```
 
+### The outer iteration on a conduction front
+
+```text
+julia --project=. -t 1 bench/archive/conductionfront.jl
+```
+
+A Spitzer conductivity on a line between slip walls, the temperature falling through a tanh
+front, under the default step rule and no retries. The outer iteration lags κ, and an attempt
+whose stage does not converge or loses a positive temperature is repeated shorter within the
+step:
+
+```
+N = 128, κ = k0 T^{5/2}, γ = 5/3, ρ = 1, T from 1 to `ratio` over `width` cells, to t = 0.01
+ratio  k0    width  steps  accepted / rejected
+0.5    1     1          4     8 / 4     completes
+0.5    10    1          4    13 / 6     completes
+0.1    1     1          7    16 / 4     completes
+0.1    10    1         12    42 / 9     completes
+0.01   0.1   1          1   439 / 566   fails at t = 0.003
+0.01   1     1          0   436 / 564   fails at t = 0
+0.01   1     3          9    15 / 3     completes
+0.01   10    6         25    49 / 11    completes
+```
+
+At the failing rows the accepted pieces are shorter than the step by more than six orders of
+magnitude, and the interval ends at the bound on its attempts. The CFL number is unchanged in
+every row.
+
 ## The incompressible prototype
 
 ```text

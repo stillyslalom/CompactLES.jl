@@ -4,17 +4,27 @@
 # single patch on host storage (`_validate_implicit`).
 #
 # A step of `dt` from `run!` is one attempt at the whole interval. An attempt
-# the step rule rejects (the embedded estimate above its tolerance, or the
-# temperature change above twice its target) is discarded and the interval
-# is covered by equal substeps no longer than the limit the rule gives, each
-# tested the same way; the state returned is
-# the one at t + dt whatever the subdivision, so the endpoint clip and the
-# landing on scheduled instants in `run!` hold unchanged. A stage that does
-# not converge ends the step with `SolverFailure(:implicit_solve)`, which
-# `run!` hands to the rollback of `StepControl`. The failed step times the
-# rollback's `cfl_backoff` then caps every later step of the solver, as the
-# lowered CFL persists, since the lowered CFL alone does not shorten a step
-# the accuracy limit or the endpoint sets.
+# is discarded when the step rule rejects it (the embedded estimate above its
+# tolerance, or the temperature change above twice its target) or when an
+# implicit stage fails: its iterations did not converge, or a trial state
+# lost a positive temperature. A stage of a nonlinear conductivity converges
+# at a short enough step, since the solution of the stage equation tends to
+# its explicit part, so the failure limits the step as an inaccurate one
+# does. The interval is then covered by equal pieces no longer than the limit
+# of the step rule, or than a quarter of the piece whose stage failed, each
+# tested the same way, and the rest is divided again as the limit falls or
+# grows, so one stiff moment does not size the whole interval. The state
+# returned is the one at t + dt whatever the subdivision, so the endpoint
+# clip and the landing on scheduled instants in `run!` hold unchanged.
+#
+# The attempts are bounded, in a row by kind and in total over the interval.
+# Past a bound, or when the state entering an attempt is itself invalid, the
+# step ends with `SolverFailure(:implicit_solve)`, which `run!` hands to the
+# rollback of `StepControl`. The failed step times the rollback's
+# `cfl_backoff` then caps every later step of the solver, as the lowered CFL
+# persists, since the lowered CFL alone does not shorten a step the accuracy
+# limit or the endpoint sets. An attempt discarded within the step changes
+# neither the CFL nor that cap.
 
 # The solver types built with `ImplicitConduction`. The parameters carry
 # `Solver`'s own bounds: written without them, the alias is no subtype of
@@ -22,9 +32,20 @@
 const ImexSolver =
     Solver{T,Eq,E,<:WithoutConduction{T}} where {T,Eq<:EquationSet,E<:EOS}
 
-# A pair of attempts rejected in a row halves the limit at least, so this
-# bounds the subdivision of one interval at far below the dt floors.
+# Bounds on the attempts at one interval. The step rule sizes each attempt
+# after a rejection from the measured error and a failed stage quarters the
+# next one, so more of either in a row, with no piece accepted between, are
+# not cured by a shorter step. The bound on the total ends an interval that
+# advances by pieces too short to finish it.
 const IMEX_MAX_REJECTIONS = 40
+const IMEX_MAX_STAGE_FAILURES = 8
+const IMEX_MAX_ATTEMPTS = 1000
+
+# Why an attempt failed in a way a shorter one can avoid. A failure no
+# subdivision avoids is a `SolverFailure`.
+struct StageFailure
+    detail::String
+end
 
 _zero_molecular_diffusion(tr::WithoutConduction) = _zero_molecular_diffusion(tr.transport)
 
@@ -46,7 +67,8 @@ _imex_failure(solver, dt, detail) =
                   Float64(solver.cfl), detail)
 
 # Advance `Q` from `solver.t` to `solver.t + dt`, in one attempt or in the
-# substeps the step rule calls for. Returns `nothing` or the failure.
+# pieces the step rule and the stage failures call for. Returns `nothing` or
+# the failure.
 function _imex_advance!(solver, Q, dt, prepared::Bool, control)
     integ = getfield(solver, :implicit)
     T = typeof(solver.t)
@@ -54,29 +76,43 @@ function _imex_advance!(solver, Q, dt, prepared::Bool, control)
     remaining = T(dt)
     h = remaining
     left = 1
-    rejections = 0
+    attempts = rejections = failures = 0
     while left > 0
         status = _imex_attempt!(solver, integ, Q, t_now, h, prepared)
         prepared = false
-        if status isa SolverFailure
-            integ.dt_cap = T(control.cfl_backoff) * min(integ.dt_cap, h)
-            return status
-        end
-        if status
+        status isa SolverFailure && return _abandon_interval!(integ, control, dt, status)
+        attempts += 1
+        if status === true
             integ.accepted += 1
+            rejections = failures = 0
             t_now += h
             remaining -= h
             left -= 1
-            # Resubdivide what is left when the limit has fallen below the
-            # pieces already planned.
-            left > 0 && integ.dt_limit < h || continue
         else
             integ.rejected += 1
-            rejections += 1
-            rejections > IMEX_MAX_REJECTIONS &&
-                return _imex_failure(solver, h, "the step rule rejected " *
-                                     "$rejections attempts on one interval")
+            if status isa StageFailure
+                failures += 1
+                copyto!(Q, integ.base)
+                integ.dt_limit = h / 4
+            else
+                rejections += 1
+            end
         end
+        left == 0 && break
+        spent = failures > IMEX_MAX_STAGE_FAILURES || rejections > IMEX_MAX_REJECTIONS
+        if spent || attempts >= IMEX_MAX_ATTEMPTS
+            detail = "$attempts attempts did not cover the interval, the last at " *
+                     "dt = $h: " *
+                     (status isa StageFailure ? status.detail :
+                      status ? "the pieces are too short to finish it" :
+                      "the step rule rejected $rejections in a row")
+            return _abandon_interval!(integ, control, dt,
+                                      _imex_failure(solver, dt, detail))
+        end
+        # Divide what is left again after a discarded attempt, and when the
+        # limit has fallen below the pieces planned or grown to twice their
+        # length.
+        status === true && h <= integ.dt_limit <= 2h && continue
         piece = min(remaining, integ.dt_limit, integ.dt_cap)
         left = max(1, ceil(Int, remaining / piece))
         h = remaining / left
@@ -84,9 +120,19 @@ function _imex_advance!(solver, Q, dt, prepared::Bool, control)
     return nothing
 end
 
+# Record an interval that failed for `run!`'s rollback: the cap it leaves on
+# every later step, and no accuracy limit, the last one having come from a
+# trajectory the rollback abandons.
+function _abandon_interval!(integ::ImexIntegrator{T}, control, dt, failure) where {T}
+    integ.dt_cap = T(control.cfl_backoff) * min(integ.dt_cap, T(dt))
+    integ.dt_limit = T(Inf)
+    return failure
+end
+
 # One attempt at [t0, t0 + h]: the six stages, the combination and the step
-# rule. Returns `true` when accepted, `false` when rejected (with `Q`
-# restored), or a `SolverFailure`.
+# rule. Returns `true` when accepted and `false` when the step rule rejects it
+# (with `Q` restored); a `StageFailure`, which leaves the trial state in `Q`,
+# where a shorter attempt can succeed; or a `SolverFailure`.
 function _imex_attempt!(solver, integ::ImexIntegrator{T}, Q, t0, h,
                         prepared::Bool) where {T}
     ps = sole_patch(solver)
@@ -118,7 +164,7 @@ function _imex_attempt!(solver, integ::ImexIntegrator{T}, Q, t0, h,
     measure = _ordered_max(measure, solver.comm)
     integ.measure = measure
     isfinite(measure) ||
-        return _imex_failure(solver, h, "the step rule's measure is not finite")
+        return StageFailure("the step rule's measure is not finite")
     accept = _step_rule!(integ, measure, h)
     if !accept
         copyto!(Q, integ.base)
@@ -135,11 +181,12 @@ end
 # the step, divided by its target, so a measure of one is the target met.
 function _step_rule!(integ::ImexIntegrator{T}, measure, h) where {T}
     rule = integ.settings.step_rule
+    grow, shrink = T(5), T(1) / 5
     if rule === :none
-        integ.dt_limit = T(Inf)
+        # No limit, unless a failed stage left one, which grows back.
+        integ.dt_limit = max(integ.dt_limit, grow * h)
         return true
     end
-    grow, shrink = T(5), T(1) / 5
     if rule === :error
         # The embedded solution is third order, so the estimate falls as h⁴.
         factor = measure == 0 ? grow :
@@ -257,9 +304,8 @@ function _solve_implicit_stage!(solver, integ::ImexIntegrator{T}, Q, γh) where 
         primitives!(sole_patch(solver), Q)
         valid = _refresh_conduction!(integ, solver)
         _on_every_rank(valid, solver.comm) ||
-            return _imex_failure(solver, γh / integ.gamma, "an implicit trial state " *
-                                 "has a temperature or heat capacity that is not " *
-                                 "finite and positive")
+            return StageFailure("an implicit trial state has a temperature or " *
+                                "heat capacity that is not finite and positive")
         diffusion_operator!(integ.tendency, stage, solver.T_ion, integ.kappa)
         integ.outer += 1
         fill!(sums, zero(T))
@@ -275,9 +321,9 @@ function _solve_implicit_stage!(solver, integ::ImexIntegrator{T}, Q, γh) where 
         gnorm, enorm = sqrt(sums[1]), sqrt(sums[2])
         gnorm <= rtol * enorm && return nothing
         k == settings.max_outer &&
-            return _imex_failure(solver, γh / integ.gamma, "an implicit stage did not " *
-                                 "converge in $(settings.max_outer) outer iterations " *
-                                 "(residual $(gnorm / enorm) of the thermal energy)")
+            return StageFailure("an implicit stage did not converge in " *
+                                "$(settings.max_outer) outer iterations (residual " *
+                                "$(gnorm / enorm) of the thermal energy)")
         fill!(integ.increment, zero(T))
         lin = clamp(rtol * enorm / (2 * gnorm), eps(T), T(1) / 10)
         res = solve_stage!(integ.increment, stage, integ.defect, integ.kappa, γh;
@@ -286,9 +332,9 @@ function _solve_implicit_stage!(solver, integ::ImexIntegrator{T}, Q, γh) where 
         integ.solves += 1
         integ.krylov += res.iterations
         res.converged ||
-            return _imex_failure(solver, γh / integ.gamma, "an implicit linear solve " *
-                                 "did not converge in $(settings.max_iterations) " *
-                                 "iterations (residual $(res.residual))")
+            return StageFailure("an implicit linear solve did not converge in " *
+                                "$(settings.max_iterations) iterations (residual " *
+                                "$(res.residual))")
         @inbounds for I in interior(decomp)
             Q[I, ie] += integ.capacity[I] * integ.increment[I]
         end

@@ -291,9 +291,9 @@ end
 #      the trapezoidal rule at z = γhλ, which reflects the stiff modes of the
 #      spike, so its temperature is negative at the spike node on rank 0 only.
 #      Every rank must take the same failure from the reduced validity flag,
-#      and with retries every rank must take the same rollbacks and reach the
-#      endpoint at the state of the undivided run. A rank-local decision
-#      leaves the other ranks waiting in a reduction, which hangs the suite.
+#      subdivide the interval alike without a rollback, and reach the endpoint
+#      at the state of the undivided run. A rank-local decision leaves the
+#      other ranks waiting in a reduction, which hangs the suite.
 # ---------------------------------------------------------------------------
 function test_imex_pair()
     section("implicit conduction: decomposed pair against undivided")
@@ -354,13 +354,13 @@ function test_imex_pair()
     h = 2 / n
     gas = 1e-10
     mu = 1e-3 * h^2
-    line(c, dims, control) =
+    line(c, dims) =
         build_solver(
             Problem(domain=((-1.0, -1.0 + 2.0), (0.0, 0.0 + 1.0), (0.0, 0.0 + 1.0)),
                     bcs=per3, eos=IdealSpecies("gas"; R=gas, gamma=1 + gas),
                     transport=ConstantTransport(mu0=mu, Pr=mu * (1 + gas), Sc=1.0),
                     ic=nothing),
-            Numerics(n_global=(n, 1, 1), art=noart, cfl=1e6, control=control,
+            Numerics(n_global=(n, 1, 1), art=noart, cfl=1e6,
                      implicit=ImplicitConduction(step_rule=:none, rtol=1e-12),
                      filter=StateFilter(interval=0), execution=Execution(comm=c, dims=dims)))
     spike_node = n ÷ (2np) + 1                  # the middle of rank 0's block
@@ -368,19 +368,12 @@ function test_imex_pair()
     spike(x, y, z) = Prim(rho=1.0, u=(0.0, 0.0, 0.0),
                           p=gas * (abs(x - x_spike) < h / 2 ? 1.2 : 0.2))
     tf = 32 * h^2 / 2                           # 32 forward-Euler diffusive limits
-    s = line(comm, splitdims(1), StepControl())
+    s = line(comm, splitdims(1))
     Q = allocate_state(s)
     initialize!(s, Q, spike)
-    failure = try
-        run!(s, Q; tfinal=tf)
-        nothing
-    catch e
-        e isa SolverFailure || rethrow()
-        e
-    end
-    failed = failure isa SolverFailure && failure.reason === :implicit_solve &&
-             occursin("trial state", failure.detail)
-    check("spike: every rank raises the trial-state failure",
+    status = CL._imex_attempt!(s, s.implicit, Q, s.t, tf, false)
+    failed = status isa CL.StageFailure && occursin("trial state", status.detail)
+    check("spike: every rank finds the trial-state failure",
           gsum(failed ? 0 : 1), 0.5)
     # The failed attempt leaves its trial state in Q: the ranks holding a
     # nonpositive internal energy are the ranks that found the state invalid.
@@ -390,16 +383,15 @@ function test_imex_pair()
           abs(gsum(invalid) - 1), 0.5)
 
     runs = map(((comm, splitdims(1)), (MPI.COMM_SELF, (1, 1, 1)))) do (c, dims)
-        sv = line(c, dims, StepControl(retries=6))
+        sv = line(c, dims)
         Qv = allocate_state(sv)
         initialize!(sv, Qv, spike)
         run!(sv, Qv; tfinal=tf)
         (sv, Qv)
     end
     (s, Q), (ref, Qref) = runs
-    retried = round(Int, log2(1e6 / ref.cfl))
-    check("spike: rollbacks agree with undivided ($retried retries)",
-          spread(s.cfl) + gmax(abs(s.cfl - ref.cfl)) + (retried > 0 ? 0 : 1), 0.5)
+    check("spike: the interval is subdivided without a rollback",
+          (ref.implicit.rejected > 0 ? 0 : 1) + gmax(abs(s.cfl - 1e6)), 0.5)
     check("spike: every rank reaches the endpoint", gmax(abs(s.t - tf) / tf), 1e-14)
     check("spike: steps, accepted and rejected attempts agree",
           sum(spread.(counters(s) .- counters(ref))), 0.5)

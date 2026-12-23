@@ -952,6 +952,19 @@ limiter.
   run, on a refined level against the uniform-fine run, and under the
   device backend; iteration counts flat in rank count.
 
+- [ ] **H11 — Converge the implicit stage across a steep Spitzer front.**
+  The outer iteration lags κ(T), so a front one cell wide with a temperature
+  ratio of a hundred fails whatever the subdivision of the step
+  ([IMPLICIT.md](IMPLICIT.md#the-integrator)). Compare the term in ∂κ/∂T in the
+  Newton operator, whose linear system is nonsymmetric, with a conductivity
+  potential (Kirchhoff transform), and record the choice there. Needed before
+  H4 runs a corona against a cold shell.
+  **Depends on:** H2.
+  **Gate:** the failing rows of
+  [the front table](appendix/implicit.md#the-outer-iteration-on-a-conduction-front)
+  complete without a rollback, and the smooth conduction rows keep their
+  temporal order and iteration counts.
+
 - [ ] **A7 — Implement material interfaces with an explicit analytic fast path.**
   Follow [the interface design](DESIGN.md#material-and-physics-interfaces):
   separate local material queries, solver field adapters, and flux closures;

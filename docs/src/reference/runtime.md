@@ -36,8 +36,9 @@ mpi_main
 conduction implicitly and every other term explicitly, by an additive
 Runge–Kutta pair, so that the conductive rate no longer limits the step.
 [`step!`](@ref) and [`run!`](@ref) take the pair in place of the default
-integrator, and a stage that does not converge is a [`SolverFailure`](@ref)
-that `StepControl(retries = ...)` recovers.
+integrator. A stage that does not converge is repeated over shorter pieces of
+the step, without lowering the CFL number; a step that no subdivision covers is
+a [`SolverFailure`](@ref), which `StepControl(retries = ...)` recovers.
 
 ```@docs
 ImplicitConduction

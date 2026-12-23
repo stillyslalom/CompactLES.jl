@@ -34,14 +34,13 @@
 # updated before another reads the state. A trial whose temperature or
 # capacity is not finite and positive, or whose linear solve does not reach
 # its tolerance, invalidates the stage; the stage then fails on every rank,
-# since both tests reduce over the run, and the step reports a
-# `SolverFailure(:implicit_solve)` to `run!`'s rollback. The molecular
-# conduction is the one component: its tendency is the staggered operator
-# `J⁻¹ ∂(C κ ∂T)` of `DiffusionStage`, its linearization that operator on
-# the lagged κ, which the stage solves with the capacity m, and its refresh
-# the evaluation of κ(T) by the solver's transport model. A pointwise
-# exchange term joins the linear system as a diagonal block of the
-# preconditioner (reference/IMPLICIT.md, "The linear solve").
+# since both tests reduce over the run, and the attempt is repeated shorter
+# (imex_step.jl). The molecular conduction is the one component: its tendency
+# is the staggered operator `J⁻¹ ∂(C κ ∂T)` of `DiffusionStage`, its
+# linearization that operator on the lagged κ, which the stage solves with the
+# capacity m, and its refresh the evaluation of κ(T) by the solver's transport
+# model. A pointwise exchange term joins the linear system as a diagonal block
+# of the preconditioner (reference/IMPLICIT.md, "The linear solve").
 #
 # The explicit half carries every other term, the artificial conductivity
 # κ* included: the solver's transport is wrapped in `WithoutConduction`,
@@ -137,8 +136,19 @@ no-slip), symmetry planes, coordinate folds or periodic ends.
   linear in T converge in one linear solve.
 - `max_iterations`, `max_outer`: the Krylov iterations of one linear solve
   and the outer iterations of one stage. A stage that does not converge
-  within them fails with `SolverFailure(:implicit_solve)`, which
-  `StepControl(retries = ...)` recovers by rolling back and lowering the step.
+  within them, or whose trial temperature is not positive, rejects the attempt
+  as the step rule does: the interval is covered by shorter pieces, which
+  lengthen again once the stages converge, under every `step_rule`. An
+  interval that the attempts allowed for it do not cover ends in
+  `SolverFailure(:implicit_solve)`, which `StepControl(retries = ...)`
+  recovers by rolling back and lowering the step.
+
+The conductivity is lagged in the outer iteration, so a front in a strongly
+temperature-dependent `κ(T)` limits the step below the one its accuracy
+needs. A Spitzer front (`κ ∝ T^(5/2)`) one cell wide completes at a
+temperature ratio of ten across it and fails at a ratio of a hundred.
+Counters of the accepted and rejected attempts are `solver.implicit.accepted`
+and `solver.implicit.rejected`.
 """
 struct ImplicitConduction
     step_rule::Symbol
@@ -211,9 +221,9 @@ settings, the stage tolerance and the tableau in the solver's element type,
 the conduction stage (`DiffusionStage`), the stage registers (the explicit
 right-hand side of every stage, the implicit energy tendency of every stage
 and the state at the start of the step), the conduction's lagged
-coefficients, the accuracy limit on the next step, the cap a failed stage
-leaves on every later step, and counters of the work done. Held by the
-solver as `solver.implicit`; `nothing` there selects the default integrator.
+coefficients, the limit the last attempt sets on the next step, the cap a
+failed step leaves on every later one, and counters of the work done. Held by
+the solver as `solver.implicit`; `nothing` there selects the default integrator.
 """
 mutable struct ImexIntegrator{T,S}
     settings::ImplicitConduction
@@ -236,8 +246,8 @@ mutable struct ImexIntegrator{T,S}
     defect::Array{T,3}                    # the right-hand side −G
     increment::Array{T,3}                 # δT
     thermal::Array{T,3}                   # ρ c_v T at the start of the step
-    dt_limit::T                           # the accuracy limit on the next step
-    dt_cap::T                             # the limit left by failed stages
+    dt_limit::T                           # the next step's limit: accuracy, convergence
+    dt_cap::T                             # the limit left by failed steps
     measure::T                            # the step rule's last reading
     accepted::Int
     rejected::Int

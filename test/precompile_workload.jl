@@ -381,7 +381,7 @@ function _mpi_suite_workload(cpu)
         stage_operator!(out, stage, T, κ, 0.1)
     end
     # "implicit conduction": the additive pair on a periodic box under the
-    # default step rule, and on a line under `:none` with rollbacks.
+    # default step rule, and on a line under `:none` with a failed stage.
     s = build_solver(
         Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=per3,
                 eos=IdealSpecies("gas"; R=1.0, gamma=1.4),
@@ -403,18 +403,14 @@ function _mpi_suite_workload(cpu)
         Problem(domain=((-1.0, -1.0 + 2.0), (0.0, 0.0 + 1.0), (0.0, 0.0 + 1.0)), bcs=per3,
                 eos=IdealSpecies("gas"; R=gas, gamma=1 + gas),
                 transport=ConstantTransport(mu0=mu, Pr=mu * (1 + gas), Sc=1.0), ic=nothing),
-        Numerics(n_global=(n, 1, 1), art=noart, cfl=1e6, control=StepControl(retries=6),
+        Numerics(n_global=(n, 1, 1), art=noart, cfl=1e6,
                  implicit=ImplicitConduction(step_rule=:none, rtol=1e-12),
                  filter=StateFilter(interval=0),
                  execution=Execution(comm=world, dims=whole)))
     Q = allocate_state(s)
     initialize!(s, Q, (x, y, z) -> Prim(rho=1.0, u=(0.0, 0.0, 0.0),
                                         p=gas * (abs(x + 0.5) < h / 2 ? 1.2 : 0.2)))
-    # The spike's first attempts fail and roll back, as the phase's do; the
-    # warnings each rollback raises are kept out of the precompile output.
-    Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
-        run!(s, Q; tfinal=32 * h^2 / 2)
-    end
+    run!(s, Q; tfinal=32 * h^2 / 2)
     # "positivity limiter": a blast in a box, through the spherical origin, at
     # the corner of the r-z axis and a plane, on two same-level patches, on
     # refined tiles at the global step and subcycled, Cartesian and r-z, and

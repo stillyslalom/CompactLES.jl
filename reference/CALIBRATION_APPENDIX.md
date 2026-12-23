@@ -104,7 +104,7 @@ that reproduces each.
 - [Stiff diffusion](appendix/implicit.md#stiff-diffusion)
   (`bench/archive/stiffdiffusion.jl`, `bench/archive/staggeredconduction.jl`,
   `bench/archive/staggeredfolds.jl`, `bench/archive/staggeredclosure.jl`,
-  `bench/archive/implicitstage.jl`)
+  `bench/archive/implicitstage.jl`, `bench/archive/conductionfront.jl`)
 - [The incompressible prototype](appendix/implicit.md#the-incompressible-prototype)
   (`bench/archive/incompressible_checks.jl`, `bench/archive/incompressible_tgv.jl`)
 

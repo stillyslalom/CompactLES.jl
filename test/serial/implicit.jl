@@ -309,11 +309,24 @@ end
     run!(solver, Q; tfinal=1e5 * h^2 / (2α))
     @test nyquist(solver, Q) < 1e-6
 
-    # A stage that does not converge within its Krylov budget ends the step
-    # with SolverFailure, which takes StepControl's rollback: each retry
-    # lowers the CFL and caps the step below the one that failed, and the
-    # failure is raised once the retries are spent.
-    tight = ImplicitConduction(step_rule=:none, max_iterations=2, rtol=1e-10)
+    # A one-node spike whose second stage has a negative temperature at a step
+    # far beyond the explicit limit: the attempt is discarded and the interval
+    # covered by pieces that lengthen again, with no rollback, no change of
+    # the CFL number and no cap on later steps.
+    solver = line(64)
+    Q = start(solver, x -> abs(x + 0.5) < h / 2 ? 1.2 : 0.2)
+    tf = 32 * h^2 / (2α)
+    run!(solver, Q; tfinal=tf)
+    @test solver.t == tf && solver.cfl == 1e6 && solver.implicit.dt_cap == Inf
+    # The first piece is a quarter of the interval and the second the rest.
+    @test solver.step == 1 && solver.implicit.rejected == 1
+    @test solver.implicit.accepted == 2
+
+    # A stage that no shorter attempt makes converge within its Krylov budget
+    # ends the step with SolverFailure, which takes StepControl's rollback:
+    # each retry lowers the CFL and caps the step below the one that failed,
+    # and the failure is raised once the retries are spent.
+    tight = ImplicitConduction(step_rule=:none, max_iterations=1, rtol=1e-14)
     tf = 1e4 * h^2 / (2α)
     solver = line(64; implicit=tight)
     Q = start(solver, x -> pulse(x, 0.0))
@@ -325,6 +338,8 @@ end
     end
     @test failure isa SolverFailure && failure.reason === :implicit_solve
     @test failure.dt == tf
+    @test solver.implicit.accepted == 0
+    @test solver.implicit.rejected == CL.IMEX_MAX_STAGE_FAILURES + 1
     solver = line(64; implicit=tight, control=StepControl(retries=2))
     Q = start(solver, x -> pulse(x, 0.0))
     failure = try
