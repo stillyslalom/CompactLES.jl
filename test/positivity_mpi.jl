@@ -11,14 +11,14 @@
 function test_positivity_limiter()
     section("positivity limiter: decomposed against one rank")
     gas = IdealSpecies("gas"; gamma=1.4, R=1.0)
-    blast2(x, y, z) = Prim(rho=1.0, u=(0.0, 0.0, 0.0),
-                           p=1e-3 + exp(-((x - 0.45)^2 + (y - 0.5)^2) / 0.004))
+    ic(x, y, z) = Prim(rho=1.0, u=(0.0, 0.0, 0.0),
+                       p=1e-3 + exp(-((x - 0.45)^2 + (y - 0.5)^2) / 0.004))
     # Mach 100 along y in the cold gas, the contacts wavy so that both splits
     # cross them.
     stream(x, y, z) = abs(x - 0.45 - 0.1 * sinpi(2y)) < 0.25 ?
                       Prim(rho=1.0, u=(0.0, 100 * sqrt(1.4e-4), 0.0), p=1e-4) :
                       Prim(rho=1.0, u=(0.0, 0.0, 0.0), p=1.0)
-    function make(comm_here, dims_here; ic=blast2, cfl=0.4, nmax=40)
+    function make(comm_here, dims_here; initial=ic, cfl=0.4, nmax=40)
         s = build_solver(
             Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)),
                     bcs=((SlipWallBC(), SlipWallBC()), per3[2], per3[3]), eos=gas,
@@ -28,7 +28,7 @@ function test_positivity_limiter()
                      positivity_limiter=true,
                      execution=Execution(comm=comm_here, dims=dims_here)))
         Q = allocate_state(s)
-        initialize!(s, Q, ic)
+        initialize!(s, Q, initial)
         run!(s, Q; tfinal=1.0, nmax)
         return s, Q
     end
@@ -43,10 +43,10 @@ function test_positivity_limiter()
         end
         return gmax(worst) / maximum(abs, parent(Qref))
     end
-    cold, Qcold = make(MPI.COMM_SELF, (1, 1, 1); ic=stream, cfl=0.2, nmax=20)
+    cold, Qcold = make(MPI.COMM_SELF, (1, 1, 1); initial=stream, cfl=0.2, nmax=20)
     ccold = CL.positivity_counts(cold)
     for ax in 1:2
-        s, Q = make(comm, splitdims(ax); ic=stream, cfl=0.2, nmax=20)
+        s, Q = make(comm, splitdims(ax); initial=stream, cfl=0.2, nmax=20)
         c = CL.positivity_counts(s)
         check("cold stream, split axis $ax: state against one rank (relative)",
               apart(s, Q, cold, Qcold), 1e-8)
