@@ -1,7 +1,7 @@
 # The positivity limiter of `Numerics(positivity_limiter = true)`: the face
 # form of the divergence it rests on, a run it never acts in (bitwise the
 # unlimited run), a strong shock in one dimension that it keeps admissible,
-# and the bound it takes from the state entering `run!`; on the radial lines
+# the shares of a cold stream's cells beside hot gas, and the bound it takes from the state entering `run!`; on the radial lines
 # folded at the cylindrical axis and the spherical origin, the face form with
 # the fold's face value, a run it never acts in, a blast it keeps admissible
 # while conserving, and the Noh implosions under strict validity; on
@@ -221,6 +221,53 @@ end
         @test bad == 0
         @test abs(total(1) - mass0) / mass0 < 1e-13
         @test abs(total(5) - energy0) / energy0 < 1e-13
+    end
+
+    @testset "a cold stream beside hot gas leaves no side unguaranteed" begin
+        # Hot gas at rest beside cold gas in transverse motion at Mach 100. The
+        # share of a cold cell's increment across the contact is measured by
+        # the speed of its hot neighbour as well: measured by the cell's own,
+        # it is a hundredth of the other, and the first-order bound fails at
+        # every cell of the contact at any CFL number a run would take.
+        p_cold = 1e-4
+        v_cold = 100 * sqrt(1.4 * p_cold)
+        stream(x, y, z) = abs(x - 0.5) < 0.25 ?
+                          Prim(rho=1.0, u=(0.0, v_cold, 0.0), p=p_cold) :
+                          Prim(rho=1.0, u=(0.0, 0.0, 0.0), p=1.0)
+        cold(bcs) = Problem(eos=POS_GAS, transport=ConstantTransport(mu0=0.0),
+                            domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=bcs,
+                            ic=stream)
+        s, Q = setup(cold(per3), Numerics(n_global=(32, 32, 1), cfl=0.2,
+                                          art=ArtificialProperties(enabled=false),
+                                          control=StepControl(validity=:permissive),
+                                          positivity_limiter=true))
+        bad = pos_bad_points(s, Q; tfinal=1.0, nmax=30)
+        counts = CL.positivity_counts(s)
+        @test counts.stage_limited > 0
+        @test counts.unguaranteed == 0
+        @test bad == 0
+
+        # Two patches meeting at the contact: each takes the speeds across the
+        # shared node from the other's state, so both hold one rate there.
+        s, Q = setup(cold(((SlipWallBC(), SlipWallBC()), per3[2], per3[3])),
+                     Numerics(n_global=(65, 32, 1), cfl=0.2,
+                              art=ArtificialProperties(enabled=true),
+                              control=StepControl(validity=:permissive),
+                              execution=Execution(patch_grid=(2, 1, 1)),
+                              patch_interfaces=:closure, positivity_limiter=true))
+        CL.sync_patches!(s, Q)
+        CL.refresh_primitives!(s, Q)
+        rates = map(zip(getfield(s, :positivity).limiters, CL.eachpatch(s, Q))) do (lim, (ps, q))
+            fill!(lim.scratch.rates, NaN)
+            CL._share_rates!(lim, ps, q, 1:3)
+            # The halo a node reads its neighbours through holds no rate here.
+            i = ps.patch.id == 1 ? ps.decomp.n_local[1] : 1
+            (own=[lim.scratch.rates[CL.padded_index(ps, i, j, 1)] for j in 1:32],
+             x=xcoord(ps, 1, i))
+        end
+        @test rates[1].x == rates[2].x
+        @test rates[1].own == rates[2].own
+        @test all(isfinite, rates[1].own)
     end
 
     @testset "face form of a radial line folded at r = 0" begin

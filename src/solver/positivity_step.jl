@@ -296,6 +296,7 @@ end
 function _limit_stage!(lim::PositivityLimiter, solver, Q, dQ, du, stage::Int, dt)
     lim.active || return nothing
     borrow_stage_buffers(lim)
+    _share_rates!(lim, solver, Q, 1:3)
     for d in 1:3
         solver.decomp.active[d] || continue
         _stage_theta!(lim, solver, Q, dQ, du, stage, dt, d) &&
@@ -325,6 +326,7 @@ function _limit_level_stage!(lims::Vector{PositivityLimiter}, solver, lev, state
             # A patch that waits for the exchange holds its face values and θ
             # itself, so the lease ends with its θ pass.
             borrow_stage_buffers(lim)
+            _share_rates!(lim, ps, states[i], d:d)
             due[i] = _stage_theta!(lim, ps, states[i], dQs[i], dus[i], stage, dt, d)
             if due[i] && !any(any, lim.interface)
                 _stage_correct!(lim, ps, states[i], dQs[i], stage, dt, d)
@@ -733,6 +735,36 @@ function _filter_ends(lim, decomp, d)
             closed_lo && lim.conservative[d][1], closed_hi && lim.conservative[d][2])
 end
 
+# Whether a node at this rank's low and high end of d has a neighbour beyond it:
+# at a rank boundary, a periodic end and a same-level interface, whose halo
+# holds the neighbour patch's nodes. A domain face and a coarse-fine face have
+# none, and across a fold lies the node's own mirror, of the same speed.
+function _limiter_neighbours(lim, decomp, d)
+    decomp.active[d] || return (false, false)
+    closed_lo, closed_hi, fold, end_lo, end_hi = _limiter_ends(lim, decomp, d)
+    return ((!closed_lo || end_lo) && !fold, !closed_hi || end_hi)
+end
+
+# The rates 2Λ a stage's θ passes read on a grid of more than one active
+# direction, into `lim.scratch.rates`; the radial pass fills them on a radial
+# grid. The array belongs to the workspace the rank's patches share by extent,
+# so the rates are formed anew before a patch's pass once another patch has
+# had the workspace. `dims` are the directions whose passes follow.
+function _share_rates!(lim::PositivityLimiter, solver, Q, dims)
+    decomp = solver.decomp
+    (count(decomp.active) > 1 && !any(lim.radial)) || return nothing
+    pointwise!(_limiter_rate_point!, lim.scratch.rates, decomp.n_local...,
+               lim.scratch.rates, _LinearState(Q), (solver.u, solver.v, solver.w), solver.c,
+               lim.weight_set.inv_weights, decomp.active,
+               ntuple(e -> _limiter_neighbours(lim, decomp, e), 3), decomp.n_local,
+               _limiter_layout(solver), decomp.n_halo_d...)
+    # The face two ranks share takes the same θ on both, from both cells' rates.
+    for d in dims
+        exchange_dim!(lim.scratch.rates, decomp, d)
+    end
+    return nothing
+end
+
 # The bound of a cell whose base state aggregates to q: the smaller of the run's
 # ε and the fraction ε[3] of the cell's own ρ and ρe, at least zero, and for ρe
 # at least ε[4] |E|, ε[4] = `LIMITER_ENERGY_ULPS` eps(T) (see The bound, above).
@@ -774,7 +806,9 @@ function _limit_faces!(lim::PositivityLimiter, solver, Q, d::Int, τ, mode::Int)
                lim.scratch.theta, lim.line_buffers.line_counts[d], _linear(Q),
                lim.scratch.faces,
                (solver.u, solver.v, solver.w), solver.c, solver.p, lim.weight_set.inv_weights,
-               lim.weight_set.free, decomp.active, d, n, ends, solver.h[d],
+               lim.weight_set.free,
+               (count(decomp.active) > 1, _limiter_neighbours(lim, decomp, d)...), d, n, ends,
+               solver.h[d],
                τ, mode, _limiter_bounds(lim), _limiter_layout(solver),
                mode == 2 ? lim.radial[d] : lim.areal[d],
                mode == 2 ? lim.volume_state : (true, true, true, true, true), solver.inv_J,
@@ -852,9 +886,9 @@ function _radial_theta!(lim::PositivityLimiter, solver, Q, dQ, du, d::Int, A, B,
     pointwise!(_limiter_radial_rate_point!, lim.scratch.rates, 1, nA, nB,
                lim.scratch.rates, speeds, Ql, dQl, _LinearState(du), regs, uvw, solver.c,
                solver.p, solver.rho, solver.inv_J, solver.inv_h[d], lim.weight_set.weights,
-               lim.weight_set.areas[d], decomp.active, d, (fold, closed_hi, n, end_lo), (A,
-                                                                                         B,
-                                                                                         dt),
+               lim.weight_set.areas[d],
+               (decomp.active, ntuple(e -> _limiter_neighbours(lim, decomp, e), 3),
+                decomp.n_local), d, (fold, closed_hi, n, end_lo), (A, B, dt),
                bounds, lay, lim.weight_set.free, o1, o2, o3)
     # The face two ranks share takes the same θ on both, from both cells'
     # rates, along r here and along z in the pass that follows.
@@ -990,18 +1024,20 @@ end
 # f, and the rate of each cell over the share its face and geometric parts
 # keep into `rates`: Σ R / (1 − β_n), with R the per-volume rates
 # Ā a inv_J/W of its two faces (`AXIS_SHARE` of the outer face's for the face
-# at the fold), γ u⁺ ΔĀ inv_J/W of its geometric part and 2(|u_e| + c)/W_e of
-# every other active direction, and β_n the node part's share; Inf where the
+# at the fold), γ u⁺ ΔĀ inv_J/W of its geometric part and 2A_e/W_e of every
+# other active direction (`_limiter_speed`), and β_n the node part's share; Inf where the
 # node part alone needs the whole cell. The face at a closed far end takes its
 # one state, and so does the end face at a low end shared with another tile;
 # the fold's face takes none. The θ and correction passes read the speeds, and
 # the sweep carries a node's part of them to its next face.
 @inline function _limiter_radial_rate_point!(rates, speeds, Q, dQ, du, regs, uvw, c, p, ρ,
-                                             inv_J, inv_h, W, areas, act, d, ends, coeffs,
+                                             inv_J, inv_h, W, areas, grid, d, ends, coeffs,
                                              bounds, lay, free, o1, o2, o3, _, a, b)
     @inbounds begin
         T = eltype(rates)
         fold, closed_hi, n, end_lo = ends
+        act, neighbours, n_local = grid
+        halo = (o1, o2, o3)
         A, B, dt = coeffs
         o = d == 1 ? o1 : d == 2 ? o2 : o3
         n1, n2 = size(rates, 1), size(rates, 2)
@@ -1036,7 +1072,11 @@ end
                     (Rp + Rm + lo.γ * max(ud[L], zero(T)) * (Āp - Ām))
                 for e in 1:3
                     (e == d || !act[e]) && continue
-                    R += 2 * (abs(uvw[e][L]) + c[L]) / W[e][I[e]]
+                    pe = I[e] - halo[e]
+                    R += 2 * _limiter_speed(Q, uvw[e], c, L, _line_stride(e, n1, n2),
+                                            pe > 1 || neighbours[e][1],
+                                            pe < n_local[e] || neighbours[e][2], lay) /
+                         W[e][I[e]]
                 end
                 q = _limiter_state(Q, L, lay)
                 δ = _limiter_node_increment(Q, dQ, du, regs, inv_J, inv_h, act, d, A, B,

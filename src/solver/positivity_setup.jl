@@ -24,9 +24,15 @@
 # Lax–Friedrichs flux of the stage's base state, τ_k = (c_{k+1} − c_k) dt the
 # stage's own time advance, with θ ∈ [0, 1] per face the smaller of the two
 # cells' limits. Cell i splits its increment over the directions in
-# proportion α_d = λ_d / Σ λ, λ_d = (|u_d| + c)/W_d, so its half state across
-# a face is Q_i ∓ 2 G / (α_d W_d) and the first-order one is admissible when
-# 2 τ a Σ λ / (|u_d| + c) ≤ 1 with a the face's wave speed. The limited
+# proportion α_d = λ_d / Λ, λ_d = A_d/W_d and Λ = Σ λ_d, with A_d the largest
+# |u_d| + c over the cell and its two neighbours along d, so its half state
+# across a face is Q_i ∓ 2 G / (α_d W_d) = Q_i ∓ 2 Λ G / A_d. The first-order
+# one is admissible when 2 τ a Λ / A_d ≤ 1 with a the face's wave speed, which
+# A_d is not below, so 2 τ Λ ≤ 1 suffices. Shares taken from the cell's own
+# speeds leave the ratio a / (|u_d| + c) in the bound: a cold cell in a fast
+# transverse stream gives the direction of its hot neighbour a small share,
+# and fails the bound there at any CFL number in use. Along the only direction
+# of a line α = 1 and no speed enters. The limited
 # increment enters dQ before the low-storage update and the register r_d, so
 # the next stage's A_{k+1} sees it. A cell where the first-order bound fails
 # or whose first-order half state is inadmissible is counted as unguaranteed;
@@ -156,7 +162,7 @@
 # The r-z plane. Along z the divergence is D(r F) with r constant on a line,
 # so the z faces take the Cartesian form with the face values divided by J = r
 # and the first-order flux multiplied by it, and each cell's rate is the one
-# the radial pass computed, which already holds 2(|u_z| + c)/W_z. A symmetry
+# the radial pass computed, which already holds 2 A_z/W_z. A symmetry
 # plane at z = 0 is a fold whose face is limited from node 1 alone, its
 # first-order flux the Rusanov flux against node 1's mirror, which carries the
 # reflected pressure in the normal momentum and nothing in the rest; the

@@ -322,15 +322,50 @@ end
     return (clamp(θ, zero(T), one(T)), true)
 end
 
-# Σ_d (|u_d| + c)/W_d at the node of linear index L and Cartesian index I, the
-# cell's total first-order rate, from the inverse weights.
-Base.@propagate_inbounds function _limiter_rate(uvw, c, inv_W, act, L, I)
-    Λ = zero(eltype(c))
-    for e in 1:3
-        act[e] || continue
-        Λ += (abs(uvw[e][L]) + c[L]) * inv_W[e][I[e]]
+# A_d at the node of linear index L: the largest |u_d| + c over the node and
+# its two neighbours along the direction of velocity `ud` and stride `sd`, the
+# speed a cell's share of its increment is measured by. `lo` and `hi` say
+# whether the node has a neighbour there (`_limiter_neighbours`). A neighbour
+# whose state is not admissible is left out: a covered or a shell node may
+# carry any speed, no first-order half state it enters is guaranteed whatever
+# the share, and the test reads the neighbour's state alone, so two patches
+# sharing the node leave out the same ones.
+Base.@propagate_inbounds function _limiter_speed(Q, ud, c, L, sd, lo, hi, lay)
+    A = abs(ud[L]) + c[L]
+    if lo
+        a = abs(ud[L-sd]) + c[L-sd]
+        a > A && _limiter_positive(_limiter_state(Q, L - sd, lay)) && (A = a)
     end
-    return Λ
+    if hi
+        a = abs(ud[L+sd]) + c[L+sd]
+        a > A && _limiter_positive(_limiter_state(Q, L + sd, lay)) && (A = a)
+    end
+    return A
+end
+
+# 2Λ, Λ = Σ_d A_d/W_d, at an interior node into `rates`: a cell's first-order
+# rate over its two halves, from which a stage's θ passes take the half-state
+# scales s_d = 2Λ/A_d. A pass of its own, since the sum reads the neighbours
+# along every direction, which the halo node of a θ pass does not have: its Λ
+# comes from the rank that holds it.
+@inline function _limiter_rate_point!(rates, Q, uvw, c, inv_W, act, neighbours, n, lay,
+                                      o1, o2, o3, i, j, k)
+    @inbounds begin
+        I = CartesianIndex(i + o1, j + o2, k + o3)
+        p = (i, j, k)
+        n1, n2 = size(rates, 1), size(rates, 2)
+        L = I[1] + (I[2] - 1) * n1 + (I[3] - 1) * n1 * n2
+        Λ = zero(eltype(rates))
+        for e in 1:3
+            act[e] || continue
+            A = _limiter_speed(Q, uvw[e], c, L, _line_stride(e, n1, n2),
+                               p[e] > 1 || neighbours[e][1],
+                               p[e] < n[e] || neighbours[e][2], lay)
+            Λ += A * inv_W[e][I[e]]
+        end
+        rates[L] = 2 * Λ
+    end
+    return nothing
 end
 
 # The nodes of a parent patch deep inside a child, which its restriction
@@ -351,18 +386,27 @@ Base.@propagate_inbounds _limiter_constrained(free, I) =
     !(free[1][I[1]] | free[2][I[2]] | free[3][I[3]]) &&
     (isempty(free[4]) || free[4][I] <= 1)
 
-# The half-state scale of a cell along d: 2Λ/(|u_d| + c) at a stage, its rate
-# over |u_d| + c along an area-weighted direction, Inf where that speed
-# vanishes, and 2/ω = 2h/W in a filter pass.
-Base.@propagate_inbounds function _limiter_scale(uvw, c, inv_W, act, rates, d, hd, mode,
-                                                 areal, L, I)
+# The half-state scale of the cell at node p along d (linear index L, weight at
+# pw): at a stage s_d = rates/A_d, `rates` holding 2Λ or, along an
+# area-weighted direction, the radial pass's rate, Inf where the speed
+# vanishes; and 2/ω = 2h/W in a filter pass, which reads no rate, `rates` being
+# the array its pre-pass state is held in. `shares` says whether the grid has a
+# second active direction, and whether the line has a neighbour before its first
+# and after its last node. Along the only active direction s_d = 2/W_d whatever
+# the speed, and the cell's own serves.
+Base.@propagate_inbounds function _limiter_scale(Q, ud, c, inv_Wd, rates, hd, mode, shares,
+                                                 n, sd, lay, L, p, pw)
     T = eltype(c)
     if mode == 1
-        sp = abs(uvw[d][L]) + c[L]
-        sp > 0 || return T(Inf)
-        return areal ? rates[L] / sp : 2 * _limiter_rate(uvw, c, inv_W, act, L, I) / sp
+        several, before, after = shares
+        if several
+            A = _limiter_speed(Q, ud, c, L, sd, p > 1 || before, p < n || after, lay)
+            return A > 0 ? rates[L] / A : T(Inf)
+        end
+        sp = abs(ud[L]) + c[L]
+        return sp > 0 ? 2 * (sp * inv_Wd[pw]) / sp : T(Inf)
     end
-    return 2 * hd * inv_W[d][I[d]]
+    return 2 * hd * inv_Wd[pw]
 end
 
 # θ at each face of a line of direction d into `theta`, the face f in place of
@@ -370,18 +414,19 @@ end
 # unguaranteed side flagged 1 for the low cell and 2 for the high one. A global
 # closed end is not limited; a fold's face is, from node 1's side alone, its
 # other cell node 1's mirror. Mode 1 is a stage (half states scaled by
-# 2Λ/(|u_d| + c) and the first-order flux τ F_LF); mode 2 a filter pass (2/ω,
-# toward zero). Each cell keeps its own bound (`_limiter_cell_bound`). Under
+# 2Λ/A_d and the first-order flux τ F_LF); mode 2 a filter pass (2/ω, toward
+# zero). Each cell keeps its own bound (`_limiter_cell_bound`). Under
 # `volume` a cell takes the components marked in `vmask` divided by its J: at a
 # stage along an area-weighted direction (`areal`) every component, whose
 # face values are A_d times a flux on a line of constant A_d = J, and in a
-# filter pass on a radial grid the components weighted by J. An areal stage
-# reads each cell's rate from `rates`, which the radial pass fills. A node's
-# state, bound, half-state scale s (s_d = 2Λ/(|u_d| + c) at a stage, the low
-# cell taking −s) and constraint serve both its faces: the sweep carries the
-# high cell's to the next face.
+# filter pass on a radial grid the components weighted by J. A stage reads each
+# cell's rate from `rates` where the grid has more than one active direction
+# (`_limiter_scale`); the radial pass fills them for an areal one. A node's
+# state, bound, half-state scale s (s_d = 2Λ/A_d at a stage, the low cell
+# taking −s) and constraint serve both its faces: the sweep carries the high
+# cell's to the next face.
 @inline function _limiter_theta_point!(theta, counts, Q, faces, uvw, c, p, inv_W, free,
-                                       act, d, n, closed, hd, τ, mode, bounds, lay,
+                                       shares, d, n, closed, hd, τ, mode, bounds, lay,
                                        volume, vmask, inv_J, areal, rates,
                                        o1, o2, o3, _, a, b)
     @inbounds begin
@@ -396,7 +441,8 @@ end
         I0 = _line_node(d, 0, a, b, o1, o2, o3)
         q_lo = _limiter_state(Q, L0, lay)
         ε_lo = _limiter_cell_bound(q_lo, bounds)
-        s_lo = _limiter_scale(uvw, c, inv_W, act, rates, d, hd, mode, areal, L0, I0)
+        s_lo = _limiter_scale(Q, ud, c, inv_W[d], rates, hd, mode, shares, n, sd, lay, L0,
+                              0, I0[d])
         free_lo = _limiter_constrained(free, I0)
         for f in 0:n
             Ll = L0 + f * sd
@@ -404,7 +450,8 @@ end
             Ir = _line_node(d, f + 1, a, b, o1, o2, o3)
             q_hi = _limiter_state(Q, Lr, lay)
             ε_hi = _limiter_cell_bound(q_hi, bounds)
-            s_hi = _limiter_scale(uvw, c, inv_W, act, rates, d, hd, mode, areal, Lr, Ir)
+            s_hi = _limiter_scale(Q, ud, c, inv_W[d], rates, hd, mode, shares, n, sd, lay,
+                                  Lr, f + 1, Ir[d])
             free_hi = _limiter_constrained(free, Ir)
             G = _limiter_face_state(faces, Ll, lay)
             flag = 0
