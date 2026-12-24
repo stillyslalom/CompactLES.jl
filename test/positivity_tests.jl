@@ -1,25 +1,25 @@
 # The positivity limiter of `Numerics(positivity_limiter = true)`: the face
 # form of the divergence it rests on, a run it never acts in (bitwise the
-# unlimited run), a strong shock in one dimension that it keeps admissible,
-# an expansion far below the initial internal energy that it leaves alone, the
+# unlimited run), a strong shock in one dimension that it keeps admissible, an
+# expansion far below the initial internal energy that it leaves alone, the
 # shares of a cold stream's cells beside hot gas, the CFL number at which its
-# first-order bound fails, and the bound it takes from the state entering
-# `run!`; on the radial lines folded at the cylindrical axis
-# and the spherical origin, the face form with the fold's face value, a run it
-# never acts in, a blast it keeps admissible while conserving, and the Noh
-# implosions under strict validity; on
-# same-level patches and on refined levels, under either interface flux
-# (`:ghost` under `limited_ghost`), a run it never acts in and a
-# strong shock it keeps admissible (the planar Noh too, on four patches and
-# in Float32 on one, whose cold gas takes the floor of the bound on ρe), there
-# with the shell's admissible fallback on subcycled tiles, and on tiles at the
-# cylindrical axis and the r-z corner, a run it never acts in and the strong
-# shocks, there with the admissible fallback of a regrid's fill on regridded
-# tiles under :ghost; the face values of an open interface end on a smooth
-# field, the interface flux setup takes, and a tile too short for its face
-# form, refused at setup and left out by a regrid. The rejected
-# configurations are in capability_tests.jl, the decomposed run in the MPI
-# suite's "positivity limiter" phase.
+# first-order bound fails, a mixture, a viscous isothermal wall, and the bound
+# it takes from the state entering `run!`; on the radial lines folded at the
+# cylindrical axis and the spherical origin, the face form with the fold's
+# face value, a run it never acts in, a blast it keeps admissible while
+# conserving, and the Noh implosions under strict validity; on same-level
+# patches and on refined levels, under either interface flux (`:ghost` under
+# `limited_ghost`), a run it never acts in and a strong shock it keeps
+# admissible (the planar Noh too, on four patches and in Float32 on one, whose
+# cold gas takes the floor of the bound on ρe), there with the shell's
+# admissible fallback on subcycled tiles, and on tiles at the cylindrical axis
+# and the r-z corner, a run it never acts in and the strong shocks, there with
+# the admissible fallback of a regrid's fill on regridded tiles under :ghost;
+# the face values of an open interface end on a smooth field, the interface
+# flux setup takes, and a tile too short for its face form, refused at setup
+# and left out by a regrid. The rejected configurations are in
+# capability_tests.jl, the decomposed run in the MPI suite's "positivity
+# limiter" phase.
 #
 # Serial. Included by runtests.jl, and runnable on its own:
 #
@@ -337,6 +337,63 @@ end
         centred = moved(0, 0)
         @test maximum(abs, circshift(centred, (11, 8, 0)) .- moved(11, 8)) <
               1e-10 * maximum(abs, centred)
+    end
+
+    @testset "a light gas driven into a heavy one stays admissible" begin
+        # Two species of unlike γ and gas constant on a periodic line: the
+        # half states aggregate the partial densities, and the correction of
+        # each one conserves it.
+        mixture = IdealMixture([IdealSpecies("light"; gamma=5 / 3, R=4.0),
+                                IdealSpecies("heavy"; gamma=1.1, R=0.25)])
+        N = 128
+        slab(x) = (tanh((x - 0.3) / 0.01) - tanh((x - 0.7) / 0.01)) / 2
+        prob = Problem(eos=mixture, transport=ConstantTransport(mu0=1e-5, Pr=0.7, Sc=1.0),
+                       domain=((0.0, 1.0), (0.0, 1 / N), (0.0, 1 / N)), bcs=per3,
+                       ic=(x, y, z) -> (f = slab(x);
+                                        Prim(rho=0.1 * (1 - f) + f, u=(0.0, 0.0, 0.0),
+                                             p=100 * (1 - f) + 0.01 * f, Y=(1 - f, f))))
+        for on in (false, true)
+            s, Q = setup(prob, Numerics(n_global=(N, 1, 1), cfl=0.3,
+                                        art=ArtificialProperties(enabled=true),
+                                        control=StepControl(validity=:permissive),
+                                        positivity_limiter=on))
+            total(c) = sum(Q[CL.padded_index(s, i, 1, 1), c] for i in 1:N)
+            before = total.((1, 2, 6))
+            bad = pos_bad_points(s, Q; tfinal=0.004)
+            @test s.t == 0.004
+            @test (bad == 0) == on
+            on || continue
+            counts = CL.positivity_counts(s)
+            @test counts.stage_limited > 0 && counts.filter_limited > 0
+            @test counts.unguaranteed == 0
+            @test all(abs.(total.((1, 2, 6)) .- before) .< 1e-12 .* before)
+        end
+    end
+
+    @testset "a strong shock onto a viscous isothermal wall stays admissible" begin
+        # Hot gas between two cold no-slip walls it slides along: the viscous
+        # and conductive fluxes are a part of the high-order increment, and the
+        # walls set the velocity and the temperature after each stage.
+        N = 100
+        wall = NoSlipWallBC(Twall=0.01)
+        prob = Problem(eos=POS_GAS, transport=ConstantTransport(mu0=1e-4),
+                       domain=((0.0, 1.0), (0.0, 1 / N), (0.0, 1 / N)),
+                       bcs=((wall, wall), per3[2], per3[3]),
+                       ic=(x, y, z) -> Prim(rho=1.0, u=(0.0, 2 * sinpi(x), 0.0),
+                            p=0.01 + 50 * (1 - tanh((abs(x - 0.5) - 0.1) / 0.015))))
+        for on in (false, true)
+            s, Q = setup(prob, Numerics(n_global=(N, 1, 1), cfl=0.3,
+                                        art=ArtificialProperties(enabled=true),
+                                        control=StepControl(validity=:permissive),
+                                        positivity_limiter=on))
+            bad = pos_bad_points(s, Q; tfinal=0.06)
+            @test s.t == 0.06
+            @test (bad == 0) == on
+            on || continue
+            counts = CL.positivity_counts(s)
+            @test counts.stage_limited > 0 && counts.filter_limited > 0
+            @test counts.unguaranteed == 0
+        end
     end
 
     @testset "the CFL number at which the first-order bound fails" begin
