@@ -606,7 +606,9 @@ end
 # The corrections at node p of a line from its two faces, where either is
 # limited: δ = (θ − 1)(G − G_L) per face, node change (δ_{p−½} − δ_{p+½})/W_p.
 # Mode 1 adds it to dQ / (B dt) and takes it out of the register, r ← r −
-# change / B, and a limited fold face enters the face register `anchor`; mode 2
+# change / B, and the correction of a limited face at the low end of the
+# running sum, a fold's, a shared one or the face of a periodic end
+# (`closed[6]`), enters the face register `anchor` that sum starts from; mode 2
 # adds it to the state, with ω = W/h in place of W, and under `volume` with ω J
 # for the components marked in `mask`. Along an `areal` direction the
 # first-order face value is J G_L and the node change inv_J times the face form's.
@@ -667,7 +669,8 @@ end
                 areal && (gl /= inv_J[I])
                 δ = (θm - 1) * (faces[cc][Im] - gl)
                 change += δ
-                mode == 1 && (fold_face || end_lo) && (anchor[cc, a, b] += δ * inv_B)
+                mode == 1 && (fold_face || end_lo || (closed[6] && pp == 1)) &&
+                    (anchor[cc, a, b] += δ * inv_B)
             end
             if θp < 1
                 gl = mode == 1 ? _limiter_lf_component(Q, uvw, c, pr, cc, Kp, Jp, τ, d,
