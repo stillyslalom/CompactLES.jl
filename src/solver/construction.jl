@@ -467,10 +467,33 @@ function _validate_config(inp::BuildInputs{T}) where {T}
                              interface_flux, interface_rhs=interfaces.rhs,
                              interface_divergence=inp.interface_divergence,
                              tile=inp.tile, level_restriction=lv.level_restriction)
+        _warn_limiter_cfl(inp, interface_flux)
     end
     num.implicit === nothing ||
         _validate_implicit(bcs, execution.patch_grid, lv.refine, lv.max_levels,
                            execution.backend)
+    return nothing
+end
+
+# The warning of a limited run whose CFL number is above that at which the
+# limiter's first-order bound fails somewhere, on one rank; every rank computes
+# the same limit from the global lines.
+function _warn_limiter_cfl(inp::BuildInputs{T}, interface_flux::Symbol) where {T}
+    (; prob, num, lv, n_global, L_domain, deriv, bcs) = inp
+    rows = _limiter_end_rows(deriv, interface_flux, num.patch_interfaces.rhs,
+                             inp.interface_divergence)
+    limit = _limiter_cfl_limit(bcs, prob.metric, deriv, n_global, num.n_halo, L_domain,
+                               num.execution.patch_grid, rows, inp.tile,
+                               _requested_levels(lv) > 1, T)
+    num.cfl > limit || return nothing
+    MPI.Initialized() || MPI.Init(threadlevel=:funneled)
+    MPI.Comm_rank(num.execution.comm) == 0 &&
+        @warn "positivity_limiter: at cfl = $(num.cfl) the first-order update that " *
+              "guarantees a positive density and internal energy exceeds its own bound " *
+              "at the closed ends of the grid's lines, where it holds up to cfl = " *
+              "$(round(limit; digits=3)) in gas at rest. The limiter acts there without " *
+              "the guarantee, and `positivity_counts(solver).unguaranteed` counts the " *
+              "cell sides it limited so."
     return nothing
 end
 

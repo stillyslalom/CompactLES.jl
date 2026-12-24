@@ -256,7 +256,8 @@ magnetized target; I2–I5 for a low-Mach mixing case.
   planar lines and 1.9 times on the periodic blast plane.
   A `run!` entering with a marginally inadmissible point keeps the limiter
   on, with ε taken over the admissible points (commit `736d12b`).
-  Remaining: wall nodes above cfl ≈ 0.32, where the first-order bound fails;
+  Remaining: the cells at walls above the CFL number setup computes and warns
+  at, where the first-order bound fails;
   a cell whose source terms alone take it below its bound, which is left
   unguaranteed and can end a limited run slightly negative; and the radial
   rate pass, the largest remaining cost on the r-z plane.
