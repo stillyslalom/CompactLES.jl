@@ -2236,7 +2236,7 @@ terms is about two fifths of the limiter's time in a sampling profile, its large
 end weight 0.369 h against 0.215 h at a `:neutral3` wall, and the shared node is the end node of
 both patches; the averaging after each stage makes it the mean of the two patches' updates. The
 end face at the shared node is limited as well, toward the point flux of the node's state, by
-one θ on both patches. Left unlimited, as at a wall, it let inadmissible points form at the
+one θ on both patches. Left unlimited, it let inadmissible points form at the
 shared node, where the two patches' sensors give the artificial fluxes different values. At the
 battery's resolution:
 
