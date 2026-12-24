@@ -332,6 +332,12 @@ allows, against floors `positivity_floors` derives once from the state this call
 starts with. The first firing warns, the totals warn again when the run ends,
 and `solver.floor_tally` carries them either way.
 
+A refined run warns in the same way, once and then with a count at the end,
+when a flux correction at a coarse–fine face would take a node below half its
+density or internal energy and part of it is held back for later steps. That is
+the mark of a strong shock leaving a level that stays behind; see
+[`AMR`](@ref).
+
 ## The endpoint and the clock
 
 The clock `solver.t` has the solver's element type, and `tfinal` is converted
@@ -430,6 +436,7 @@ function _run!(solver::Solver, Q::SimulationState, workspace::Workspace, tfinal,
     ft0 = solver.floor_tally
     floor_0 = (steps=ft0.steps, cells=ft0.cells, low_energy=ft0.low_energy,
                mass=ft0.mass, energy=ft0.energy, momentum=ft0.momentum)
+    deferrals_0 = _open_deferrals!(solver)
     # `save.guard` suppresses a new savepoint at or below the failing step after
     # rollback. Without the guard, the retry replaces the valid savepoint with
     # the state that failed. Each subsequent retry then restores that state and
@@ -672,6 +679,7 @@ function _run!(solver::Solver, Q::SimulationState, workspace::Workspace, tfinal,
               (repaired > 0 ? " A repaired cell makes this a repaired " *
                               "trajectory rather than a converged one." : "")
     end
+    _report_deferrals(solver, deferrals_0, rank)
     return Q
 end
 

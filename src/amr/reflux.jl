@@ -76,7 +76,8 @@
 # bound. A line takes the largest fraction of its change that keeps the node
 # above half its density and internal energy per volume, and the rest is
 # applied on later steps (`RefluxCarry`), so a strong shock leaving a tile
-# into cold gas does not take the node ahead of it negative.
+# into cold gas does not take the node ahead of it negative. `run!` warns the
+# first time and gives the count when it ends (`RefluxDeferrals`).
 #
 # Timing. A right-hand side collects each junction line's face fluxes in
 # `stage` (`compute_rhs!` zeroes it, the divergence funnels add), the stage
@@ -316,6 +317,20 @@ const REFLUX_CARRY = WeakKeyDict{Any,RefluxCarry}()
 _reflux_carry(solver) = get!(() -> RefluxCarry(-1, Dict{Int,Vector{Float64}}(),
                                                 Dict{Int,Vector{Float64}}()),
                              REFLUX_CARRY, solver)
+
+# Per solver: what the positivity guard has held back since construction, the
+# steps in which it did and the line corrections, and whether the current call
+# of `run!` has warned. Kept apart from `RefluxCarry`, which a new layout
+# replaces.
+mutable struct RefluxDeferrals
+    last::Int                   # the step last counted
+    steps::Int
+    lines::Int
+    warned::Bool
+end
+const REFLUX_DEFERRALS = WeakKeyDict{Any,RefluxDeferrals}()
+_reflux_deferrals(solver) = get!(() -> RefluxDeferrals(-1, 0, 0, false),
+                                 REFLUX_DEFERRALS, solver)
 _reflux_key(solver::Solver) =
     hash((map(objectid, getfield(solver, :patches)),
           [lt.region for lev in getfield(solver, :levels) for lt in lev.transfers]))
@@ -999,12 +1014,17 @@ function _reflux_apply!(solver::Solver{T}, states::AbstractVector,
     _ordered_min!(θs, lev.level_comm.comm)
     _wait!(solver, t1)
     fill!(carry, 0)
+    n_deferred, first_deferred = 0, 0       # lines held back, and one's junction
     for (θ, (jn, k)) in zip(θs, corrected)
         # A non-finite correction is not held back. It is still added to the
         # parent, which `run!` then rejects, but the state a rollback restores
         # does not include the held corrections, so a NaN stored here would be
         # added again in the first step of every retry.
         held_back = isfinite(θ) && all(c -> isfinite(change[cat(jn, k, c)]), 1:n_cons)
+        if held_back && θ < 1
+            n_deferred == 0 && (first_deferred = jn)
+            n_deferred += 1
+        end
         w = buf[at(jn, k, n_cons + 1)]
         for c in 1:n_cons
             i = cat(jn, k, c)
@@ -1015,6 +1035,56 @@ function _reflux_apply!(solver::Solver{T}, states::AbstractVector,
     for (pi, p) in enumerate(patches)
         _reflux_change!(p.amr.reflux_captures, states[pi], change, base, n_cons, ℓp, ns)
     end
+    if n_deferred > 0
+        jc = junctions[first_deferred]
+        _reflux_deferred!(solver, n_deferred, held.step + 1, ℓp, jc.d, jc.side,
+                          levels[ℓp+1].transfers[jc.tile].region)
+    end
+    return nothing
+end
+
+# Count `n` line corrections held back in step `step` at the faces of level
+# `ℓ`'s tiles, one of them over `region` in its parent's nodes, and warn if
+# this call of `run!` has not. The guard's fractions are reduced over the
+# parent level's ranks, a prefix of `solver.comm`, so rank 0 holds the count of
+# every level without a further reduction; a rank outside the level holds less.
+@noinline function _reflux_deferred!(@nospecialize(solver), n::Int, step::Int, ℓ::Int,
+                                     d::Int, side::Int, region::BlockRegion)
+    tally = _reflux_deferrals(solver)
+    tally.last == step || (tally.steps += 1)
+    tally.last = step
+    tally.lines += n
+    tally.warned && return nothing
+    tally.warned = true
+    MPI.Comm_rank(getfield(solver, :comm)) == 0 || return nothing
+    @warn "run!: the positivity guard of the coarse-fine correction held back part of " *
+          "$n line correction(s) in step $step, the first at the " *
+          "$(side == 1 ? "low" : "high") face along dimension $d of the level-$ℓ " *
+          "region $region. Taken whole, a correction would have left the coarse node " *
+          "beside the face at less than half its density or internal energy. A strong " *
+          "shock leaving a refined level that stays behind does this, and over-cools " *
+          "the gas ahead of it: let the level follow the shock, or extend it past the " *
+          "shock's path. Later steps are counted and summarized when this run ends."
+    return nothing
+end
+
+# The tally at the start of a call of `run!`, which may warn once, and its
+# growth over the call, reported on rank 0 when it ends.
+function _open_deferrals!(solver)
+    nlevels(solver) > 1 || return (steps=0, lines=0)
+    tally = _reflux_deferrals(solver)
+    tally.warned = false
+    return (steps=tally.steps, lines=tally.lines)
+end
+function _report_deferrals(solver, start, rank::Int)
+    rank == 0 && nlevels(solver) > 1 || return nothing
+    tally = _reflux_deferrals(solver)
+    tally.lines > start.lines || return nothing
+    @warn "run!: the positivity guard of the coarse-fine correction held back part of " *
+          "$(tally.lines - start.lines) line correction(s) on " *
+          "$(tally.steps - start.steps) of this run's steps. A part held back is " *
+          "applied in later steps, and a regrid drops it. The gas on the coarse side of " *
+          "these faces may be colder than it should be."
     return nothing
 end
 

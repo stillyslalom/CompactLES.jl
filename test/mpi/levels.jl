@@ -172,6 +172,24 @@ function test_refined_decomposed()
     freed = decomp0 === nothing || !decomp0.owns_communicators ||
             decomp0.comm == MPI.COMM_NULL
     check("regridded Sod: dropped fine decomposition freed", freed ? 0.0 : 1.0, 0.5)
+
+    # Corrections the positivity guard holds back, at three levels under
+    # subcycling: the inner level's are reduced over its parent's ranks alone,
+    # and rank 0, which every level has, warns and gives the run's count.
+    solver, states = setup(
+        Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=(wall2, per3[2], per3[3]),
+                ic=(x, y, z) -> begin
+                    a = 0.5 * (1 - tanh((x - 0.5) / 0.01))
+                    Prim(u=(0, 0, 0), p=0.01 + 0.99a, rho=0.125 + 0.875a)
+                end),
+        Numerics(n_global=(101, 1, 1), cfl=0.4, control=StepControl(validity=:permissive),
+                 amr=AMR(initial=[BlockRegion((53, 0, 0), (25, 1, 1)),
+                                  BlockRegion((170, 0, 0), (31, 1, 1))],
+                         regrid_interval=0, subcycle=true)))
+    _, messages = recorded_warnings(() -> run!(solver, states; tfinal=0.15))
+    filter!(contains("held back"), messages)
+    check("held corrections: warned once and counted, on rank 0 alone",
+          gmax(length(messages) == (rank == 0 ? 2 : 0) ? 0.0 : 1.0), 0.5)
 end
 
 # ---------------------------------------------------------------------------

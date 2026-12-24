@@ -297,7 +297,8 @@ planar shock then mixes a layer along the face. The correction's node is one out
 node because a correction on the node the shell copies to the child fed back
 on itself, and a positivity guard holds back the part of a correction that
 would take a node below half its density or internal energy, for a later
-step. The held part is dropped at a regrid and is not written to a
+step. `run!` warns of the first such step and counts them, since a strong shock
+leaving a level that stays behind causes them. The held part is dropped at a regrid and is not written to a
 checkpoint, and a step the gate leaves uncorrected discards its mismatch, so
 the coupling is conservative only approximately
 ([measurements](appendix/amr.md#bencharchiverefluxjl-the-conservative-coarse-fine-coupling)).

@@ -67,7 +67,9 @@ ahead of it on the parent's side is cooled below its physical state, the more
 so the stronger the shock, and at a pressure ratio near a hundred the internal
 energy there turns negative, with the conservative correction or without it.
 Let the level follow the shock (`:sensor`, or a predicate that moves with it), or
-extend it past the shock's path.
+extend it past the shock's path. [`run!`](@ref) warns when the correction would
+have taken a node beside the face below half its density or internal energy; a
+crossing without that warning can still leave the gas too cold.
 
 # Keywords
 
