@@ -357,8 +357,8 @@ end
         for e in 1:3
             act[e] || continue
             A = _limiter_speed(Q, uvw[e], c, L, _line_stride(e, n1, n2),
-                               p[e] > 1 || neighbours[e][1],
-                               p[e] < n[e] || neighbours[e][2], lay)
+                               (p[e] > 1) | neighbours[e][1],
+                               (p[e] < n[e]) | neighbours[e][2], lay)
             Λ += A * inv_W[e][I[e]]
         end
         rates[L] = 2 * Λ
@@ -398,7 +398,7 @@ Base.@propagate_inbounds function _limiter_scale(Q, ud, c, inv_Wd, rates, hd, mo
     if mode == 1
         several, before, after = shares
         if several
-            A = _limiter_speed(Q, ud, c, L, sd, p > 1 || before, p < n || after, lay)
+            A = _limiter_speed(Q, ud, c, L, sd, (p > 1) | before, (p < n) | after, lay)
             return A > 0 ? rates[L] / A : T(Inf)
         end
         sp = abs(ud[L]) + c[L]

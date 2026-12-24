@@ -1079,8 +1079,8 @@ end
                     (e == d || !act[e]) && continue
                     pe = I[e] - halo[e]
                     R += 2 * _limiter_speed(Q, uvw[e], c, L, _line_stride(e, n1, n2),
-                                            pe > 1 || neighbours[e][1],
-                                            pe < n_local[e] || neighbours[e][2], lay) /
+                                            (pe > 1) | neighbours[e][1],
+                                            (pe < n_local[e]) | neighbours[e][2], lay) /
                          W[e][I[e]]
                 end
                 q = _limiter_state(Q, L, lay)
