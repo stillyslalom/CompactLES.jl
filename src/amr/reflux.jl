@@ -69,6 +69,8 @@
 # correction shared among the flagged lines beside one another carries the
 # composition and transverse momentum of one line to the rest, which mixed a
 # species layer across the whole of a planar shock's face.
+# The cost is a deeper cooling of single nodes where a strong curved shock
+# leaves a level that stays behind, which sharing spread along the face.
 #
 # The correction's node is the parent's next node out from the face, not the
 # face node, which the shell imposes on the child's boundary plane: there it
