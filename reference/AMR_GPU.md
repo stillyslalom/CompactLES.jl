@@ -288,10 +288,12 @@ line in one dimension, but across a face in two or three dimensions the
 two grids' tangential quadratures differ at
 order H³ per line, so a line is corrected only in a step where the parent's
 density within a few nodes of the face, on the uncovered side, holds a feature
-its spacing does not resolve, the masks' fourth-difference test, and a connected
-run of such
-lines takes its correction as one change. Smooth flow is then bit for bit
-the uncorrected coupling's. The correction's node is one out from the face
+its spacing does not resolve, the masks' fourth-difference test. Smooth flow
+is then bit for bit the uncorrected coupling's. A flagged line takes its own
+mismatch, the tangential difference with it. Sharing the mismatch evenly
+among neighbouring flagged lines would keep that difference off any one node,
+but it moves species mass and transverse momentum between the lines, and a
+planar shock then mixes a layer along the face. The correction's node is one out from the face
 node because a correction on the node the shell copies to the child fed back
 on itself, and a positivity guard holds back the part of a correction that
 would take a node below half its density or internal energy, for a later

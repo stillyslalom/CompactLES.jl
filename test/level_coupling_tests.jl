@@ -164,6 +164,66 @@ end
     @test abs(_two_level_mass(s8, q8) - m8) / m8 < 1e-5
 end
 
+@testset "two levels: a shock leaves the composition along the face in place" begin
+    # A planar shock crosses the high face of a level spanning the domain's
+    # width, through a layer: composition and spanwise velocity vary along
+    # the face alone, the two gases are identical, and every line is flagged
+    # at once. Nothing moves along the face, so each line keeps its values.
+    # Shared evenly among the flagged lines, the coarse-fine correction mixed
+    # the layer: 1.3e-2 in the mass fraction and 7.8e-3 in the velocity,
+    # against 2.6e-4 and 1.9e-4 with each line's own (3.1e-5 and 2.5e-5
+    # uncorrected).
+    wall2 = (SlipWallBC(), SlipWallBC())
+    per = (PeriodicBC(), PeriodicBC())
+    eos = IdealMixture([IdealSpecies{Float64}("a", 1.0, 1.4),
+                        IdealSpecies{Float64}("b", 1.0, 1.4)])
+    n1, n2 = 61, 25
+    h = 1 / (n1 - 1)
+    width = h * (n2 - 1)
+    # The shock tube of pressure ratio 10, its diaphragm at x = 0.3.
+    function crossing(composition, velocity, tfinal)
+        ic(x, y, z) = begin
+            a = 0.5 * (1 - tanh((x - 0.3) / h))
+            Y = composition(x, y / width)
+            Prim(Y=(Y, 1 - Y), u=(0.0, 0.0, velocity(y / width)), p=0.1 + 0.9a,
+                 rho=0.125 + 0.875a)
+        end
+        solver, states = setup(
+            Problem(domain=((0.0, 1.0), (0.0, width), (0.0, h)), eos=eos,
+                    bcs=(wall2, wall2, per), ic=ic),
+            Numerics(n_global=(n1, n2, 1), cfl=0.4,
+                     amr=AMR(initial=BlockRegion((24, 0, 0), (13, n2, 1)),
+                             regrid_interval=0, subcycle=true)))
+        species0 = CL._conserved_budget(solver, states).species_masses[1]
+        run!(solver, states; tfinal)
+        species1 = CL._conserved_budget(solver, states).species_masses[1]
+        return solver, states, (species1 - species0) / species0
+    end
+    # The largest of `f(x, η, Y, w)` over both levels, η the fraction of the
+    # width and w the spanwise velocity.
+    function largest(f, solver, states)
+        worst = 0.0
+        for (ps, Q) in CL.eachpatch(solver, states)
+            for j in 1:ps.decomp.n_local[2], i in 1:ps.decomp.n_local[1]
+                I = padded_index(ps, i, j, 1)
+                rho = Q[I, 1] + Q[I, 2]
+                worst = max(worst, f(xcoord(ps, 1, i), xcoord(ps, 2, j) / width,
+                                     Q[I, 1] / rho, Q[I, solver.equations.i_mom[3]] / rho))
+            end
+        end
+        return worst
+    end
+    layer(x, η) = 0.5 + 0.3cos(π * η)
+    shear(η) = 0.2cos(π * η)
+    solver, states, drift = crossing(layer, shear, 0.22)
+    dY = largest((x, η, Y, w) -> abs(Y - layer(x, η)), solver, states)
+    dw = largest((x, η, Y, w) -> abs(w - shear(η)), solver, states)
+    @info "layer behind a shock leaving a level" dY dw drift
+    @test dY < 1e-3
+    @test dw < 1e-3
+    @test abs(drift) < 1e-4
+end
+
 @testset "two levels: 2-D refined region advects a smooth vortex field" begin
     # A genuinely multi-dimensional check that the tensor-product transfer
     # chain and the 2-D shell imposition hold together: entropy wave advected
