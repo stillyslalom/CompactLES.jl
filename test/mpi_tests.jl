@@ -57,6 +57,7 @@ include("timing.jl")
     using MPI
     MPI.Init(threadlevel=:funneled)
     @isdefined(build_solver) || include(joinpath(@__DIR__, "build_solver.jl"))
+    @isdefined(outcome_together) || include(joinpath(@__DIR__, "together.jl"))
     @isdefined(use_test_image) || include(joinpath(@__DIR__, "test_image.jl"))
     using CompactLES
     import CompactLES: Decomp, exchange_halos!, interior, field, DirPlan, BandPlan,
@@ -227,6 +228,7 @@ const SUITE = (
     ("slicing", test_slicing),
     ("line sample", test_line_sample),
     ("checkpoint", test_checkpoint),
+    ("damaged checkpoint", test_damaged_checkpoint),
     ("wall limit", test_wall_limit),
     ("hierarchy checkpoint", test_hierarchy_checkpoint),
     ("phase change", test_phase_change),

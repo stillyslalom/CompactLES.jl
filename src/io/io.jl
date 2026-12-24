@@ -619,9 +619,11 @@ done so, rank 0 writes the marker `prefix.ckpt.commit`, every rank renames
 its file over the old one, and rank 0 removes the marker. A job killed at any
 point leaves either the previous set or the new one: before the marker the
 previous files are untouched, and once it exists the next
-`save_checkpoint` or [`load_checkpoint!`](@ref) of `prefix` completes the
-renames. A rank that fails to write throws on every rank and leaves the
-previous set in place.
+`save_checkpoint` or [`load_checkpoint!`](@ref) of `prefix` on the same number
+of ranks completes the renames. On any other number of ranks both throw on
+every rank, name the number that can complete the commit, and leave the marker
+and the `.tmp` files in place. A rank that fails to write throws on every rank
+and leaves the previous set in place.
 
 The header describes the state well enough for [`load_checkpoint!`](@ref) to
 reject a solver it does not belong to: the format version, the conserved and
@@ -696,6 +698,10 @@ end
 # wherever it finds one. Without a marker a `.tmp` file is the remainder of an
 # interrupted write and is never read. The writer finishes a pending commit
 # before it writes, and the loader before it reads.
+#
+# The marker holds the rank count of the run that wrote it, since only that
+# many ranks reach every file of the set. A run on fewer would rename a part of
+# the files and then remove the one record that the others are complete.
 
 _ckpt_marker(prefix::AbstractString) = string(prefix, ".ckpt.commit")
 
@@ -757,26 +763,50 @@ function _commit_step(body, comm::MPI.Comm, what::AbstractString)
     return nothing
 end
 
-# Complete the renames of a commit a kill interrupted. Collective. The
-# barrier after the marker's removal keeps a writer's new `.tmp` files from
-# appearing while the marker still records the set as complete.
+# The rank count a commit marker holds: 0 without a marker, -1 for one that
+# cannot be read or holds no count. It never throws, since rank 0 alone calls it.
+function _marker_rank_count(marker::AbstractString)
+    try
+        isfile(marker) || return 0
+        count = tryparse(Int, strip(read(marker, String)))
+        return count !== nothing && count > 0 ? count : -1
+    catch
+        return -1
+    end
+end
+
+# Complete the renames of a commit a kill interrupted. Collective. The rank
+# count is compared before anything is renamed or removed, so a refusal leaves
+# the set to the run that can complete it. The barrier after the marker's
+# removal keeps a writer's new `.tmp` files from appearing while the marker
+# still records the set as complete.
 function _finish_commit!(prefix::AbstractString, comm::MPI.Comm)
     rank = MPI.Comm_rank(comm)
-    pending = rank == 0 && isfile(_ckpt_marker(prefix))
-    MPI.Allreduce(Int(pending), max, comm) == 0 && return false
+    np = MPI.Comm_size(comm)
+    marker = _ckpt_marker(prefix)
+    stored = MPI.bcast(rank == 0 ? _marker_rank_count(marker) : 0, comm; root=0)
+    stored == 0 && return false
+    stored == -1 &&
+        error("unreadable commit marker: $marker records an interrupted commit " *
+              "of $prefix and does not hold the number of ranks that wrote the " *
+              "set; nothing was changed")
+    stored == np ||
+        error("interrupted commit of $prefix: the set was written by $stored " *
+              "rank(s) and this run has $np, so save_checkpoint or " *
+              "load_checkpoint! of $prefix on $stored rank(s) must complete it " *
+              "first; $marker and the .tmp files were left in place, and a save " *
+              "under another prefix is not affected")
     path = _ckpt_name(prefix, rank)
     tmp = string(path, ".tmp")
     _commit_step(comm, "complete the interrupted commit of $prefix") do
         isfile(tmp) && Base.Filesystem.rename(tmp, path)
     end
     _commit_step(comm, "complete the interrupted commit of $prefix") do
-        rank == 0 && rm(_ckpt_marker(prefix); force=true)
+        rank == 0 && rm(marker; force=true)
     end
     return true
 end
 
-# This rank's checkpoint image, onto any stream: the file of `save_checkpoint`,
-# or the buffer through which a phase change carries the run (phases.jl).
 # This rank's checkpoint image, onto any stream: the file of `save_checkpoint`,
 # or the buffer through which a phase change carries the run (phases.jl).
 # `rec` is `hierarchy_record(solver)`, formed by the caller since it is
@@ -999,7 +1029,8 @@ end
 
 Restore the interior of `Q` and the solver's run state from `prefix.rNNNN.ckpt`,
 and return `Q`. Collective: a commit that [`save_checkpoint`](@ref) left
-unfinished is completed first. Halos are left untouched. Every field of the header
+unfinished is completed first, which requires the rank count that wrote it.
+Halos are left untouched. Every field of the header
 [`save_checkpoint`](@ref) records is compared against `solver` and any mismatch
 throws, so a checkpoint restores only onto the decomposition that wrote it and
 only onto a solver whose species set, metric, EOS, element type and grid
