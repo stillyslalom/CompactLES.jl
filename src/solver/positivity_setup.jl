@@ -66,47 +66,46 @@
 # act at every captured interface.
 #
 # The bound. ε is a fraction of the minimum ρ and ρe of the state entering
-# `run!`, and each cell keeps the smaller of ε and `LIMITER_CELL_FRACTION` of
-# its own base value (the stage's base state, or the state before a filter
-# pass). The first-order update keeps a state positive, not above a fixed ε,
-# so a cell far below the initial minimum (the evacuated core of a blast)
-# would otherwise have first-order half states under the bound and no
-# guarantee. The fraction is the same 1%: a larger one (0.1, 0.5) let more
-# cells settle below the run's ε, where the artificial conductivity sizes the
-# step, and added up to half the steps on Woodward–Colella and planar Noh.
+# `run!`. The first-order update keeps a state positive, not above a fixed ε,
+# so a cell far below the initial minimum (the evacuated core of a blast) can
+# have first-order half states under ε. Its density keeps the smaller of ε and
+# `LIMITER_CELL_FRACTION` of its own base value (the stage's base state, or the
+# state before a filter pass).
 #
-# The bound on ρe is at least `LIMITER_ENERGY_ULPS` eps(T) |E|. At a node the
-# flow keeps pushing down, as in the cold gas ahead of the planar Noh shock
-# (ρe/E = 3e-4), every limited write lands on the cell's bound, and a bound of
-# a fraction of the cell's own ρe falls a hundredfold per write until it is
-# below the rounding step of E; the last write then leaves ρe at zero or a
-# unit or two in the last place below it. The floor keeps the bound 16 to 32
-# units in the last place of E above zero: on the planar Noh on patches and
-# tiles, under one-ulp perturbations of the initial state, the multiple 4 left
-# no inadmissible point and the multiples 1 and 2 did. In Float32 the cold
-# gas there holds about 2500 eps(T) |E|, so the floor stays below its 1%
-# bound.
+# For ρe the test and the aim differ. A high-order half state is left alone
+# while it holds the smaller of ε and the same fraction of the cell's own base
+# value; one that does not is limited to the smaller of ε and the ρe the
+# first-order flux itself gives. Aiming at the fraction instead lets every
+# limited write divide a cell's ρe by a hundred: a cell the high-order flux
+# keeps pushing down, as the cold gas ahead of a strong shock is, falls in a
+# few stages to round-off of E, where the artificial conductivity sizes the
+# step. Testing against ε, or against the first-order value, in every cell
+# limits gas that expands past 1% of the initial minimum of itself, where the
+# unlimited run is accurate, and heats it with the first-order flux.
+#
+# The bound on ρe is at least `LIMITER_ENERGY_ULPS` eps(T) |E|: at a cell whose
+# first-order ρe nears the rounding step of E, a write would otherwise leave ρe
+# at zero or a unit or two in the last place below it. The floor keeps the aim
+# 16 to 32 units in the last place of E above zero: on the planar Noh on
+# patches and tiles, under one-ulp perturbations of the initial state, the
+# multiple 4 left no inadmissible point and the multiples 1 and 2 did. In
+# Float32 the cold gas there holds about 2500 eps(T) |E|, so the floor stays
+# below 1% of it.
 #
 # A write aimed at the floor rounds to a few units in the last place of E on
-# either side of it. Where the floor sets a cell's bound, a state therefore
-# holds the bound if its ρe is at least the floor less
-# `LIMITER_ENERGY_TOLERANCE` eps(T) |E|, or the bound without the floor where
-# that is larger (`_limiter_cell_bound`). Every test of a state against the
-# bound takes that threshold (the high-order and first-order half states, and
-# a radial cell's node part), while θ is still interpolated to the bound itself
-# (`_limiter_side`). What the limiter guarantees for such a cell is ρe at least
-# the bound less the tolerance, at least (`LIMITER_ENERGY_ULPS` −
-# `LIMITER_ENERGY_TOLERANCE`) eps(T) |E| > 0, so a held cell stays admissible
-# to `state_report`, whose test is ρe > 0. Where a fraction of the cell's own
-# state or ε sets the bound, the threshold is the bound, and a run in which the
-# floor never sets one is bitwise the run without the tolerance. Without it a
-# cell rounded under the floor is below its bound, and the unguaranteed sides
-# of the planar Noh on patches and tiles, and in Float32, rise well above their
-# count under a bound without the floor; under one-ulp perturbations of the
-# initial state, 3 is the smallest tolerance that leaves no more of them than
-# that. A cell whose ρe lies under the threshold is below its own bound: its
-# faces take the first-order flux where its half states need it, and it is
-# counted unguaranteed.
+# either side of it. Every test of a state (the high-order and first-order half
+# states, and a radial cell's node part) therefore takes the floor less
+# `LIMITER_ENERGY_TOLERANCE` eps(T) |E|, while θ is interpolated to the floor
+# itself (`_limiter_cell_bound`, `_limiter_side`). What the limiter guarantees
+# is ρe at least (`LIMITER_ENERGY_ULPS` − `LIMITER_ENERGY_TOLERANCE`)
+# eps(T) |E| > 0, so a held cell stays admissible to `state_report`, whose test
+# is ρe > 0. Without the tolerance a cell rounded under the floor fails the
+# test, and the unguaranteed sides of the planar Noh on patches and tiles, and
+# in Float32, rose well above their count under a bound without the floor;
+# under one-ulp perturbations of the initial state, 3 was the smallest
+# tolerance that left no more of them than that. A cell whose own ρe lies under
+# the floor less the tolerance takes the first-order flux at its faces where
+# its half states need it, and is counted unguaranteed.
 #
 # Radial lines. On the radial lines of `CylindricalMetric` (θ collapsed) and
 # `SphericalMetric` (θ and φ collapsed), folded at r = 0 by `AxisBC` or
@@ -243,13 +242,14 @@
 
 # ε is this fraction of the minimum ρ and ρe of the state entering `run!`.
 const LIMITER_FRACTION = 0.01
-# A cell's bound is at most this fraction of its own base ρ and ρe.
+# A cell's bound on ρ, and the ρe a high-order half state may hold and be left
+# alone, are at most this fraction of its own base value.
 const LIMITER_CELL_FRACTION = LIMITER_FRACTION
-# A cell's bound on ρe is at least this many times eps(T) |E|, between this
-# many and twice as many units in the last place of its total energy E.
+# θ is interpolated to a ρe of at least this many times eps(T) |E|, between
+# this many and twice as many units in the last place of the total energy E.
 const LIMITER_ENERGY_ULPS = 16
-# A state whose ρe lies under that floor by at most this many times eps(T) |E|
-# counts as holding a bound the floor sets.
+# A half state whose ρe lies under that floor by at most this many times
+# eps(T) |E| counts as holding it.
 const LIMITER_ENERGY_TOLERANCE = 3
 # The share of the face at r = 0 on a radial line, against the cell's outer
 # face. It bounds the first-order step at the fold's node: at the spherical
