@@ -1862,10 +1862,11 @@ A cell writes its update as a convex combination of one half state per face and
 direction. The direction d has the share A_d/(W_d Λ), Λ = Σ_d A_d/W_d, with W_d
 the node weight and A_d the largest |u_d| + c over the cell and its two
 neighbours along d. A first-order half state is then admissible when 2τΛ ≤ 1,
-and the blend keeps ρ and ρe of every half state, hence of the cell, positive:
-at least the smaller of 1% of the initial minimum and 1% of the cell's own
-value for ρ, and for ρe that or the value the first-order flux gives, above the
-rounding step of the total energy. The guarantee holds for
+and the blend keeps ρ and ρe of every half state, hence of the cell, positive.
+The density stays at or above a small fraction of the cell's own value and of the
+initial minimum, whichever is lower; ρe stays above the lower of that and the
+value the first-order flux gives, and above the rounding step of the total
+energy. The guarantee holds for
 
 - a cell whose 2τΛ is at most one. Setup computes from the weights the CFL
   number at which the first cell fails in gas at rest, and warns above it
