@@ -57,7 +57,7 @@
 # parent line whose cell holds them, and the two grids' tangential
 # quadratures differ by order H³ per line, more beside the r-z axis, which
 # summed per line is again a first-order source (a 2-D entropy wave fell from
-# sixth order to second). A junction line is therefore corrected only in a
+# sixth order to below second). A junction line is therefore corrected only in a
 # step in which the parent's density, at an uncovered node within
 # `GATE_REACH` nodes of the face, holds a feature its spacing does not
 # resolve (the masks' fourth-difference test); smooth flow is left to the

@@ -222,6 +222,19 @@ end
     @test dY < 1e-3
     @test dw < 1e-3
     @test abs(drift) < 1e-4
+    # A patch of one species over part of the face, moved across it by the
+    # shock: none of it appears on the lines away from the patch. Measured
+    # 3.4e-4 (4.7e-4 uncorrected), and 3.0e-2 with the correction shared.
+    # The mass of the species drifts by 6.1e-4, against 9.8e-3 uncorrected.
+    radius = 0.08
+    blob(x, η) = exp(-(((x - 0.6)^2 + (η - 0.3)^2 * width^2) / radius^2)^2)
+    solver, states, drift = crossing(blob, η -> 0.0, 0.19)
+    away = largest(solver, states) do x, η, Y, w
+        (η - 0.3) * width > 2.2radius ? abs(Y) : 0.0
+    end
+    @info "species away from the blob a shock carries off a level" away drift
+    @test away < 5e-3
+    @test abs(drift) < 3e-3
 end
 
 @testset "two levels: 2-D refined region advects a smooth vortex field" begin
