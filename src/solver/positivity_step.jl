@@ -353,8 +353,8 @@ function _stage_theta!(lim::PositivityLimiter, solver, Q, dQ, du, stage::Int, dt
     τ = T(_stage_advance(stage) * dt)
     _line_faces!(lim, solver, Q, d, 1, B, zero(T))
     decomp = solver.decomp
-    # An open end's face value is the running sum's end itself.
-    if _limiter_ends(lim, decomp, d)[5] && !lim.open[d][2]
+    # The face value of an open end and of a wall is the running sum's end itself.
+    if _limiter_closed(lim, decomp, d)[2] && lim.interface[d][2] && !lim.open[d][2]
         nA, nB = _transverse(decomp.n_local, d)
         pointwise!(_limiter_end_face_point!, solver.tmp_a, nA, nB, 1,
                    lim.scratch.faces, lim.line_buffers.anchor_hi[d], B, lim.n_comp[d],
@@ -718,13 +718,22 @@ _limiter_closed(lim, decomp, d) =
 # Whether this rank holds the fold at the global low end of d.
 _limiter_fold(lim, decomp, d) = lim.fold_lo[d] && decomp.offset[d] == 0
 
-# The ends of d a θ pass and a correction take: the closed ends and the fold,
-# as above, and which closed end is a patch interface.
+# The ends of d a stage's θ pass and correction take: the closed ends and the
+# fold, as above, and which closed end has its boundary face limited with the
+# face beside it, a patch interface or a wall. The correction of a wall's face
+# enters the face register at a low end, where the running sum starts; the one
+# at a high wall is read by no pass, the sum's own end being the face value.
 function _limiter_ends(lim, decomp, d)
     closed_lo, closed_hi = _limiter_closed(lim, decomp, d)
     return (closed_lo, closed_hi, _limiter_fold(lim, decomp, d),
-            closed_lo && lim.interface[d][1], closed_hi && lim.interface[d][2])
+            closed_lo && (lim.interface[d][1] || lim.wall[d][1]),
+            closed_hi && (lim.interface[d][2] || lim.wall[d][2]))
 end
+
+# Whether this rank holds a high end of d whose face the tallies count, a node
+# shared with another patch; a wall's face is not an interior one.
+_limiter_shared_end(lim, decomp, d) =
+    _limiter_closed(lim, decomp, d)[2] && lim.interface[d][2]
 
 # The ends of d a filter pass's θ pass and correction take: as above, the last
 # two flags marking a closed end at a same-level interface whose filter row
@@ -743,8 +752,9 @@ end
 # none, and across a fold lies the node's own mirror, of the same speed.
 function _limiter_neighbours(lim, decomp, d)
     decomp.active[d] || return (false, false)
-    closed_lo, closed_hi, fold, end_lo, end_hi = _limiter_ends(lim, decomp, d)
-    return ((!closed_lo || end_lo) && !fold, !closed_hi || end_hi)
+    closed_lo, closed_hi = _limiter_closed(lim, decomp, d)
+    return ((!closed_lo || lim.interface[d][1]) && !_limiter_fold(lim, decomp, d),
+            !closed_hi || lim.interface[d][2])
 end
 
 # The rates 2Λ a stage's θ passes read on a grid of more than one active
@@ -806,18 +816,20 @@ function _limit_faces!(lim::PositivityLimiter, solver, Q, d::Int, τ, mode::Int)
     nA, nB = _transverse(decomp.n_local, d)
     ends = mode == 1 ? _limiter_ends(lim, decomp, d) : _filter_ends(lim, decomp, d)
     closed_hi, fold = ends[2], ends[3]
+    shared_hi = _limiter_shared_end(lim, decomp, d) && ends[5]
     pointwise!(_limiter_theta_point!, solver.tmp_a, 1, nA, nB,
                lim.scratch.theta, lim.line_buffers.line_counts[d], _linear(Q),
                lim.scratch.faces,
                (solver.u, solver.v, solver.w), solver.c, solver.p, lim.weight_set.inv_weights,
                lim.weight_set.free,
-               (count(decomp.active) > 1, _limiter_neighbours(lim, decomp, d)...), d, n, ends,
+               (count(decomp.active) > 1, _limiter_neighbours(lim, decomp, d)...), d, n,
+               (ends..., shared_hi),
                solver.h[d],
                τ, mode, _limiter_bounds(lim), _limiter_layout(solver),
                mode == 2 ? lim.radial[d] : lim.areal[d],
                mode == 2 ? lim.volume_state : (true, true, true, true, true), solver.inv_J,
                mode == 1 && lim.areal[d], lim.scratch.rates, o1, o2, o3)
-    return _limiter_tally!(lim, decomp, d, closed_hi, mode, fold, ends[5])
+    return _limiter_tally!(lim, decomp, d, closed_hi, mode, fold, shared_hi)
 end
 
 # The tallies a θ pass left per line in `line_counts[d]`: the faces limited,
@@ -880,6 +892,7 @@ function _radial_theta!(lim::PositivityLimiter, solver, Q, dQ, du, d::Int, A, B,
     n = decomp.n_local[d]
     nA, nB = _transverse(decomp.n_local, d)
     closed_lo, closed_hi, fold, end_lo, end_hi = _limiter_ends(lim, decomp, d)
+    shared_hi = _limiter_shared_end(lim, decomp, d)
     uvw = (solver.u, solver.v, solver.w)
     lay = _limiter_layout(solver)
     bounds = _limiter_bounds(lim)
@@ -905,8 +918,9 @@ function _radial_theta!(lim::PositivityLimiter, solver, Q, dQ, du, d::Int, A, B,
                lim.scratch.rates, uvw, solver.c,
                solver.p, solver.rho, solver.inv_J, solver.inv_h[d], lim.weight_set.weights[d],
                lim.weight_set.areas[d], speeds, lim.weight_set.free, d,
-               (fold, closed_lo, closed_hi, n, end_lo, end_hi), τ, bounds, lay, o1, o2, o3)
-    limited, shared = _limiter_tally!(lim, decomp, d, closed_hi, 1, fold, end_hi)
+               (fold, closed_lo, closed_hi, n, end_lo, end_hi, shared_hi), τ, bounds,
+               lay, o1, o2, o3)
+    limited, shared = _limiter_tally!(lim, decomp, d, closed_hi, 1, fold, shared_hi)
     lim.counters.counts[2] += limited
     return limited + shared > 0
 end
@@ -1109,19 +1123,18 @@ Base.@propagate_inbounds _limiter_unheld_bad(Q, free, L, I, lay) =
 # q ∓ (1/β)[H − τ (Ā G(q), p) as a node change], 1/β its rate over the face's,
 # and its first-order counterpart the Lax–Friedrichs half state; the cell at
 # the fold takes the fold face with the axis share, whose first-order values
-# are 0 and τ p_1, and the cell on a closed far end takes its boundary face,
-# never limited, in one part with its interior face, as on a Cartesian line.
-# The end cell at a face shared with another tile takes its end face in one
-# part with its interior face too, the end face blended toward τ times the
-# node's point flux (`_radial_end_flux`), and the end face takes the θ of the
-# face beside it. A side is guaranteed when τ times its cell's rate is below
-# one; a cell whose node part needs the whole cell takes the first-order flux.
+# are 0 and τ p_1, and the cell on a closed end takes its boundary face in one
+# part with its interior face, as on a Cartesian line. At a wall and at a face
+# shared with another tile the end face is blended toward τ times the node's
+# point flux (`_radial_end_flux`), and takes the θ of the face beside it. A side
+# is guaranteed when τ times its cell's rate is below one; a cell whose node
+# part needs the whole cell takes the first-order flux.
 @inline function _limiter_radial_theta_point!(theta, counts, Q, faces, rates, uvw, c, p,
                                               ρ, inv_J, inv_h, W, areas, speeds, free, d,
                                               ends, τ, bounds, lay, o1, o2, o3, _, a, b)
     @inbounds begin
         T = eltype(theta)
-        fold, closed_lo, closed_hi, n, end_lo, end_hi = ends
+        fold, closed_lo, closed_hi, n, end_lo, end_hi, shared_hi = ends
         o = d == 1 ? o1 : d == 2 ? o2 : o3
         n1, n2 = size(theta, 1), size(theta, 2)
         sd = _line_stride(d, n1, n2)
@@ -1255,12 +1268,12 @@ Base.@propagate_inbounds _limiter_unheld_bad(Q, free, L, I, lay) =
             f <= n - 1 && (flag & 2) != 0 && (sides += 1)
             lo = hi
         end
-        # An end face at a shared node takes the θ of the face beside it; the
-        # tile whose high end it is counts it.
+        # The end face at a wall or a shared node takes the θ of the face beside
+        # it; the tile whose high end a shared one is counts it.
         if end_hi
             θe = theta[L0+(n-1)*sd]
             theta[L0+n*sd] = θe
-            θe < 1 && (limited += 1)
+            shared_hi && θe < 1 && (limited += 1)
         end
         if end_lo
             θe = theta[L0+sd]

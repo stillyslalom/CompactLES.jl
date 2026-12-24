@@ -41,17 +41,25 @@
 # two and three dimensions, where the cells of an edge or a corner sum the
 # rates of several closed ends. Setup computes the CFL number at which it first
 # fails and warns above it (`_limiter_cfl_limit`). A cell on a closed
-# end takes its boundary face, which is never limited, in one part with its
-# interior face rather than in two halves: split in two, the wall's pressure
-# flux alone leaves a half state whose kinetic energy exceeds E behind a strong
-# shock reaching the wall, which the real update, with both faces, does not.
+# end takes its boundary face in one part with its interior face rather than in
+# two halves: split in two, the wall's pressure flux alone leaves a half state
+# whose kinetic energy exceeds E behind a strong shock reaching the wall, which
+# the real update, with both faces, does not. At a wall, and at a face shared
+# with another patch, the two faces of the end cell take one θ, the boundary
+# face blended toward τ times the point flux of its node, which at a wall is
+# the pressure alone. The normal momentum flux of a wall carries the artificial
+# normal stress, and with the interior face at its first-order flux and that
+# stress left whole the wall node, of a fifth of a cell, was left with more
+# kinetic energy than E under a strong reflected shock. No mass, and at an
+# adiabatic wall no energy, crosses a wall in either flux. At an open face the
+# boundary flux is left alone.
 #
 # The filter limiter (B). The correction of a filter pass along d is a
 # difference of a face flux, the running sum of −ω Δ with ω = W/h, once the
 # constant a closed line leaves in it is removed through the filter's interior
 # face relation. θ per face scales it toward zero, the admissible state before
 # the pass. The closure rows of the filter do not conserve, and their defect
-# stays on the boundary faces, which neither limiter touches. The filter's row
+# stays on the boundary faces, which this limiter does not touch. The filter's row
 # at a wall or a coarse-fine end is the identity, and the limiter leaves that
 # node alone as well: a limited face beside it corrects its interior neighbour
 # only, so the line's total moves by that correction, as it does under the
@@ -889,6 +897,11 @@ function PositivityLimiter(solver; separate::Bool=false)
     interface = ntuple(d -> decomp.active[d] ?
                             (shared(solver.bcs[d][1]), shared(solver.bcs[d][2])) :
                             (false, false), 3)
+    # The walls, whose node takes its boundary face and the face beside it by
+    # one θ at a stage; an open or a prescribed face is left alone.
+    wall = ntuple(d -> decomp.active[d] ?
+                       (sensor_mirror(solver.bcs[d][1]) === true,
+                        sensor_mirror(solver.bcs[d][2]) === true) : (false, false), 3)
     # The filter's conservative rows close the faces the patch shares with a
     # patch of its own level, and a filter pass holds the end node there
     # (`_filter_ends`).
@@ -945,7 +958,7 @@ function PositivityLimiter(solver; separate::Bool=false)
                              typeof(planes[1]),eltype(line_counts)}(
         weight_set, line_buffers, scratch, LimiterCounters(zeros(Int, 6)),
         registers, register_fields, radial, fold_lo, n_comp, volume_state, areal,
-        interface, open, conservative, decomp.periodic, measure, anchor_face,
+        interface, open, wall, conservative, decomp.periodic, measure, anchor_face,
         zero(T), zero(T), false)
 end
 

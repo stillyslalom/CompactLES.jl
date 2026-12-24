@@ -409,9 +409,10 @@ end
 
 # θ at each face of a line of direction d into `theta`, the face f in place of
 # node f, and the line's tallies into `counts` (see `_limiter_tally!`), an
-# unguaranteed side flagged 1 for the low cell and 2 for the high one. A global
-# closed end is not limited; a fold's face is, from node 1's side alone, its
-# other cell node 1's mirror. Mode 1 is a stage (half states scaled by
+# unguaranteed side flagged 1 for the low cell and 2 for the high one. The face
+# at a global closed end takes no limit of its own, and at a wall or a patch
+# interface the θ of the face beside it; a fold's face is limited from node 1's
+# side alone, its other cell node 1's mirror. Mode 1 is a stage (half states scaled by
 # 2Λ/A_d and the first-order flux τ F_LF); mode 2 a filter pass (2/ω, toward
 # zero). Each cell keeps its own bound (`_limiter_cell_bound`). Under
 # `volume` a cell takes the components marked in `vmask` divided by its J: at a
@@ -481,8 +482,8 @@ end
                 εr = ε_hi
                 Gl = volume ? _limiter_volume(G, vmask, inv_J[Ll]) : G
                 Gr = volume ? _limiter_volume(G, vmask, inv_J[Lr]) : G
-                # At a stage, a cell on a closed end keeps its boundary face, which
-                # is never limited, in the same part as its interior face: one part
+                # At a stage, a cell on a closed end keeps its boundary face in the
+                # same part as its interior face: one part
                 # of weight α_d, q + (G_boundary − G_interior)/(α_d W), in place of
                 # two halves, so the wall's flux enters at its own size, not twice.
                 # A filter pass's end node at a conservative interface row
@@ -519,8 +520,9 @@ end
                         a_face = max(abs(ua) + ca, abs(ub) + cb)
                         GL = _limiter_lf_state(qa, qb, ua, ub, pa, pb, a_face, τ, d)
                     end
-                    # The end cell at a patch interface blends its end face with
-                    # the face beside it, toward the point flux of its state.
+                    # The end cell at a wall or a patch interface blends its end
+                    # face with the face beside it, toward the point flux of its
+                    # state.
                     # In a filter pass the end cell's two faces are blended
                     # toward zero by one θ, so the end face's first-order value
                     # is its own value, which the half state has taken out.
@@ -550,12 +552,13 @@ end
             f <= n - 1 && (flag & 2) != 0 && (sides += 1)
             q_lo, ε_lo, s_lo, free_lo = q_hi, ε_hi, s_hi, free_hi
         end
-        # A patch's end face takes the θ of the face beside it: at a stage at
-        # every same-level interface, in a filter pass where its row conserves.
+        # The end face takes the θ of the face beside it: at a stage at a wall
+        # and at every same-level interface, in a filter pass where its row
+        # conserves. `closed[6]` says whether the tallies count it.
         if closed[5]
             θe = theta[L0+(n-1)*sd]
             theta[L0+n*sd] = θe
-            θe < 1 && (limited += 1)
+            closed[6] && θe < 1 && (limited += 1)
         end
         if closed[4]
             θe = theta[L0+sd]
@@ -570,10 +573,10 @@ end
     return nothing
 end
 
-# The first-order flux an end cell at a patch interface blends toward, as the
-# face beside it sees it: that face's Lax–Friedrichs flux GL, less τ times the
-# point flux of the cell's state f(q) at the end face, plus the end face's own
-# value Gb, which the cell's half state has already taken out.
+# The first-order flux an end cell at a wall or a patch interface blends
+# toward, as the face beside it sees it: that face's Lax–Friedrichs flux GL,
+# less τ times the point flux of the cell's state f(q) at the end face, plus the
+# end face's own value Gb, which the cell's half state has already taken out.
 @inline _limiter_end_flux(GL, Gb, q, u, p, τ, d) =
     map((x, b, f) -> x + b - f, GL, Gb, _limiter_lf_state(q, q, u, u, p, p, zero(u), τ, d))
 
@@ -636,8 +639,9 @@ end
         n_cons = lay[6]
         inv_B, inv_Bdt = scales
         fold_face = closed[3] && pp == 1
-        # A patch's end face takes the point flux of its node, and its
-        # correction enters the face register at that end, as a fold's does.
+        # The end face at a wall or a patch interface takes the point flux of
+        # its node, and its correction enters the face register at that end, as
+        # a fold's does.
         end_lo = closed[4] && pp == 1
         end_hi = closed[5] && pp == n
         # A node the limiter does not hold whose state is not admissible is
