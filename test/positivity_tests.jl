@@ -383,7 +383,10 @@ end
                 for c in 1:5
                     fill!(faces[c], 0.0)
                 end
+                # A wall's own face, face 0 or n, is never limited and stays 0.
+                n, o = ps.decomp.n_local[d], ps.decomp.n_halo_d[d]
                 for I in CartesianIndices(faces[5])
+                    o < I[d] < o + n || continue
                     faces[5][I] = isodd(I[d]) ? 1e3 * sgn : -1e3 * sgn
                 end
                 CL._limit_faces!(lim, ps, state, d, advance * cfl * dt, 1)
