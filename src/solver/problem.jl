@@ -1095,9 +1095,10 @@ keywords the ones given after it override.
   the default closure rows, on spacings equal in every direction, about 0.64
   on a line between walls and 0.32 on a radial one, 0.37 and 0.34 in two
   dimensions with walls in one direction and in both, and 0.24 in a
-  three-dimensional box of walls. The limiter acts in
-  `run!`; a direct
-  [`step!`](@ref) takes the unlimited step. When on, it holds a node register
+  three-dimensional box of walls. The flux through a wall itself is never
+  limited, and the artificial normal stress in it can leave ρe negative in the
+  corner cell of two walls that reflect a strong shock. The limiter acts in
+  `run!`; a direct [`step!`](@ref) takes the unlimited step. When on, it holds a node register
   per conserved component and active direction, about a fifth more memory in
   three dimensions, and a step costs 1.1 to 1.7 times the unlimited one;
   [`positivity_counts`](@ref) reports how often it acted. It requires the
