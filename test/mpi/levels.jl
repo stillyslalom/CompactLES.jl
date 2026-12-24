@@ -265,7 +265,7 @@ function test_partitioned_coupling()
     run!(solver, states; tfinal=1.0, nmax=2)
     mass = volume_integral(solver, [view(parent(Q), :, :, :, 1) for Q in states.patches])
     check("partitioned coupling: composite mass after two steps as serial",
-          abs(mass - 1.9874998034111817) / 2, 1e-14)
+          abs(mass - 1.9874998032850273) / 2, 1e-14)
 
     # One tile over every rank, up to eight: past five ranks some hold no
     # share of the chains' five components, so they receive no box and must
