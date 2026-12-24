@@ -24,7 +24,7 @@ function test_positivity_limiter()
                     bcs=((SlipWallBC(), SlipWallBC()), per3[2], per3[3]), eos=gas,
                     ic=nothing),
             Numerics(n_global=(SPLITN, SPLITN, 1), art=ArtificialProperties(enabled=true),
-                     cfl, control=StepControl(validity=:permissive),
+                     cfl=cfl, control=StepControl(validity=:permissive),
                      positivity_limiter=true,
                      execution=Execution(comm=comm_here, dims=dims_here)))
         Q = allocate_state(s)
