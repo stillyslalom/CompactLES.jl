@@ -300,9 +300,16 @@ a correction on the node the shell copies to the child fed back on itself, and
 a positivity guard holds back the part of a correction that would take a node
 below half its density or internal energy, for a later step. `run!` warns of
 the first such step and counts them, since a strong shock leaving a level that
-stays behind causes them. The held part is dropped at a regrid and is not
-written to a checkpoint, and a step the gate leaves uncorrected discards its
-mismatch, so the coupling is conservative only approximately
+stays behind causes them. The held part is state of the `Solver`
+(`RefluxState`), a line named by the dimension and side of its face and by its
+correction node in the parent level's node space. The savepoint banks a copy and a
+rollback restores it; a phase change takes it to the next solver. A regrid
+keeps the lines whose correction node the new layout still has, sends them to a
+rank that enters the level, and drops the others into a tally that
+`_conserved_budget` and the budget ledger report beside the part still held. A
+checkpoint does not record the held part, so a restart begins without it. A
+step the gate leaves uncorrected discards its mismatch as well, so the coupling
+is conservative only approximately
 ([measurements](appendix/amr.md#bencharchiverefluxjl-the-conservative-coarse-fine-coupling)).
 It runs on host storage and not under the positivity limiter.
 

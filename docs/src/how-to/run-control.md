@@ -122,10 +122,10 @@ run!(solver, Q; tfinal = 0.5, nmax = 100_000)
 On a recoverable failure, `run!` restores its savepoint, reduces the CFL, and
 retries. An exhausted retry budget or timestep floor raises
 [`SolverFailure`](@ref) with the step, time, timestep, CFL, and reason.
-The rollback restores the conserved state, the artificial coefficients,
-`solver.t` and `solver.step` to the savepoint, and re-arms the built-in
-triggers. Callback effects that keep their own state
-are not reversed unless they implement [`rewind!`](@ref).
+The rollback restores the conserved state, the artificial coefficients, the
+corrections held back at coarse–fine faces, `solver.t` and `solver.step` to the
+savepoint, and re-arms the built-in triggers. Callback effects that keep their
+own state are not reversed unless they implement [`rewind!`](@ref).
 
 `tfinal` and `nmax` are values of `solver.t` and `solver.step`, counted from
 construction or from the loaded checkpoint, not from the call. A second

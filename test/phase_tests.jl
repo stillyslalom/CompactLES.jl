@@ -172,3 +172,34 @@ end
           all(ph_same(ps.patches[i], rs.patches[i], p.patches[i].decomp) for i in eachindex(ps.patches))
     @test all(all(isfinite, parent(Q)) for Q in ps.patches)
 end
+
+@testset "phase change: the corrections a coarse-fine face holds back" begin
+    # A strong shock leaves a fixed level, and the phase ends on a step after which
+    # part of the correction is held back. The next phase, under the same
+    # conditions, continues as the first one does, bit for bit; one that turns
+    # the conservative coupling off counts the held part as dropped.
+    ic(x, y, z) = begin
+        a = 0.5 * (1 - tanh((x - 0.5) / 0.01))
+        Prim(u=(0, 0, 0), p=0.03 + 0.97a, rho=0.125 + 0.875a)
+    end
+    walls = ((SlipWallBC(), SlipWallBC()), ph_per, ph_per)
+    num = Numerics(n_global=(101, 1, 1), cfl=0.4, control=StepControl(validity=:permissive),
+                   amr=AMR(initial=BlockRegion((60, 0, 0), (21, 1, 1)), regrid_interval=0))
+    s, states = setup(Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=walls,
+                              ic=ic), num)
+    run!(s, states; tfinal=0.2,
+         callback=Callback(EveryStep(), (s, q) -> !isempty(only(s.reflux.held))))
+    held = CL._conserved_budget(s, states).held
+    @test s.t < 0.2 && held[1] != 0
+    p, ps = setup(s, states)
+    @test CL._conserved_budget(p, ps).held == held
+    @test p.reflux.deferred_lines == s.reflux.deferred_lines
+    ghost = Numerics(num; patch_interfaces=PatchInterfaces(conservative=false))
+    off, qoff = setup(s, states; numerics=ghost)
+    budget = CL._conserved_budget(off, qoff)
+    @test all(iszero, budget.held) && budget.dropped == held && off.reflux.dropped_lines == 1
+    run!(p, ps; tfinal=0.2)
+    run!(s, states; tfinal=0.2)
+    @test p.step == s.step
+    @test all(isequal(parent(ps.patches[i]), parent(states.patches[i])) for i in 1:2)
+end

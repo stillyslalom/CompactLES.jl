@@ -227,6 +227,9 @@ end
 # conserves: the cells of `volume_integral` and, under `junctions`, the
 # correction Ω beside each coarse-fine face (src/amr/reflux.jl), which makes the
 # rule's rate high-order there and is not exact for a linear field on its own.
+# `held` is what the coupling's positivity guard has still to add to the state
+# and `dropped` what regrids have discarded of it, in the order species, momentum,
+# energy: the state's budget plus both is what the correction conserves.
 function _composite_budget(solver::Solver, states, junctions::Bool)
     length(states) == npatches(solver) || throw(ArgumentError(
         "state vector has $(length(states)) entries for $(npatches(solver)) local patches"))
@@ -237,8 +240,10 @@ function _composite_budget(solver::Solver, states, junctions::Bool)
     for (ps, Q) in eachpatch(solver, states)
         local_budget .+= _local_conserved_budget(ps, Q, true, junctions)
     end
-    return _budget_tuple(MPI.Allreduce(local_budget, +, solver.comm),
-                         solver.equations)
+    pending = _correction_budget(solver)
+    total = MPI.Allreduce(vcat(local_budget, pending[1, :], pending[2, :]), +,
+                          solver.comm)
+    return _budget_tuple(total[1:n], solver.equations, total[n+1:2n], total[2n+1:3n])
 end
 
 function _local_conserved_budget(solver::PatchSolver, Q::ConservedState,
@@ -289,13 +294,14 @@ end
     return 1.0
 end
 
-function _budget_tuple(values::Vector{Float64}, equations)
+function _budget_tuple(values::Vector{Float64}, equations,
+                       held=zero(values), dropped=zero(values))
     nsp = equations.n_species
     species = values[1:nsp]
     return (species_masses=species,
             total_mass=sum(species),
             momentum=(values[nsp + 1], values[nsp + 2], values[nsp + 3]),
-            total_energy=values[nsp + 4])
+            total_energy=values[nsp + 4], held, dropped)
 end
 
 """

@@ -284,8 +284,7 @@ function measure(name, form, problem; n, box, subcycle=true, tile=0, tfinal)
             e < coldest[1] && (coldest = (e, min(index - 1, 1), solver.t))
         end
         negative += any_negative
-        held += haskey(CL.REFLUX_CARRY, solver) &&
-                any(v -> any(!iszero, v), values(CL.REFLUX_CARRY[solver].carry))
+        held += any(!isempty, solver.reflux.held)
         return nothing
     end
     ended = "completes"

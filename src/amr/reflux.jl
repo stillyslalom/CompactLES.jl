@@ -89,9 +89,9 @@
 # fed back on itself, and a cold inflow into a tile along r grew without
 # bound. A run takes the largest fraction of its change that keeps each node
 # above half its density and internal energy per volume, and the rest is
-# applied on later steps (`RefluxCarry`), so a strong shock leaving a tile
+# applied on later steps (`HeldCorrections`), so a strong shock leaving a tile
 # into cold gas does not take the node ahead of it negative. `run!` warns the
-# first time and gives the count when it ends (`RefluxDeferrals`).
+# first time and gives the count when it ends (`RefluxState`).
 #
 # Timing. A right-hand side collects each junction line's face fluxes in
 # `stage` (`compute_rhs!` zeroes it, the divergence funnels add), the stage
@@ -100,11 +100,15 @@
 # side takes no update and so enters nothing. After the child level's steps
 # and the restriction that ends its parent's step, the junction lines are
 # summed over the parent level's communicator and the correction applied.
-# Every root step starts from empty registers, and a retry of the same step
-# restores the corrections held back before it. The held-back part
-# (`RefluxCarry`) is the one record that outlives a step: a rollback to an
-# earlier savepoint keeps the later value, a regrid drops it, and a checkpoint
-# does not record it.
+# Every root step starts from empty registers. The held-back part is the one
+# record that outlives a step. It is on the solver (`RefluxState`), each line
+# named by its face's dimension and side and its correction node, and it goes
+# with the state it corrects: `run!`'s savepoint has a copy, which a rollback
+# restores, and a phase change takes it to the next solver. A regrid keeps the
+# lines whose correction node the new layout still has. The rest is dropped and
+# counted (`RefluxState.dropped`), since the face that would return it is gone,
+# and `_conserved_budget` and the budget ledger report both amounts. A
+# checkpoint does not record the held part, so a restart starts with none.
 #
 # Scope. Host storage, without the positivity limiter, which closes the
 # interfaces with their closure rows and limits its own faces.
@@ -308,43 +312,16 @@ _float_type(::Solver{T}) where {T} = T
 # Rebuild the captures if the layout has changed since they were built. The
 # rebuild runs at setup and after a regrid and reads the schemes at their
 # abstract types, so it sits behind `_cold`, out of the step's inference.
+# Rank-local: the layout as one rank holds it may change where another's does
+# not, so nothing the ranks hold alike may depend on it.
 function _reflux_current!(solver::Solver)
     nlevels(solver) > 1 || return solver
-    get(REFLUX_KEYS, solver, UInt(0)) == _reflux_key(solver) ||
+    getfield(solver, :reflux).key == _reflux_key(solver) ||
         _build_reflux!(_cold(solver))
     return solver
 end
 
 # The key of the layout the captures were built for.
-const REFLUX_KEYS = WeakKeyDict{Any,UInt}()
-
-# Per solver and parent level: the part of each junction line's correction
-# the positivity guard has held back (`_reflux_apply!`), replicated over the
-# level's ranks, and its value at the start of the root step, which a step's
-# retry restores.
-mutable struct RefluxCarry
-    step::Int
-    carry::Dict{Int,Vector{Float64}}
-    saved::Dict{Int,Vector{Float64}}
-end
-const REFLUX_CARRY = WeakKeyDict{Any,RefluxCarry}()
-_reflux_carry(solver) = get!(() -> RefluxCarry(-1, Dict{Int,Vector{Float64}}(),
-                                                Dict{Int,Vector{Float64}}()),
-                             REFLUX_CARRY, solver)
-
-# Per solver: what the positivity guard has held back since construction, the
-# steps in which it did and the line corrections, and whether the current call
-# of `run!` has warned. Kept apart from `RefluxCarry`, which a new layout
-# replaces.
-mutable struct RefluxDeferrals
-    last::Int                   # the step last counted
-    steps::Int
-    lines::Int
-    warned::Bool
-end
-const REFLUX_DEFERRALS = WeakKeyDict{Any,RefluxDeferrals}()
-_reflux_deferrals(solver) = get!(() -> RefluxDeferrals(-1, 0, 0, false),
-                                 REFLUX_DEFERRALS, solver)
 _reflux_key(solver::Solver) =
     hash((map(objectid, getfield(solver, :patches)),
           [lt.region for lev in getfield(solver, :levels) for lt in lev.transfers]))
@@ -364,10 +341,8 @@ function _build_reflux!(@nospecialize(solver::Solver))
     for p in patches
         empty!(p.amr.reflux_captures)
     end
-    REFLUX_KEYS[solver] = _reflux_key(solver)
-    # A new layout starts with nothing held back; what a regrid replaces
-    # with the old layout is the regrid's.
-    delete!(REFLUX_CARRY, solver)
+    # The held corrections stay: `_install_held!` fits them to a new layout.
+    getfield(solver, :reflux).key = _reflux_key(solver)
     _reflux_supported(solver) || return solver
     levels = getfield(solver, :levels)
     settings = solver.schemes
@@ -950,19 +925,7 @@ Rank-local.
 """
 function _reflux_begin_step!(solver::Solver, states::AbstractVector)
     _reflux_current!(solver)
-    held = _reflux_carry(solver)
-    # A retry of the step starts from what was held back before the attempt.
-    if held.step == solver.step
-        for (k, v) in held.saved
-            copyto!(get!(() -> similar(v), held.carry, k), v)
-        end
-    else
-        held.step = solver.step
-        empty!(held.saved)
-        for (k, v) in held.carry
-            held.saved[k] = copy(v)
-        end
-    end
+    getfield(solver, :reflux).step = solver.step
     ns = solver.equations.n_species
     for (pi, p) in enumerate(getfield(solver, :patches))
         _reflux_reset!(p.amr.reflux_captures, states[pi], ns)
@@ -1016,9 +979,12 @@ function _reflux_apply!(solver::Solver{T}, states::AbstractVector,
     t0 = time_ns()
     MPI.Allreduce!(buf, +, lev.level_comm.comm)
     _wait!(solver, t0)
-    held = _reflux_carry(solver)
-    # One binding: the comprehension below captures it.
-    carry = _carry_vector!(held, ℓp, base[end] * n_cons)
+    state = getfield(solver, :reflux)
+    held = state.held[ℓp]
+    # What each line holds back, over all the lines. One binding: the
+    # comprehension below captures it.
+    carry = zeros(Float64, base[end] * n_cons)
+    isempty(held) || _spread_held!(carry, held, _held_lines(levels, junctions, ℓp))
     cat(jn, k, c) = (base[jn] + k - 1) * n_cons + c
     # Each connected run of flagged lines, or of lines holding a correction
     # back, takes its summed registers as one change of state over the run's
@@ -1068,9 +1034,9 @@ function _reflux_apply!(solver::Solver{T}, states::AbstractVector,
     n_deferred, first_deferred = 0, 0       # lines held back, and one's junction
     for (r, (jn, run, _)) in enumerate(runs)
         # A non-finite correction is not held back. It is still added to the
-        # parent, which `run!` then rejects, but the state a rollback restores
-        # does not include the held corrections, so a NaN stored here would be
-        # added again in the first step of every retry.
+        # parent, which `run!` then rejects. The record is so finite by
+        # construction and is banked without a test; a NaN in it would be added
+        # again in the first step of every retry.
         held_back = isfinite(θs[r]) &&
                     all(c -> isfinite(change[cat(jn, first(run), c)]), 1:n_cons)
         if held_back && θs[r] < 1
@@ -1088,9 +1054,11 @@ function _reflux_apply!(solver::Solver{T}, states::AbstractVector,
     for (pi, p) in enumerate(patches)
         _reflux_change!(p.amr.reflux_captures, states[pi], change, base, n_cons, ℓp, ns)
     end
+    empty!(held)
     if n_deferred > 0
+        _gather_held!(held, carry, _held_lines(levels, junctions, ℓp))
         jc = junctions[first_deferred]
-        _reflux_deferred!(solver, n_deferred, held.step + 1, ℓp, jc.d, jc.side,
+        _reflux_deferred!(solver, n_deferred, state.step + 1, ℓp, jc.d, jc.side,
                           levels[ℓp+1].transfers[jc.tile].region)
     end
     return nothing
@@ -1103,12 +1071,12 @@ end
 # every level without a further reduction; a rank outside the level holds less.
 @noinline function _reflux_deferred!(@nospecialize(solver), n::Int, step::Int, ℓ::Int,
                                      d::Int, side::Int, region::BlockRegion)
-    tally = _reflux_deferrals(solver)
-    tally.last == step || (tally.steps += 1)
-    tally.last = step
-    tally.lines += n
-    tally.warned && return nothing
-    tally.warned = true
+    state = getfield(solver, :reflux)
+    state.deferred_last == step || (state.deferred_steps += 1)
+    state.deferred_last = step
+    state.deferred_lines += n
+    state.warned && return nothing
+    state.warned = true
     MPI.Comm_rank(getfield(solver, :comm)) == 0 || return nothing
     @warn "run!: the positivity guard of the coarse-fine correction held back part of " *
           "$n line correction(s) in step $step, the first at the " *
@@ -1124,20 +1092,22 @@ end
 # The tally at the start of a call of `run!`, which may warn once, and its
 # growth over the call, reported on rank 0 when it ends.
 function _open_deferrals!(solver)
-    nlevels(solver) > 1 || return (steps=0, lines=0)
-    tally = _reflux_deferrals(solver)
-    tally.warned = false
-    return (steps=tally.steps, lines=tally.lines)
+    state = getfield(solver, :reflux)
+    state.warned = false
+    return (steps=state.deferred_steps, lines=state.deferred_lines,
+            dropped=state.dropped_lines)
 end
 function _report_deferrals(solver, start, rank::Int)
-    rank == 0 && nlevels(solver) > 1 || return nothing
-    tally = _reflux_deferrals(solver)
-    tally.lines > start.lines || return nothing
+    state = getfield(solver, :reflux)
+    lines = state.deferred_lines - start.lines
+    dropped = state.dropped_lines - start.dropped
+    rank == 0 && (lines > 0 || dropped > 0) || return nothing
     @warn "run!: the positivity guard of the coarse-fine correction held back part of " *
-          "$(tally.lines - start.lines) line correction(s) on " *
-          "$(tally.steps - start.steps) of this run's steps. A part held back is " *
-          "applied in later steps, and a regrid drops it. The gas on the coarse side of " *
-          "these faces may be colder than it should be."
+          "$lines line correction(s) on $(state.deferred_steps - start.steps) of this " *
+          "run's steps. A part held back is applied in later steps" *
+          (dropped > 0 ? ", except on $dropped line(s) whose face a regrid moved " *
+                         "away, where it was dropped" : "") *
+          ". The gas on the coarse side of these faces may be colder than it should be."
     return nothing
 end
 
@@ -1213,14 +1183,6 @@ function _reflux_change!(caps, Q, change, base, n_cons, ℓp, ns)
     return nothing
 end
 
-# Parent level `ℓp`'s held-back corrections, `n` long, emptied if the
-# layout's line count changed.
-function _carry_vector!(held::RefluxCarry, ℓp::Int, n::Int)
-    v = get(held.carry, ℓp, nothing)
-    (v === nothing || length(v) != n) && (v = held.carry[ℓp] = zeros(Float64, n))
-    return v
-end
-
 # The largest of 1, 1/2, .., 2⁻¹⁰ and 0 by which the change `change[o + c]`
 # at node `I` keeps its density and its internal energy per volume
 # ρe = E − ½|m|²/ρ above half their values, or, where ρe is not positive,
@@ -1248,7 +1210,183 @@ function _reflux_admissible_fraction(q, I, eq, change, o)
     return 0.0
 end
 
+# --- The held corrections -------------------------------------------------------------
+
+# The `HeldLine` of every line of `junctions`, those under parent level `ℓp`,
+# in the order `_reflux_apply!` numbers them.
+function _held_lines(levels, junctions, ℓp::Int)
+    lines = HeldLine[]
+    count = Dict{NTuple{5,Int},Int}()
+    for jc in junctions
+        lt = levels[ℓp+1].transfers[jc.tile]
+        r, P, d = lt.region, lt.period, jc.d
+        # The parent's next node out from the face (`_build_reflux!`).
+        normal = jc.side == 1 ? r.offset[d] : r.offset[d] + r.extent[d] + 1
+        o = d == 1 ? (2, 3) : d == 2 ? (1, 3) : (1, 2)
+        for i2 in jc.box[2], i1 in jc.box[1]
+            node = ntuple(e -> e == d ? normal : e == o[1] ? i1 : i2, 3)
+            node = ntuple(e -> P[e] > 0 ? mod1(node[e], P[e]) : node[e], 3)
+            line = (d, jc.side, node...)
+            place = count[line] = get(count, line, 0) + 1
+            push!(lines, (line..., place))
+        end
+    end
+    return lines
+end
+
+# The record `held` spread over the level's `lines`, `n_cons` values a line,
+# and the lines of `carry` that hold something back into it. The layout has
+# every line of the record, which `_install_held!` sees to at each change.
+function _spread_held!(carry::Vector{Float64}, held::HeldCorrections,
+                       lines::Vector{HeldLine})
+    n_cons = held.n_cons
+    place = Dict(line => k for (k, line) in enumerate(lines))
+    for (m, line) in enumerate(held.lines)
+        k = get(place, line, 0)
+        k == 0 && error("reflux: a correction is held for the line $line, which the " *
+                        "layout does not have")
+        for c in 1:n_cons
+            carry[(k-1)*n_cons+c] = held.values[(m-1)*n_cons+c]
+        end
+    end
+    return carry
+end
+function _gather_held!(held::HeldCorrections, carry::Vector{Float64},
+                       lines::Vector{HeldLine})
+    n_cons = held.n_cons
+    for (k, line) in enumerate(lines)
+        part = view(carry, (k-1)*n_cons+1:k*n_cons)
+        all(iszero, part) && continue
+        push!(held.lines, line)
+        append!(held.values, part)
+    end
+    return held
+end
+
+# A copy of what the solver holds back, for a savepoint, and its return.
+_bank_held(solver::Solver) = map(copy, getfield(solver, :reflux).held)
+function _restore_held!(solver::Solver, saved::Vector{HeldCorrections})
+    getfield(solver, :reflux).held = map(copy, saved)
+    return solver
+end
+
+# Nothing held back: for a state that is not the one the record belongs to.
+function _forget_held!(solver::Solver)
+    foreach(empty!, getfield(solver, :reflux).held)
+    return solver
+end
+
+"""
+    _install_held!(solver, held)
+
+Make `held`, one [`HeldCorrections`](@ref) per parent level, what `solver`
+holds back, for the layout it has now. A line keeps its part where its
+correction node is one of the layout's, on a face of the same side and
+dimension. What the other lines hold is added to the solver's `dropped`
+tally: a face that moved away leaves no line to return it to. A solver that
+does not take the conservative coupling keeps none of it.
+
+Rank 0's `held` is the one read, since it is in the subset of every level with
+tiles, and every rank receives the result, a rank a regrid has just brought
+into a level included. The record reads the layout and not the captures, so
+it can be installed before or after they are built. Whoever sets a new layout
+calls this once the layout is complete: a regrid with the solver's own record,
+a phase change with the previous solver's. A checkpoint reader would call it
+after `restore_hierarchy!`. A value that is not finite raises on every rank.
+Collective over the solver's communicator.
+"""
+function _install_held!(@nospecialize(solver::Solver), held::Vector{HeldCorrections})
+    nlevels(solver) > 1 || return solver
+    state = getfield(solver, :reflux)
+    levels = getfield(solver, :levels)
+    comm = getfield(solver, :comm)
+    n_cons = solver.equations.n_cons::Int
+    kept = [HeldCorrections(n_cons) for _ in 1:length(levels)-1]
+    dropped, n_dropped = zeros(Float64, n_cons), 0
+    if MPI.Comm_rank(comm) == 0
+        supported = _reflux_supported(solver)::Bool
+        for (ℓp, h) in enumerate(held)
+            isempty(h) && continue
+            lines = supported && ℓp <= length(kept) ?
+                    _held_lines(levels, _reflux_junctions(solver, ℓp), ℓp) : HeldLine[]
+            n_dropped += _keep_held!(ℓp <= length(kept) ? kept[ℓp] : HeldCorrections(n_cons),
+                                     dropped, h, lines)
+        end
+    end
+    if MPI.Comm_size(comm) > 1
+        t0 = time_ns()
+        kept, dropped, n_dropped =
+            MPI.bcast((kept, dropped, n_dropped), comm; root=0)::
+                Tuple{Vector{HeldCorrections},Vector{Float64},Int}
+        _wait!(solver, t0)
+    end
+    all(isfinite, dropped) && all(h -> all(isfinite, h.values), kept) ||
+        error("reflux: a held-back correction is not finite")
+    state.held = kept
+    state.dropped .+= dropped
+    state.dropped_lines += n_dropped
+    return solver
+end
+
+# The part of `h` on the layout's `lines` into `kept` and the rest into the
+# sums `dropped`; returns the number of lines dropped. Where fewer tiles than
+# before share a line's plane its part goes to the first of them.
+function _keep_held!(kept::HeldCorrections, dropped::Vector{Float64}, h::HeldCorrections,
+                     lines::Vector{HeldLine})
+    n_cons = h.n_cons
+    present = Set(lines)
+    at = Dict{HeldLine,Int}()
+    n_dropped = 0
+    for (m, line) in enumerate(h.lines)
+        part = view(h.values, (m-1)*n_cons+1:m*n_cons)
+        line in present || (line = (line[1:5]..., 1))
+        if !(line in present)
+            dropped .+= part
+            n_dropped += 1
+            continue
+        end
+        k = get(at, line, 0)
+        if k == 0
+            push!(kept.lines, line)
+            append!(kept.values, part)
+            at[line] = length(kept.lines)
+        else
+            view(kept.values, (k-1)*n_cons+1:k*n_cons) .+= part
+        end
+    end
+    return n_dropped
+end
+
+# What a phase change carries from the previous phase's solver `prev`: the
+# record, installed on `next`, whose layout is the same, and the tallies.
+function _carry_held!(next::Solver, prev::Solver)
+    from, to = getfield(prev, :reflux), getfield(next, :reflux)
+    copyto!(to.dropped, from.dropped)
+    for name in (:dropped_lines, :deferred_last, :deferred_steps, :deferred_lines)
+        setfield!(to, name, getfield(from, name))
+    end
+    return _install_held!(next, from.held)
+end
+
 # --- The conserved quadrature -------------------------------------------------------
+
+# In the budget's channels, the corrections held back (row 1) and those a
+# change of layout has dropped (row 2), on rank 0 alone, so that a sum over the
+# ranks counts them once.
+function _correction_budget(solver::Solver)
+    eq = solver.equations
+    out = zeros(Float64, 2, eq.n_species + 4)
+    MPI.Comm_rank(getfield(solver, :comm)) == 0 || return out
+    state = getfield(solver, :reflux)
+    for (b, c) in enumerate((1:eq.n_species..., eq.i_mom..., eq.i_energy))
+        for h in state.held, m in eachindex(h.lines)
+            out[1, b] += h.values[(m-1)*h.n_cons+c]
+        end
+        out[2, b] = state.dropped[c]
+    end
+    return out
+end
+
 
 # Ω of the junctions a child patch holds, added to its budget channels
 # (`_local_conserved_budget`); nothing on a patch without captures.

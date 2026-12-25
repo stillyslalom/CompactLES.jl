@@ -10,6 +10,9 @@
 # would: the header checks, the hierarchy restore and the run state are one
 # code path, so the equivalence holds by construction and a test pins it. The
 # image costs one copy of this rank's state for the duration of the call.
+# The coarse-fine corrections a refined run holds back (reflux.jl) are not in
+# the image and are carried beside it, so there the phase change continues the
+# run and the checkpoint does not.
 #
 # The conditions change between two steps, never inside one, so every
 # Runge–Kutta stage of a step sees one condition, and on every rank at the
@@ -56,7 +59,10 @@ ownership and regrid history, `t`, `step`, the step history `dt_prev`,
 positivity-floor tally and the wall-clock totals besides. The result is the
 same, bit for bit, as writing a checkpoint at the stop with
 [`save_checkpoint`](@ref) and loading it into the next phase's solver with
-[`load_checkpoint!`](@ref). `solver.cfl`, which a [`StepControl`](@ref)
+[`load_checkpoint!`](@ref), except on a refined run that holds back part of a
+coarse–fine correction for a later step: the phase change carries that part and
+the checkpoint does not. A next phase without the conservative coupling drops
+it. `solver.cfl`, which a [`StepControl`](@ref)
 retry lowers, is carried as well unless `numerics` gives a different `cfl`,
 which then takes effect. The step control, the filter, the artificial-property
 parameters and the rest of `numerics` are the next phase's.
@@ -226,6 +232,7 @@ function _carry_phase!(next::Solver, Q_next, prev::Solver, Q)
     end
     _read_checkpoint!(buf, next, Q_next, PHASE_SOURCE, CONFIG_ALLOWABLE_GROUPS;
                       phase=true)
+    _carry_held!(next, prev)
     # As `load_checkpoint!` leaves a loaded hierarchy; see the note there.
     _presync!(next, Q_next, false)
     refresh_primitives!(next, Q_next)

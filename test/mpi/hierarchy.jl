@@ -379,6 +379,57 @@ function test_deep_regrid()
     MPI.Barrier(comm)
     rank == 0 && foreach(rm, filter(startswith("mpi_deep"), readdir()))
     MPI.Barrier(comm)
+    held_corrections_regridded()
+end
+
+# The corrections held back under a level follow a regrid that brings ranks
+# into it. A slab of dense gas about level 1's three tiles extends upwards, and
+# the level takes three tiles more and, from np = 4 on, more ranks, which hold no
+# record of level 2's faces. Level 2 keeps its low face and loses its high one.
+# Every line of the old layout holds a part of its own on rank 0, the only rank
+# whose record is read.
+function held_corrections_regridded()
+    slab(high) = (x, y, z) -> Prim(u=(0, 0, 0), p=1.0,
+                                   rho=1.0 + 0.5 * (tanh((x - 0.4225) / 0.004) -
+                                                    tanh((x - high) / 0.004)))
+    solver, states = setup(
+        Problem(eos=IdealSpecies("gas"; gamma=1.4, R=1.0),
+                domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=per3, ic=slab(0.435)),
+        Numerics(n_global=(160, 1, 1),
+                 amr=AMR(initial=:sensor, tile=8, regrid_interval=4, tile_lifetime=1,
+                         tag_buffer=1, subcycle=true, subdivide_lattice=false,
+                         max_levels=3)))
+    lines(ℓp) = CL._held_lines(solver.levels, CL._reflux_junctions(solver, ℓp), ℓp)
+    old = [lines(1), lines(2)]
+    record(ls, a) = CL.HeldCorrections(5, ls, a .* (1:5length(ls)))
+    initialize!(solver, states, slab(0.6))
+    CL._install_held!(solver, rank == 0 ? [record(old[1], 1e-6), record(old[2], 1e-7)] :
+                                          [CL.HeldCorrections(5), CL.HeldCorrections(5)])
+    outside = !solver.levels[2].level_comm.owned
+    entry = CL._conserved_budget(solver, states)
+    solver.regrid.checks += 1
+    CL.regrid!(solver, states, Workspace(states), nothing)
+    budget = CL._conserved_budget(solver, states)
+    np >= 4 && check("held corrections: the regrid brings ranks into level 1",
+                    1.0 - gmax(outside && solver.levels[2].level_comm.owned), 0.5)
+    held = solver.reflux.held
+    alike = MPI.bcast([(h.lines, h.values) for h in held], comm; root=0) ==
+            [(h.lines, h.values) for h in held]
+    check("held corrections: every rank receives rank 0's record", gmax(!alike), 0.5)
+    present = rank != 0 || all(ℓp -> issubset(held[ℓp].lines, lines(ℓp)), 1:2)
+    check("held corrections: only lines of the new layout are kept", gmax(!present), 0.5)
+    check("held corrections: level 2's low face keeps one, and others drop",
+          !isempty(held[2]) && solver.reflux.dropped_lines > 0 ? 0.0 : 1.0, 0.5)
+    check("held corrections: kept and dropped parts sum to the old record",
+          maximum(abs, budget.held .+ budget.dropped .- entry.held), 1e-16)
+    # Applied from the new layout, level 2's faces first, as a step ends.
+    CL._reflux_begin_step!(solver, states.patches)
+    CL._reflux_apply!(solver, states.patches, 2)
+    CL._reflux_apply!(solver, states.patches, 1)
+    after = CL._conserved_budget(solver, states)
+    channels(b) = [b.species_masses; b.momentum...; b.total_energy] .+ b.held
+    check("held corrections: the kept part enters the state conserved",
+          maximum(abs, channels(after) .- channels(budget)), 1e-13)
 end
 
 # The deep regrid on small tiles, a phase of its own because its rank-subset

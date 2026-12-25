@@ -120,7 +120,7 @@ construction and time integration, and `io/` the output.
 | `src/physics/ablation.jl`         | `AblationDrive`: the x-ray ablation drive, a rocket closure applied at the ablator's outer surface |
 | `src/physics/ablation_bins.jl`    | The transverse bins an `AblationDrive` finds its surface in |
 | `src/core/precision.jl`           | The element type of the state and its conversion of the operators, models and boundary conditions |
-| `src/amr/reflux_types.jl`     | `RefluxCapture`, a patch's side of a coarse–fine junction |
+| `src/amr/reflux_types.jl`     | `RefluxCapture`, a patch's side of a coarse–fine junction; `RefluxState`, what the coupling carries between steps |
 | `src/amr/patches.jl`          | `Patch` (per-patch state), `PatchSolver`, slab layout, interface ghost exchange and shared-plane averaging |
 | `src/amr/levels_types.jl`     | Nested level refinement: the design, level and tile ownership, the transfer records |
 | `src/amr/levels_coupling.jl`  | The patch–parent coupling, the `Level` hierarchy, the tile lattice, levels on a boundary or a periodic seam |
@@ -1915,7 +1915,9 @@ faces), `:filter`, `:same_level` (shared-plane averaging and ghost records),
 `:shell` (the imposed coarse–fine shell), `:restrict`, `:reflux` (the
 coarse–fine correction), `:regrid`, `:repair`, `:truncation`, `:callback` or
 `:rollback`, per level. The shell and the restriction write only nodes the
-budget does not count, so their pieces are zero. The first
+budget does not count, so their pieces are zero. What the correction's
+positivity guard still holds back, and what regrids have dropped of it, is not
+in the state and is reported beside the pieces. The first
 hook books anything since the previous one as `:unattributed`, so a write
 no bracket covers is visible, and the pieces telescope to the total drift.
 Beside the snapshots the ledger integrates, with the low-storage weights,

@@ -160,7 +160,7 @@ end
     # touching Q. An unchanged check must not replace the existing savepoint.
     # With nothing tagged the tiles are kept by their lifetime alone; without
     # it the check would remove them all.
-    saved = CL.Savepoint(CL._snapshot(Qs), CL._art_snapshot(sod), sod.t, sod.step, -1)
+    saved = CL._savepoint(sod, Qs)
     saved_Q, saved_art = saved.Q, saved.art
     sod.regrid.threshold = Inf
     sod.regrid.lifetime = typemax(Int)

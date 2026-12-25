@@ -190,6 +190,33 @@ function test_refined_decomposed()
     filter!(contains("held back"), messages)
     check("held corrections: warned once and counted, on rank 0 alone",
           gmax(length(messages) == (rank == 0 ? 2 : 0) ? 0.0 : 1.0), 0.5)
+
+    # The held part is banked and restored with the state: a NaN on one rank,
+    # after the third step that holds something back, and the drift after the
+    # retry. Serially 6.2e-6, and 4.6e-4 with the later held part kept.
+    solver, states = setup(
+        Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=(wall2, per3[2], per3[3]),
+                ic=(x, y, z) -> begin
+                    a = 0.5 * (1 - tanh((x - 0.5) / 0.01))
+                    Prim(u=(0, 0, 0), p=0.03 + 0.97a, rho=0.125 + 0.875a)
+                end),
+        Numerics(n_global=(101, 1, 1), cfl=0.4,
+                 control=StepControl(validity=:permissive, retries=3,
+                                     savepoint_interval=10),
+                 amr=AMR(initial=BlockRegion((50, 0, 0), (21, 1, 1)), regrid_interval=0)))
+    before = CL._conserved_budget(solver, states).total_mass
+    steps = 0
+    spoil(s, q) = begin
+        isempty(s.reflux.held[1]) || (steps += 1) != 3 || rank != 0 ||
+            (q.patches[1][12, 1, 1, 1] = NaN)
+        return nothing
+    end
+    recorded_warnings(() -> run!(solver, states; tfinal=0.2, nmax=4000,
+                                 callback=Callback(EveryStep(), spoil)))
+    check("held corrections: a failure while one was held, retried once",
+          gmax(steps > 3 && solver.cfl == 0.2 ? 0.0 : 1.0), 0.5)
+    check("held corrections: a rollback restores them",
+          abs(CL._conserved_budget(solver, states).total_mass - before) / before, 2e-5)
 end
 
 # ---------------------------------------------------------------------------
