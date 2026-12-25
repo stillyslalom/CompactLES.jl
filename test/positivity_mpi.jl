@@ -61,8 +61,9 @@ function test_positivity_limiter()
         c = CL.positivity_counts(s)
         # The running sums gathered across ranks differ from the serial ones in
         # the last bits, and θ, which falls to zero where a side's first-order
-        # half state leaves its bound, is not continuous in them: the state
-        # differs by 1.6e-10 after 40 steps at np = 2 and by 5e-15 after 20.
+        # half state leaves its bound, is not continuous in them. Measured
+        # after 40 steps, the state differs by under 1e-14 at np = 2 and 4; the
+        # tolerance leaves room for a θ that round-off flips.
         check("split axis $ax: state against one rank (relative)",
               apart(s, Q, ref, Qref), 1e-8)
         check("split axis $ax: clock against one rank", abs(s.t - ref.t) / ref.t, 1e-8)
@@ -154,7 +155,7 @@ function test_positivity_limiter()
             worst = max(worst, abs(a - b))
         end
         # θ is not continuous in the gathered running sums' last bits, as in
-        # the Cartesian case above: 1.9e-12 at np = 2 split along r.
+        # the Cartesian case above. Measured under 1e-14 at np = 2 and 4.
         check("r-z split axis $ax: state against one rank (relative)",
               gmax(worst) / maximum(abs, parent(Qpref)), 1e-8)
         check("r-z split axis $ax: stage faces limited (relative difference)",
@@ -311,10 +312,9 @@ function test_positivity_limiter()
     # and subcycled, under either interface flux, against every patch on one
     # rank: the tiles' shared faces take one θ through the level's records and
     # communicator. The subcycled run's root step is three of the global run's,
-    # and its limiter acts within the steps taken; at a lower ambient pressure,
-    # where it acts sooner, a last-bit difference in the root's decomposed
-    # running sums flips a θ in the cold gas and the states differ by 3e-5
-    # after twelve steps.
+    # and its limiter acts within the steps taken. The states differ by
+    # round-off, under 5e-14 at np = 2 and 4, and as little at ambient pressures
+    # down to 1e-6, where the limiter acts sooner.
     for flux in (:closure, :ghost), sub in (false, true)
         section("positivity limiter: refined tiles across ranks against one rank" *
                 (sub ? ", subcycled" : "") * ", :$flux")
@@ -365,7 +365,8 @@ function test_positivity_limiter()
               abs(c.stage_limited - crref.stage_limited) / max(crref.stage_limited, 1),
               1e-2)
         # The root's passes drop the tiles' residual, and the face relation of
-        # such a pass is measured at a face that depends on the split.
+        # such a pass is measured relative to the line's middle face, so that
+        # the faces it limits do not depend on the split.
         check("$tag: filter faces limited (relative difference)",
               abs(c.filter_limited - crref.filter_limited) / max(crref.filter_limited, 1),
               1e-2)
