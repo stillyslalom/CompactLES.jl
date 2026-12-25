@@ -648,6 +648,50 @@ function test_checkpoint()
 end
 
 # ---------------------------------------------------------------------------
+# 10c. A checkpoint set that cannot be restored. Whatever the damage and
+#     whichever rank's file carries it, every rank must raise, and with the
+#     cause: a rank that throws alone leaves the others in a collective it
+#     never reaches. `outcome_together` ends the job if one does.
+# ---------------------------------------------------------------------------
+function test_damaged_checkpoint()
+    section("damaged checkpoint: every rank raises")
+    s = build_solver(
+        Problem(domain=((0.0, 2π), (0.0, 2π), (0.0, 2π)), bcs=per3, ic=nothing),
+        Numerics(n_global=(SPLITN, 1, 1), art=ArtificialProperties(enabled=false),
+                 execution=Execution(dims=splitdims(1))))
+    Q = allocate_state(s)
+    initialize!(s, Q, (x, y, z) -> Prim(u=(sin(x), 0, 0), p=1.0, rho=1.0))
+    stem = "mpi_damaged"
+    path = CL._ckpt_name(stem, rank)
+    marker = CL._ckpt_marker(stem)
+    # `f()` must raise on every rank with each of `parts` in the message.
+    refused(name, f, parts...) = begin
+        message = outcome_together(f, name, comm)
+        check(name, gsum(Int(!all(p -> occursin(p, message), parts))), 0.5)
+    end
+    load(prefix) = load_checkpoint!(s, allocate_state(s), prefix)
+
+    # A set written by twice as many ranks and interrupted after its marker:
+    # this run reaches half its files, so nothing may be renamed or removed.
+    s.step = 3
+    save_checkpoint(s, Q, stem)
+    s.step = 6
+    open(io -> CL._write_checkpoint(io, s, Q, nothing), path * ".tmp", "w")
+    rank == 0 && write(marker, string(2np))
+    MPI.Barrier(comm)
+    need = "written by $(2np) rank(s) and this run has $np"
+    refused("a marker of another rank count refuses the load", () -> load(stem), need)
+    refused("a marker of another rank count refuses the save",
+            () -> save_checkpoint(s, Q, stem), need)
+    check("the marker and every .tmp are left in place",
+          gsum(Int(!isfile(path * ".tmp")) + Int(!isfile(marker))), 0.5)
+
+    MPI.Barrier(comm)
+    rank == 0 && foreach(rm, filter(startswith(stem), readdir()))
+    MPI.Barrier(comm)
+end
+
+# ---------------------------------------------------------------------------
 # 10a. The end of the job. A signal reaches one rank only, the last, and the
 #     BeforeWallLimit verdict must still be every rank's on the same step, or
 #     the checkpoint its effect writes is collective on some ranks only. The

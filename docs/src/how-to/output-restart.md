@@ -140,7 +140,9 @@ that uses one continues close to the uninterrupted run but not identically:
 Each rank writes its file as `.tmp`, and the new set replaces the old one only
 after every rank has finished, through a commit marker that the next save or
 load completes if the job was killed partway. A job killed while writing a
-checkpoint therefore leaves the previous set loadable. To write one before the
+checkpoint therefore leaves the previous set loadable. Only a run on as many
+ranks as wrote the set can complete it; a save or load on another rank count
+throws, names the count required, and changes nothing. To write one before the
 scheduler's time limit, see
 [Checkpoint before the job's time limit](@ref).
 

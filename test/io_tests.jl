@@ -91,6 +91,24 @@ end
     @test s3.step == 43
     @test !isfile(stem * ".r0000.ckpt.tmp") && !isfile(CL._ckpt_marker(stem))
 
+    # The marker of a set that another number of ranks wrote: one rank reaches
+    # one of its files, so neither the load nor the save may rename that file
+    # and remove the marker, which would leave the rest of the set unmarked.
+    s.step = 44
+    tmp, marker = stem * ".r0000.ckpt.tmp", CL._ckpt_marker(stem)
+    open(io -> CL._write_checkpoint(io, s, Q, nothing), tmp, "w")
+    for (text, message) in (("4", "written by 4 rank(s) and this run has 1"),
+                            ("", "unreadable commit marker"))
+        write(marker, text)
+        kept = read(stem * ".r0000.ckpt")
+        @test_throws message load_checkpoint!(s3, allocate_state(s3), stem)
+        @test_throws message save_checkpoint(s, Q, stem)
+        @test isfile(tmp) && read(marker, String) == text
+        @test read(stem * ".r0000.ckpt") == kept
+    end
+    rm(marker)
+    rm(tmp)
+
     # A file of any other version is refused by its version word.
     other = read(stem * ".r0000.ckpt")
     other[9:16] .= reinterpret(UInt8, [Int64(CL.CKPT_VERSION - 1)])
