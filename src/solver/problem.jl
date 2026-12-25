@@ -868,11 +868,8 @@ and error messages name the fields `interface_flux`, `interface_rhs`,
   patch and level interfaces of a run under
   `Numerics(positivity_limiter = true)`, where the limiter then takes the
   lines as open; it requires the artificial properties on, and without them
-  setup takes `:closure` and warns as before. The solution of such a run on
-  a tiled level depends on the rank count: a round-off perturbation grows to
-  a visible difference within a few hundred steps, where under the closure
-  rows it stays at round-off. It has no effect without the limiter or under
-  `flux = :closure`.
+  setup takes `:closure` and warns as before. It has no effect without the
+  limiter or under `flux = :closure`.
 """
 struct PatchInterfaces
     flux::Symbol

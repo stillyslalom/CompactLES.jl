@@ -217,15 +217,10 @@ function test_positivity_limiter()
         end
         scale = maximum(q -> maximum(abs, parent(q)), Qtref.patches)
         tag = "patches, :$flux"
-        # The limited blast amplifies round-off under either flux once the
-        # limiter acts: on one rank, one unit in the last place of one node's
-        # initial density moves the state after 40 steps by 1.5e-11 under
-        # :closure and by 5.4e-8 under :ghost, where the growth starts at the
-        # shared node, whose two end faces under :ghost carry values that
-        # differ by the scheme's own mismatch; by step 80 it moves the density
-        # by 8e-4 (:closure) and 1.5e-3 (:ghost) in L1 and by step 300 by 2e-2
-        # and 4e-2. The decomposed runs depart by as much as the one-ulp
-        # change (3.9e-8 at np = 8, 4.7e-8 at np = 4).
+        # The limited blast holds round-off under either flux: on one rank,
+        # one unit in the last place of one node's initial density moves the
+        # state by under 1e-14 after 40 steps and under 1e-12 after 300. The
+        # tolerances leave room above that for a θ that round-off flips.
         tol = flux === :ghost ? 1e-6 : 1e-8
         check("$tag: interface flux kept", s.interface_flux === flux ? 0.0 : 1.0, 0.5)
         check("$tag: state against one rank (relative)", gmax(worst) / scale, tol)

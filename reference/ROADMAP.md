@@ -326,13 +326,13 @@ magnetized target; I2–I5 for a low-Mach mixing case.
   with no same-level face bit for bit as it is. A device level keeps one
   stack per extent and set of boundary faces, its batched filter closing each
   tile's lines with that tile's rows (commit `17c3ee3`); a dimension along which
-  the tile's ranks split it still splits the stack by face kind. The toggle stays off
-  because on a tiled level a perturbation of one unit in the last place grows in the
-  limited `:ghost` run to a visible difference within a few hundred steps,
-  where under the closure rows it stays at round-off, so the solution
-  depends on the rank count. Without the artificial properties a part of
-  the flux takes the divergence's one-sided rows, whose face form differs,
-  and setup keeps the closure rows.
+  the tile's ranks split it still splits the stack by face kind. The setting is off by
+  default. It was left off for the growth of round-off on a tiled level, which
+  the current limiter does not show on the tiled blast under either flux
+  ([growth of round-off](appendix/shocks.md#the-face-flux-limiter)); whether
+  a limited run should keep `:ghost` by default is open. Without the
+  artificial properties a part of the flux takes the divergence's one-sided
+  rows, whose face form differs, and setup keeps the closure rows.
   The filter pass a parent takes beside a child measures its face relation
   relative to the middle face of the line, from the residual the pass
   drops, so the faces it limits do not depend on the decomposition (commit
