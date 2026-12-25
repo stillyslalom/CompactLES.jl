@@ -188,10 +188,7 @@
 #
 # The constructor closes the interfaces of a limited solver with these rows
 # in place of `:ghost`, with a warning, unless `interface_limited_ghost`
-# (`PatchInterfaces(limited_ghost = true)`) is set: on a tiled level a
-# round-off perturbation of a limited `:ghost` run grows to a visible
-# difference within a few hundred steps, so its solution depends on the rank
-# count; under the closure rows the perturbation stays at round-off.
+# (`PatchInterfaces(limited_ghost = true)`) is set.
 #
 # Under `:ghost` with that setting and the artificial properties on, the
 # gradient plans difference the whole flux of an interface dimension, ghost

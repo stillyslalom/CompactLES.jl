@@ -2507,6 +2507,26 @@ shock at the global step. A regrid's fill takes the shell's admissible fallback
 negative ρe in the cold gas ahead of the shock, whose cell then takes θ = 0 at both faces until
 it recovers. The costs under `:ghost` are in the two cost tables above.
 
+In a limited tiled run round-off stays small under either flux on the blast and the cylindrical
+Noh, and grows to a similar size under both on the planar Noh. The state of a run is compared
+with that of the same run after its initial state has been changed by one unit in the last
+place. On the tiled blast of `test/positivity_mpi.jl` the change is to the density of one node
+in three runs and of every node in a fourth, and the limited runs hold it near round-off, where
+the unlimited ones amplify it. On the Noh lines, their level in tiles of 8 over 81 nodes, one
+random pattern changes the energy at every node:
+
+```
+tiled blast 48², cfl 0.4, mean |δρ|       :closure              :ghost
+limited, step 200                         3.5e-15 to 8.7e-15    2.6e-15 to 6.2e-15
+limited, step 800                         8.8e-13 to 2.3e-12    2.1e-15 to 3.2e-15
+unlimited, step 200                       7.4e-4 to 8.6e-3      3.3e-3 to 1.6e-2
+limited, two ranks against one, step 400  1.1e-14               4.5e-15
+
+Noh on tiles, limited, step 1500, max |δρ| / max ρ
+cylindrical                               1.3e-7                8.5e-12
+planar                                    2.3e-3                5.0e-3
+```
+
 With the identity filter row at a node two tiles share, a tiled level's mass drift enters at
 the shared faces as the shock crosses them, and the filter passes carry most of it. That row is
 no longer in the source, nor is the sensor clamped at an interface, so a table with either

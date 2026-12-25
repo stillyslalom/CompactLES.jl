@@ -128,9 +128,7 @@ rows: under the default `patch_interfaces = :ghost` setup switches them to
 `:closure` and warns, since the switch can lower the order of accuracy at an
 interface.
 `PatchInterfaces(limited_ghost = true)` keeps `:ghost` there with the
-artificial properties on. On a tiled level the solution of such a run depends
-on the rank count, since a round-off perturbation grows to a visible
-difference within a few hundred steps.
+artificial properties on.
 The guarantee holds under a bound on the step that is tightest where the lines
 close, at walls and at patch interfaces. Setup warns when `cfl` is above the
 value at which the bound first fails in gas at rest, about 0.34 in a

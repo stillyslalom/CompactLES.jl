@@ -224,7 +224,7 @@ meet, not at an interface between materials.
 | `rhs` | How the gradient and divergence rows are closed at an interface: `:extended` or `:onesided` | `:extended` |
 | `divergence` | Scheme whose boundary rows give the flux divergence at interface ends; experimental, Float64 only | `nothing` |
 | `conservative` | Whether the coarse-fine faces of a refined level take the flux correction that brings their two sides into agreement where an unresolved feature crosses, which conserves approximately; it runs on host storage, without the positivity limiter and without implicit conduction | `true` |
-| `limited_ghost` | Keep `flux = :ghost` at the interfaces of a run under `positivity_limiter = true`, which otherwise takes `:closure` with a warning; on a tiled level the solution of such a run depends on the rank count | `false` |
+| `limited_ghost` | Keep `flux = :ghost` at the interfaces of a run under `positivity_limiter = true`, which otherwise takes `:closure` with a warning; it requires the artificial properties on | `false` |
 
 `patch_interfaces = :closure` means `PatchInterfaces(flux=:closure)`. Error
 messages and checkpoint records name the fields `interface_flux`,
