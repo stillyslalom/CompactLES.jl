@@ -192,8 +192,9 @@ coarse-fine face, the fluxes the two grids computed through the face over a
 step are reconciled on the parent node beside it. Smooth flow is left
 uncorrected, with a drift that falls with the spacing, and device storage and
 the positivity limiter take no correction. Checkpoint files record the
-hierarchy and its refinement controls; resume with a compatible solver
-configuration so the recorded layout can be restored. Subcycling can reduce
+hierarchy, its refinement controls and the part of a correction held back for a
+later step; resume with a compatible solver configuration so the recorded layout
+can be restored. Subcycling can reduce
 work on coarse levels relative to advancing every level at the fine-limited
 step, but the refreshed fine-step stability rate still matters;
 [`StepControl`](@ref) controls its failure policy.

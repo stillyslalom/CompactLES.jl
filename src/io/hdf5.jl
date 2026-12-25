@@ -153,8 +153,9 @@ save_hdf5(args...; kwargs...) = _hdf5_required("save_hdf5")
     load_checkpoint_hdf5!(solver, Q, prefix; allow = ())
 
 Restore the interior of `Q` and the run state (`t`, `step`, `cfl`, `dt_prev`,
-`rate_prev`, `filter_rate_prev`, and the artificial coefficient arrays when the
-artificial properties are enabled) from the file written by
+`rate_prev`, `filter_rate_prev`, the artificial coefficient arrays when the
+artificial properties are enabled, and the bounds, limits and held-back
+corrections that [`save_checkpoint`](@ref) lists) from the file written by
 [`save_checkpoint_hdf5`](@ref), onto whatever decomposition `solver` has, and
 return `Q`. Halos are left untouched, and the primitive fields are refreshed
 from the restored state. Collective: each rank opens the file and reads its own
@@ -183,8 +184,8 @@ the solver may be built with any initial `refine` region, and `Q.patches` is
 resized in place to match `solver.patches`
 (build a [`Workspace`](@ref) after this call, not before). On the rank count
 that wrote the file the stored ownership is restored as well, and the run
-continues bit for bit, apart from the state [`save_checkpoint`](@ref) lists as
-unrecorded; on another rank count the level is partitioned afresh
+continues bit for bit, with the exceptions [`save_checkpoint`](@ref) lists; on
+another rank count the level is partitioned afresh
 and the continuation agrees to round-off. The `RegridSpec` takes the recorded
 regrid state, every tile this rank then holds reads its block, and the
 primitives of every patch are refreshed. The tile edge must be the recorded

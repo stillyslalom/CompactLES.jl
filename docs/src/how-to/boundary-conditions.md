@@ -228,7 +228,9 @@ changes the sources, the transport model or the [`Numerics`](@ref) through its
 `sources`, `transport` and `numerics` keywords.
 
 The continuation is the one a checkpoint written at the stop and loaded into
-the new solver would give, bit for bit. It keeps the grid, so the new
+the new solver would give, bit for bit. State that the new phase has no use
+for, such as the bounds of the positivity limiter in a phase without it, is left
+behind. The change keeps the grid, so the new
 conditions must keep each dimension's periodicity and its coordinate folds.
 Rebind both `solver` and `Q`, since the state of the new phase is new
 storage. Callbacks passed to both calls of `run!`, such as a

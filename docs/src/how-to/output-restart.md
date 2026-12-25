@@ -143,8 +143,8 @@ ranks as wrote the set can complete it; a save or load on another rank count
 throws, names the count required, and changes nothing.
 
 A load that cannot be completed throws on every rank, with the name of the file
-at fault and the cause: a missing, truncated or damaged file, or files that do
-not all record the same step and time. The state may then be partly
+at fault and the cause: a missing, truncated or damaged file, or files that were
+not all written by one call of [`save_checkpoint`](@ref). The state may then be partly
 overwritten, so load a complete set before continuing. To write one before the
 scheduler's time limit, see
 [Checkpoint before the job's time limit](@ref).
@@ -168,6 +168,9 @@ load_checkpoint!(solver, Q, "restart/state"; allow = (:numerics, :transport))
 
 The load then proceeds and logs the differences. Functions, such as a boundary
 target or a stretch mapping, are recorded as `function` and are not compared.
+A file written under another version of the checkpoint format is refused with a
+message that names both versions, and no option of the load accepts it: finish
+such a run with the version of the package that wrote the file.
 Callback schedules, `StepControl` settings and a `FieldWriter`'s frame index
 are not recorded; restore them in the restarting script, and give the writer a
 `start_index`.
@@ -176,7 +179,8 @@ are not recorded; restore them in the restarting script, and give the writer a
 
 Both checkpoint forms record the hierarchy of a refined solver: the
 tile layout and stored ownership of every level, the tag history a
-regridding run needs, and every tile's state.
+regridding run needs, the part of a flux correction held back at a coarse–fine
+face, and every tile's state.
 
 ```julia
 save_checkpoint_hdf5(solver, states, "restart/amr")

@@ -161,6 +161,7 @@ and conserved layout, the metric, the global grid, the level count and the
 number of artificial-coefficient fields. Differences in the numerics, the
 transport model, the boundary conditions or the sources are refused unless
 the load names the group in `allow`; see [Write output and restart](@ref).
+A file of another checkpoint format version is refused, with no conversion.
 
 ## Setup errors
 
