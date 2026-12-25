@@ -224,8 +224,14 @@ Do not let a strong shock leave a level that stays behind. As the shock
 crosses the face, the gas ahead of it on the coarse side is over-cooled, the
 more so the higher the pressure ratio, and at a ratio near a hundred its
 internal energy turns negative. The coupling has this limit without the
-correction too, and the correction deepens the cooling. Three remedies avoid
-the crossing or its consequence:
+correction too, and the correction deepens the cooling. Where a correction
+would take the density or internal energy of the coarse node beside the face
+below half its value, [`run!`](@ref) applies part of it and holds the rest back
+for later steps. It warns the first time, naming the face, and reports the
+number of such corrections when it ends. The absence of the warning does not
+show that the gas was not cooled: a weaker crossing cools it without reaching
+the guard, and a run that takes no correction gives no warning. Three remedies
+avoid the crossing or its consequence:
 
 - Let the level follow the shock: `AMR(initial = :sensor)`, or a predicate
   that moves with it, with a positive `regrid_interval`.

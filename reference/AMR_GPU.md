@@ -270,34 +270,34 @@ outside these smooth budgets: Noh's shock leaving a tile lost mass at the
 crossing, planar or on the axis, far above the drift of the uniform runs at
 either spacing.
 
-**The conservative coupling** (`src/amr/reflux.jl`). The composite quadrature is
-the one the coupling conserves: a parent node takes its whole cell unless a
+**The conservative coupling** (`src/amr/reflux.jl`). The composite quadrature
+is the one the coupling conserves: a parent node takes its whole cell unless a
 child covers all of it, a child's nodes count from the third in from a
 parent-fed face, so the cells meet at the half node beyond the parent's face
 node, and the child's nodes beside each face carry a correction Ω of the box
 rule. The shell and the restriction write only nodes it does not count. A
-compact divergence is a difference of face fluxes satisfying the interior
-face relation, whose constant is zero on every closure set, so each grid's
-flux at the junction is local: the derivative at two nodes beside it and the
-explicit stencil. Each right-hand side's junction fluxes, and each filter
-pass's, go through the low-storage recurrence into a register, and after the
-child's steps and the restriction the difference of the two grids', less the
-change of Ω, is added to the parent's next node out from the face. With
-Ω subtracted, that correction vanishes to high order for smooth data on a
-line in one dimension, but across a face in two or three dimensions the
-two grids' tangential quadratures differ at
-order H³ per line, so a line is corrected only in a step where the parent's
-density within a few nodes of the face, on the uncovered side, holds a feature
-its spacing does not resolve, the masks' fourth-difference test, and a connected
-run of such
-lines takes its correction as one change. Smooth flow is then bit for bit
-the uncorrected coupling's. The correction's node is one out from the face
-node because a correction on the node the shell copies to the child fed back
-on itself, and a positivity guard holds back the part of a correction that
-would take a node below half its density or internal energy, for a later
-step. The held part is dropped at a regrid and is not written to a
-checkpoint, and a step the gate leaves uncorrected discards its mismatch, so
-the coupling is conservative only approximately
+compact divergence is a difference of face fluxes satisfying the interior face
+relation, whose constant is zero on every closure set, so each grid's flux at
+the junction is local: the derivative at two nodes beside it and the explicit
+stencil. Each right-hand side's junction fluxes, and each filter pass's, go
+through the low-storage recurrence into a register, and after the child's steps
+and the restriction the difference of the two grids', less the change of Ω, is
+added to the parent's next node out from the face. With Ω subtracted, that
+correction vanishes to high order for smooth data on a line in one dimension,
+but across a face in two or three dimensions the two grids' tangential
+quadratures differ at order H³ per line, so a line is corrected only in a step
+where the parent's density within a few nodes of the face, on the uncovered
+side, holds a feature its spacing does not resolve, the masks'
+fourth-difference test, and a connected run of such lines takes its correction
+as one change. Smooth flow is then bit for bit the uncorrected coupling's. The
+correction's node is one out from the face node because a correction on the node
+the shell copies to the child fed back on itself, and a positivity guard holds
+back the part of a correction that would take a node below half its density or
+internal energy, for a later step. `run!` warns of the first such step and
+counts them, since a strong shock leaving a level that stays behind causes them.
+The held part is dropped at a regrid and is not written to a checkpoint, and a
+step the gate leaves uncorrected discards its mismatch, so the coupling is
+conservative only approximately
 ([measurements](appendix/amr.md#bencharchiverefluxjl-the-conservative-coarse-fine-coupling)).
 It runs on host storage and not under the positivity limiter.
 

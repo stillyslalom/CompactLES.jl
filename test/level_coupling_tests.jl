@@ -164,6 +164,54 @@ end
     @test abs(_two_level_mass(s8, q8) - m8) / m8 < 1e-5
 end
 
+@testset "two levels: run! warns when a correction is held back" begin
+    # A tube whose shock leaves the level through its high face. At a pressure
+    # ratio of 100 the correction there would take the gas ahead of the shock
+    # below half its internal energy, and part of it is held back; at a ratio
+    # of 4 it is applied whole. Each call of `run!` warns once and reports its
+    # own count of steps, which the held amounts give independently.
+    wall2 = (SlipWallBC(), SlipWallBC())
+    per = (PeriodicBC(), PeriodicBC())
+    function tube(ratio)
+        ic(x, y, z) = begin
+            a = 0.5 * (1 - tanh((x - 0.5) / 0.01))
+            Prim(u=(0, 0, 0), p=1 / ratio + (1 - 1 / ratio) * a, rho=0.125 + 0.875a)
+        end
+        return setup(
+            Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=(wall2, per, per),
+                    ic=ic),
+            Numerics(n_global=(101, 1, 1), cfl=0.4,
+                     control=StepControl(validity=:permissive),
+                     amr=AMR(initial=BlockRegion((60, 0, 0), (21, 1, 1)),
+                             regrid_interval=0)))
+    end
+    # The messages about held corrections of a run to t = 0.2, or until `stop`
+    # steps have held one back, and the number of those steps.
+    function held_warnings(solver, states, stop)
+        steps = 0
+        count_held(s, q) = begin
+            steps += any(!iszero, CL._reflux_carry(s).carry[1])
+            steps >= stop
+        end
+        logger = TestLogger(min_level=Base.CoreLogging.Warn)
+        Base.CoreLogging.with_logger(logger) do
+            run!(solver, states; tfinal=0.2, callback=Callback(EveryStep(), count_held))
+        end
+        return [r.message for r in logger.logs if occursin("held back", r.message)], steps
+    end
+    solver, states = tube(100)
+    for stop in (3, typemax(Int))
+        messages, steps = held_warnings(solver, states, stop)
+        @test steps >= 3
+        @test length(messages) == 2
+        @test occursin("high face along dimension 1 of the level-1 region " *
+                       "BlockRegion((60, 0, 0), (21, 1, 1))", messages[1])
+        @test occursin("on $steps of this run's steps", messages[2])
+    end
+    messages, steps = held_warnings(tube(4)..., typemax(Int))
+    @test isempty(messages) && steps == 0
+end
+
 @testset "two levels: 2-D refined region advects a smooth vortex field" begin
     # A genuinely multi-dimensional check that the tensor-product transfer
     # chain and the 2-D shell imposition hold together: entropy wave advected
