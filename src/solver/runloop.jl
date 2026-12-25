@@ -162,6 +162,7 @@ function _rollback!(solver, Q, workspace, callback, control, save, failure,
     _restore_state!(Q, save.Q)
     _ledger_rebase!(observer, solver, Q, :rollback)
     _restore_art!(solver, save.art)
+    _restore_held!(solver, save.held)
     solver.t = save.t
     solver.step = save.step
     # Compounding: the CFL is reduced from its current value and never
@@ -706,13 +707,15 @@ end
 # The clock is held in Float64 whatever the element type: a Float32 time
 # widens exactly and narrows back to itself on a rollback.
 _savepoint(solver, Q) =
-    Savepoint(_snapshot(Q), _art_snapshot(solver), Float64(solver.t), solver.step, -1)
+    Savepoint(_snapshot(Q), _art_snapshot(solver), _bank_held(solver),
+              Float64(solver.t), solver.step, -1)
 
 # The savepoint bank and the positivity failsafe of `run!`, behind `_cold`:
 # each runs only under a `StepControl` setting that is off by default.
 function _bank_savepoint!(solver, save, Q)
     _restore_state!(save.Q, Q)
     _bank_art!(save.art, solver)
+    save.held = _bank_held(solver)
     save.t = solver.t
     save.step = solver.step
     return nothing

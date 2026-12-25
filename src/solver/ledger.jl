@@ -55,11 +55,13 @@ mutable struct BudgetLedger
     du_rhs::Vector{Vector{Float64}} # per patch, the recurrence of ∫ dQ
     du_face::Vector{Matrix{Float64}}    # per patch, n × 4 face-flux recurrences
     stage_face::Vector{Matrix{Float64}} # per patch, this stage's face fluxes
+    corrections::Matrix{Float64}    # `_correction_budget` at `_ledger_begin!`
 end
 
 BudgetLedger() = BudgetLedger(false, 0, 0, Int[], Vector{Float64}[], Float64[],
                               Dict{Tuple{Symbol,Int},Vector{Float64}}(),
-                              Vector{Float64}[], Matrix{Float64}[], Matrix{Float64}[])
+                              Vector{Float64}[], Matrix{Float64}[], Matrix{Float64}[],
+                              zeros(2, 0))
 
 # The hooks, which take the run's observer first: `nothing`, for which each is
 # an empty inlined method and the drivers' compiled code carries no trace of
@@ -131,6 +133,7 @@ function _ledger_begin!(solver::Solver, Q)
     empty!(L.pieces)
     _ledger_reset!(L, solver, Q)
     L.initial = reduce(+, L.last; init=zeros(L.n))
+    L.corrections = _correction_budget(solver)
     L.on = true
     return L
 end
@@ -351,12 +354,15 @@ end
 """
     _ledger_end!(ledger, solver, Q) -> NamedTuple
 
-Close `ledger` on the state `Q` and reduce it over `solver.comm`: every
-rank calls it. Returns `pieces`, a `Dict` from `(phase, level)` to the change
-of each budget channel (species masses, then the three momenta, then the
-energy) that phase made on that level; `initial` and `final`, the composite
-budgets; and `residual`, the final less the initial less the sum of the
-`LEDGER_PHASES` pieces, the round-off of the telescoping sum.
+Close `ledger` on the state `Q` and reduce it over `solver.comm`: every rank
+calls it. Returns `pieces`, a `Dict` from `(phase, level)` to the change of
+each budget channel (species masses, then the three momenta, then the energy)
+that phase made on that level; `initial` and `final`, the composite budgets;
+`held` and `dropped`, the growth over the ledger of what the coarse-fine
+correction's positivity guard holds back and of what regrids have discarded
+of it, neither of which is in the state; and `residual`, the final less the
+initial less the sum of the `LEDGER_PHASES` pieces, the round-off of the
+telescoping sum.
 `close = false` reports the ledger so far and leaves it open.
 """
 function _ledger_end!(L::BudgetLedger, solver::Solver, Q; close::Bool=true)
@@ -373,11 +379,13 @@ function _ledger_end!(L::BudgetLedger, solver::Solver, Q; close::Bool=true)
     for ((phase, ℓ), v) in L.pieces
         dense[:, ℓ + 1, findfirst(==(phase), names)] .= v
     end
-    red = MPI.Allreduce(vcat(vec(dense), L.initial, final), +, solver.comm)
+    pending = _correction_budget(solver) .- L.corrections
+    red = MPI.Allreduce(vcat(vec(dense), L.initial, final, pending[1, :], pending[2, :]),
+                        +, solver.comm)
     nd = length(dense)
     dense = reshape(red[1:nd], size(dense))
     initial = red[nd+1:nd+L.n]
-    final = red[nd+L.n+1:end]
+    final, held, dropped = (red[nd+k*L.n+1:nd+(k+1)*L.n] for k in 1:3)
     pieces = Dict{Tuple{Symbol,Int},Vector{Float64}}()
     for (p, name) in enumerate(names), ℓ in 0:nlev-1
         v = dense[:, ℓ + 1, p]
@@ -388,5 +396,5 @@ function _ledger_end!(L::BudgetLedger, solver::Solver, Q; close::Bool=true)
         phase in LEDGER_PHASES && (attributed .+= v)
     end
     return (; pieces, initial, final, residual=final .- initial .- attributed,
-            levels=nlev)
+            levels=nlev, held, dropped)
 end

@@ -353,6 +353,9 @@ function show_ledger(label, r, initial; c0=sqrt(1.4))
     row("rhs less wall flux", composite(:rhs) .- composite(:wall_flux))
     row("coarse-fine mismatch",
         composite(:coarse_fine_flux) .+ composite(:covered_face_flux))
+    # The part of the mismatch the positivity guard kept from the state.
+    any(!iszero, r.held) && row("correction held back", r.held)
+    any(!iszero, r.dropped) && row("dropped at a regrid", r.dropped)
     # Per level, the right-hand side less every flux through the level's
     # faces: the part of the drift the operator makes inside the level.
     for l in levels

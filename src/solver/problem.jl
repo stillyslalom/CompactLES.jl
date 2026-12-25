@@ -174,9 +174,10 @@ layout, and should be pure because it can be called concurrently from multiple
 threads.
 
 This function leaves halo cells unchanged and does not reset solver time,
-timestep history, or diagnostics. Use it to reuse an existing solver and
-allocation for a different initial state with the same EOS, geometry, and
-numerical configuration. It returns `Q`.
+timestep history, or diagnostics. It drops the corrections a refined run had
+held back at its coarse–fine faces, which belong to the old state. Use it to
+reuse an existing solver and allocation for a different initial state with the
+same EOS, geometry, and numerical configuration. It returns `Q`.
 
 On a solver that has already stepped, a following [`run!`](@ref) continues
 from the old clock and step counter, so its `tfinal` and `nmax` are counted
@@ -194,6 +195,7 @@ initialize!(solver::PatchSolver, Q, ic) =
     _initialize!(solver, solver.eos, Q, _bind_initial(ic, solver))
 
 function initialize!(solver::Solver, state, ic)
+    _forget_held!(solver)
     for (ps, Q) in eachpatch(solver, _patch_states(state))
         initialize!(ps, Q, ic)
     end

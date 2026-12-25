@@ -999,6 +999,7 @@ function _rebank!(solver, states, save)
     if save !== nothing && solver.step > save.guard
         save.Q = _snapshot(states)
         save.art = _art_snapshot(solver)
+        save.held = _bank_held(solver)
         save.t = solver.t
         save.step = solver.step
     end
@@ -1010,8 +1011,11 @@ end
 # layout; this is shared by direct `regrid!` and run!'s cadence hook. A check
 # that kept the layout recomputes the coefficients alone
 # (`_prime_level_coefficients!`): the rest of a right-hand side writes only
-# what the next step's first evaluation overwrites before reading it.
+# what the next step's first evaluation overwrites before reading it. The
+# corrections the positivity guard holds back are fitted to a new layout first,
+# so that a savepoint of it banks them.
 function _regrid_prime!(solver, states, workspace, save, changed, observer=nothing)
+    changed && _install_held!(_cold(solver), getfield(solver, :reflux).held)
     if solver.art.enabled
         solver.tstage = solver.t
         _presync!(solver, states, true, observer)

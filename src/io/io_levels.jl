@@ -206,6 +206,9 @@ function restore_hierarchy!(solver::Solver, states::AbstractVector,
     spec = getfield(solver, :regrid)
     comm = getfield(solver, :comm)
     _check_one_record(rec, source, comm)
+    # The record does not name the corrections the positivity guard had held
+    # back (reflux.jl); those the solver holds are another state's.
+    _forget_held!(solver)
     length(rec.levels) == length(levels) - 1 ||
         error("refinement mismatch: $source records $(length(rec.levels)) refined " *
               "level(s) and this solver has $(length(levels) - 1)")

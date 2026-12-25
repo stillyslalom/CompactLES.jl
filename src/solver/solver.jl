@@ -147,6 +147,10 @@ mutable struct Solver{T,Eq<:EquationSet,E<:EOS,Tr<:AbstractTransport{T},M<:Metri
     # tally on every step it runs, and it runs only when
     # `StepControl.floor_ratio` is set, so a run that leaves it off pays nothing.
     floor_tally::FloorTally
+    # What the coarse-fine coupling carries between steps: the corrections
+    # still to be applied and their tallies (reflux_types.jl). No level, and
+    # so no record, on an unrefined solver.
+    reflux::RefluxState
     # How the flux divergence treats an interface end: `:closure` closes it
     # with one-sided rows (`div_plans`); `:ghost` differences the inviscid
     # flux through the end with the gradient plans' interface rows, reading

@@ -1394,3 +1394,63 @@ end
         same || @info "pre-step restriction schedules differ" name
     end
 end
+
+@testset "a regrid keeps the held corrections whose node survives" begin
+    # A tiled 2-D level about a square of dense gas that moves by a few tiles.
+    # Every junction line of the old layout holds a part of its own. A line stays
+    # with its part where its correction node is one of the new layout's, on a face
+    # of the same side; the rest goes to the tally, and the sum is exact.
+    per3l = ntuple(_ -> (PeriodicBC(), PeriodicBC()), 3)
+    square(c) = (x, y, z) -> begin
+        r = max(abs(x - c), abs(y - 0.5))
+        Prim(u=(0, 0, 0), p=1.0, rho=1.0 + 0.5 * (1 - tanh((r - 0.12) / 0.01)))
+    end
+    solver, states = setup(
+        Problem(eos=IdealSpecies("gas"; gamma=1.4, R=1.0),
+                domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=per3l, ic=square(0.4)),
+        Numerics(n_global=(64, 64, 1),
+                 amr=AMR(initial=:sensor, tile=6, regrid_interval=5, tile_lifetime=1,
+                         tag_buffer=1, subcycle=true)))
+    lines(s) = CL._held_lines(s.levels, CL._reflux_junctions(s, 1), 1)
+    old_regions, old_lines = level_regions(solver, 1), lines(solver)
+    # The lines are distinct, the two halves of a plane two tiles share as well.
+    @test allunique(old_lines) && any(line -> line[6] == 2, old_lines)
+    initialize!(solver, states, square(0.55))
+    values = [1e-6 * (k + c / 10) for c in 1:5, k in eachindex(old_lines)]
+    CL._install_held!(solver, [CL.HeldCorrections(5, old_lines, vec(values))])
+    @test only(solver.reflux.held).values == vec(values)
+    total = vec(sum(values; dims=2))
+    ledger = CL._ledger_begin!(solver, states)
+    solver.regrid.checks += 1
+    save = CL._savepoint(solver, states)
+    @test CL.regrid!(solver, states, Workspace(states), save)
+    @test level_regions(solver, 1) != old_regions
+    held, tally = only(solver.reflux.held), solver.reflux
+    kept = reshape(held.values, 5, :)
+    @test 0 < length(held.lines) < length(old_lines)
+    @test issubset(held.lines, lines(solver)) && allunique(held.lines)
+    # Each surviving node has the sum its lines had.
+    node_sum(ls, v, node) = sum(v[:, k] for k in eachindex(ls) if ls[k][1:5] == node)
+    new_nodes = Set(line[1:5] for line in lines(solver))
+    @test all(line -> node_sum(held.lines, kept, line[1:5]) ≈
+                      node_sum(old_lines, values, line[1:5]), held.lines)
+    @test Set(line[1:5] for line in held.lines) ==
+          intersect(Set(line[1:5] for line in old_lines), new_nodes)
+    @test tally.dropped_lines == count(line -> !(line[1:5] in new_nodes), old_lines)
+    @test vec(sum(kept; dims=2)) .+ tally.dropped ≈ total rtol = 1e-14
+    # The savepoint of the new layout has the new record, and the budget and the
+    # ledger report both amounts.
+    @test only(save.held).lines == held.lines
+    budget = CL._conserved_budget(solver, states)
+    @test budget.held ≈ vec(sum(kept; dims=2)) && budget.dropped ≈ tally.dropped
+    report = CL._ledger_end!(ledger, solver, states)
+    @test report.dropped ≈ tally.dropped && report.held ≈ -tally.dropped
+    # The correction then adds the kept part to the parent, spread over the
+    # connected runs of the new layout, and conserves it.
+    CL._reflux_begin_step!(solver, states.patches)
+    CL._reflux_apply!(solver, states.patches, 1)
+    after = CL._conserved_budget(solver, states)
+    channels(b) = [b.species_masses; b.momentum...; b.total_energy]
+    @test channels(after) .+ after.held ≈ channels(budget) .+ budget.held rtol = 1e-13
+    @test maximum(abs, after.held) < 1e-3 * maximum(abs, budget.held)
+end

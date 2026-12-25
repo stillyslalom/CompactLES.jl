@@ -1329,8 +1329,9 @@ function _single_patch_solver(inp::BuildInputs{T}, geom::GeometrySetup{T},
                   [Level{T}(0, root_level_comm(num.execution.comm), [1],
                             LevelTransfer{T}[])], false, nothing,
                   WallAccounting(0.0, 0.0, 0.0, 0.0), FloorTally(),
-              interface_flux, schemes, truncation, nothing, nothing, nothing,
-              false)
+                  RefluxState(0, equations.n_cons),
+                  interface_flux, schemes, truncation, nothing, nothing, nothing,
+                  false)
     init_geometry!(solver)
     return _attach_positivity_and_implicit!(solver, inp, lay)
 end
@@ -1574,6 +1575,7 @@ function _refined_solver(inp::BuildInputs{T}, geom::GeometrySetup{T},
                   patches, regions, decomp.comm,
                   levels, lv.subcycle, regrid,
                   WallAccounting(0.0, 0.0, 0.0, 0.0), FloorTally(),
+                  RefluxState(length(levels) - 1, equations.n_cons),
                   interface_flux, schemes, ModeTruncation{T}(), nothing, nothing,
                   nothing, false)
     for p in getfield(solver, :patches)
@@ -2288,6 +2290,7 @@ function _build_patched_solver(::Type{T}, n_global, periodic, regions, faces_all
                   patches, regions, world,
                   [root], false, nothing,
                   WallAccounting(0.0, 0.0, 0.0, 0.0), FloorTally(),
+                  RefluxState(0, equations.n_cons),
                   interface_flux, schemes, ModeTruncation{T}(), nothing, nothing,
                   nothing, false)
     for p in getfield(solver, :patches)

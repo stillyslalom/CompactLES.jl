@@ -156,10 +156,11 @@ this file.
   as the only rollback target.
 
 A rollback restores, from the savepoint, the conserved state, the artificial
-coefficient arrays, `solver.t` and `solver.step`, and calls [`rewind!`](@ref)
-on the trigger and the effect of every [`Callback`](@ref), which re-arms the
-built-in triggers and drops the frames a [`FieldWriter`](@ref) wrote after
-the savepoint. It lowers `solver.cfl` and zeroes `dt_prev` and `rate_prev`.
+coefficient arrays, the coarse–fine corrections a refined run holds back,
+`solver.t` and `solver.step`, and calls [`rewind!`](@ref) on the trigger and
+the effect of every [`Callback`](@ref), which re-arms the built-in triggers
+and drops the frames a [`FieldWriter`](@ref) wrote after the savepoint. It lowers
+`solver.cfl` and zeroes `dt_prev` and `rate_prev`.
 It does not restore `solver.floor_tally`, the wall-clock counters, the
 counts of a [`StateGuard`](@ref), or state an effect keeps elsewhere without
 a `rewind!` method; these include the abandoned steps. Callbacks run only after a step
@@ -543,13 +544,16 @@ end
 
 """
 In-memory rollback point: the conserved state, the artificial coefficient
-arrays and the clock that go with it. `Q` is a private copy of the conserved
-array, which [`run!`](@ref) allocates when `StepControl.retries > 0` and
-refreshes in place at each savepoint; `art` holds copies of μ\\*, β\\*, κ\\* and
-the D\\* of every patch as the last right-hand-side evaluation left them, the
-arrays `max_rate` sizes the next step from, so that a retry's first step is
-sized as a restart from a checkpoint of the same instant would be; `t` and
-`step` are the solver clock at the moment of that copy.
+arrays, the held-back coarse-fine corrections and the clock that go with it.
+`Q` is a private copy of the conserved array, which [`run!`](@ref) allocates
+when `StepControl.retries > 0` and refreshes in place at each savepoint; `art`
+holds copies of μ\\*, β\\*, κ\\* and the D\\* of every patch as the last
+right-hand-side evaluation left them, the arrays `max_rate` sizes the next step
+from, so that a retry's first step is sized as a restart from a checkpoint of
+the same instant would be; `held` is a copy of the corrections a refined run's
+positivity guard had still to apply to `Q` (reflux.jl), without which a retry
+loses that mass or adds the abandoned trajectory's; `t` and `step` are the
+solver clock at the moment of that copy.
 
 The CFL is excluded because reductions to it must persist across rollbacks and
 compound across retries; it remains on the solver when this state is restored.
@@ -557,6 +561,7 @@ compound across retries; it remains on the solver when this state is restored.
 mutable struct Savepoint{A}
     Q::A
     art::Vector{Vector{Any}}
+    held::Vector{HeldCorrections}
     t::Float64
     step::Int
     guard::Int   # step at or below which re-banking is suppressed after a

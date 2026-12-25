@@ -129,17 +129,16 @@ end
     # parent's derivative mask. The unrefined run drifts 5e-11.
     @test drift < 1e-5
     # A step whose registers went non-finite marks the parent's state and holds
-    # nothing back: no rollback restores the held corrections, so a NaN among
-    # them would fail the first step of every retry. A held amount flags its
-    # line, so the correction is taken wherever the shock is.
-    held = CL._reflux_carry(solver).carry[1]
-    held .= 1e-12
+    # nothing back, so the record is finite wherever a savepoint banks it. A held
+    # amount flags its line, so the correction is taken wherever the shock is.
+    line = first(CL._held_lines(solver.levels, CL._reflux_junctions(solver, 1), 1))
+    CL._install_held!(solver, [CL.HeldCorrections(5, [line], fill(1e-12, 5))])
     for p in solver.patches, cap in p.amr.reflux_captures
         fill!(cap.reg, NaN)
     end
     CL._reflux_apply!(solver, CL._patch_states(states), 1)
     @test any(isnan, states.patches[1])
-    @test all(iszero, held)
+    @test isempty(only(solver.reflux.held))
 
     # The :d8 detector and the pentadiagonal filter at the same faces. The
     # momentum ahead of the shock measured 7.3e-6 (2.0e-6 on the unrefined
@@ -164,33 +163,34 @@ end
     @test abs(_two_level_mass(s8, q8) - m8) / m8 < 1e-5
 end
 
-@testset "two levels: run! warns when a correction is held back" begin
-    # A tube whose shock leaves the level through its high face. At a pressure
-    # ratio of 100 the correction there would take the gas ahead of the shock
-    # below half its internal energy, and part of it is held back; at a ratio
-    # of 4 it is applied whole. Each call of `run!` warns once and reports its
-    # own count of steps, which the held amounts give independently.
-    wall2 = (SlipWallBC(), SlipWallBC())
-    per = (PeriodicBC(), PeriodicBC())
-    function tube(ratio)
-        ic(x, y, z) = begin
-            a = 0.5 * (1 - tanh((x - 0.5) / 0.01))
-            Prim(u=(0, 0, 0), p=1 / ratio + (1 - 1 / ratio) * a, rho=0.125 + 0.875a)
-        end
-        return setup(
-            Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=(wall2, per, per),
-                    ic=ic),
-            Numerics(n_global=(101, 1, 1), cfl=0.4,
-                     control=StepControl(validity=:permissive),
-                     amr=AMR(initial=BlockRegion((60, 0, 0), (21, 1, 1)),
-                             regrid_interval=0)))
+# A tube whose shock leaves a fixed level of 21 root nodes through its high
+# face. From a pressure ratio near ten the positivity guard of the coarse-fine
+# correction holds part of it back there.
+function _held_tube(ratio; offset=60, control=StepControl(validity=:permissive))
+    ic(x, y, z) = begin
+        a = 0.5 * (1 - tanh((x - 0.5) / 0.01))
+        Prim(u=(0, 0, 0), p=1 / ratio + (1 - 1 / ratio) * a, rho=0.125 + 0.875a)
     end
+    per = (PeriodicBC(), PeriodicBC())
+    return setup(
+        Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)),
+                bcs=((SlipWallBC(), SlipWallBC()), per, per), ic=ic),
+        Numerics(n_global=(101, 1, 1), cfl=0.4, control=control,
+                 amr=AMR(initial=BlockRegion((offset, 0, 0), (21, 1, 1)),
+                         regrid_interval=0)))
+end
+
+@testset "two levels: run! warns when a correction is held back" begin
+    # At a pressure ratio of 100 the correction would take the gas ahead of the
+    # shock below half its internal energy, and part of it is held back; at a
+    # ratio of 4 it is applied whole. Each call of `run!` warns once and reports
+    # its own count of steps, which the held amounts give independently.
     # The messages about held corrections of a run to t = 0.2, or until `stop`
     # steps have held one back, and the number of those steps.
     function held_warnings(solver, states, stop)
         steps = 0
         count_held(s, q) = begin
-            steps += any(!iszero, CL._reflux_carry(s).carry[1])
+            steps += !isempty(only(s.reflux.held))
             steps >= stop
         end
         logger = TestLogger(min_level=Base.CoreLogging.Warn)
@@ -199,7 +199,7 @@ end
         end
         return [r.message for r in logger.logs if occursin("held back", r.message)], steps
     end
-    solver, states = tube(100)
+    solver, states = _held_tube(100)
     for stop in (3, typemax(Int))
         messages, steps = held_warnings(solver, states, stop)
         @test steps >= 3
@@ -208,8 +208,80 @@ end
                        "BlockRegion((60, 0, 0), (21, 1, 1))", messages[1])
         @test occursin("on $steps of this run's steps", messages[2])
     end
-    messages, steps = held_warnings(tube(4)..., typemax(Int))
+    messages, steps = held_warnings(_held_tube(4)..., typemax(Int))
     @test isempty(messages) && steps == 0
+end
+
+@testset "two levels: a rollback restores the held-back corrections" begin
+    # A failure while a correction is held back, and the run's drift after the
+    # retry. The held part belongs to the state: a retry from the savepoint with
+    # the part held at the failure adds what the abandoned steps left, and
+    # what the savepoint's own state still owed is lost.
+    control = StepControl(validity=:permissive, retries=3, savepoint_interval=10)
+    function retried(ratio, spoil!)
+        solver, states = _held_tube(ratio; offset=50, control)
+        before = CL._conserved_budget(solver, states)
+        steps = 0       # after which part of a correction was held back
+        effect(s, q) = begin
+            isempty(only(s.reflux.held)) && return nothing
+            (steps += 1) == 3 && spoil!(s, q)
+            return nothing
+        end
+        Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+            run!(solver, states; tfinal=0.2, nmax=4000,
+                 callback=Callback(EveryStep(), effect))
+        end
+        after = CL._conserved_budget(solver, states)
+        @test steps > 3 && solver.t ≈ 0.2
+        return solver, abs(after.total_mass - before.total_mass) / before.total_mass
+    end
+    # A NaN written to the state. Measured 6.2e-6, 6.5e-6 without the failure,
+    # and 4.6e-4 with the held part of the failed step kept.
+    solver, drift = retried(33, (s, q) -> (q.patches[1][30, 1, 1, 1] = NaN; nothing))
+    @info "held corrections across a rollback" drift
+    @test solver.cfl == 0.2
+    @test drift < 2e-5
+    # The savepoint holds a copy, not the solver's own record.
+    line = first(CL._held_lines(solver.levels, CL._reflux_junctions(solver, 1), 1))
+    CL._install_held!(solver, [CL.HeldCorrections(5, [line], collect(1.0:5.0))])
+    save = CL._savepoint(solver, allocate_state(solver))
+    CL._forget_held!(solver)
+    @test only(save.held).values == 1:5
+    CL._restore_held!(solver, save.held)
+    CL._forget_held!(solver)
+    @test only(save.held).values == 1:5
+    # Values that are not finite are refused, and the record stays as it was.
+    @test_throws ErrorException CL._install_held!(solver,
+        [CL.HeldCorrections(5, [line], [1.0, 2.0, NaN, 4.0, 5.0])])
+    @test isempty(only(solver.reflux.held))
+end
+
+@testset "two levels: held-back corrections installed on a new solver" begin
+    # The run state a checkpoint carries, loaded into a solver that has built no
+    # captures yet, and the held part installed on it: the run continues bit for
+    # bit. Without the held part it does not, which is what a checkpoint
+    # restart does today, so the case is one where it matters.
+    solver, states = _held_tube(33)
+    run!(solver, states; tfinal=0.2,
+         callback=Callback(EveryStep(), (s, q) -> !isempty(only(s.reflux.held))))
+    @test !isempty(only(solver.reflux.held)) && solver.t < 0.2
+    dir = mktempdir()
+    save_checkpoint(solver, states, joinpath(dir, "held"))
+    ends = map((true, false)) do install
+        s, q = _held_tube(33)
+        # What the solver held before the load is another state's.
+        line = first(CL._held_lines(s.levels, CL._reflux_junctions(s, 1), 1))
+        CL._install_held!(s, [CL.HeldCorrections(5, [line], ones(5))])
+        load_checkpoint!(s, q, joinpath(dir, "held"))
+        @test isempty(only(s.reflux.held))
+        install && CL._install_held!(s, solver.reflux.held)
+        run!(s, q; tfinal=0.2)
+        parent(q.patches[1])
+    end
+    rm(dir; recursive=true)
+    run!(solver, states; tfinal=0.2)
+    @test isequal(ends[1], parent(states.patches[1]))
+    @test !isequal(ends[2], parent(states.patches[1]))
 end
 
 @testset "two levels: 2-D refined region advects a smooth vortex field" begin
