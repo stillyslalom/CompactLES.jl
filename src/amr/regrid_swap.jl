@@ -1228,6 +1228,15 @@ end
 # a check that changes no level can still write the state (the hierarchy
 # regrid's restriction, the coefficient priming's boundary conditions).
 #
+# With a savepoint, a due check first puts the state to the test the step will,
+# `check_step` on the reduced scalars of `max_rate`, the floors on the timestep
+# included: `dt_seen` is the largest step of the trajectory. A state that fails
+# is left on its layout and the check stays due: the caller's own `check_step`
+# then names the failure before the step, and the rollback restores a savepoint
+# of the same layout. A regrid of such a state would rebuild the savepoint from
+# it, and every retry would start from the failure. The caller repeats the
+# evaluation on the state the check leaves.
+#
 # Under a positive `validity_interval` the state the check leaves is swept
 # before the savepoint is rebuilt from it. A new tile's state is interpolated
 # from its parent and no step has produced it, so it is a state entering a
@@ -1235,12 +1244,18 @@ end
 # back: the savepoint predates the layout and cannot be restored onto it.
 function _maybe_regrid!(solver::Solver, Q, workspace::Workspace, save,
                         control::StepControl=solver.control,
-                        floors::Tuple{Float64,Float64}=(0.0, 0.0), observer=nothing)
+                        floors::Tuple{Float64,Float64}=(0.0, 0.0), observer=nothing,
+                        dt_seen=0.0)
     _multipatch(solver) || return false
     spec = getfield(solver, :regrid)
     spec === nothing && return false
     states, workspace = _patch_states(Q), _patch_workspace(workspace)
     solver.step - spec.last_step >= spec.interval || return false
+    if save !== nothing
+        rate, rho_min, _ = max_rate(solver, Q)
+        check_step(control, predicted_dt(solver, control, rate), rho_min, dt_seen,
+                   solver.step, solver.t, solver.cfl) === nothing || return false
+    end
     spec.last_step = solver.step
     spec.checks += 1
     # The regrid's own work is excluded from the busy time the next check

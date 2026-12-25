@@ -795,14 +795,12 @@ Returns whether anything changed.
 
 The retry savepoint, when one exists, is refreshed to the post-regrid state:
 its snapshot has the old extents, and restoring across a layout change is not
-meaningful. The state being banked completed its last step's health checks, so
-this keeps the retry mechanism live at the cost of never rolling back past a
-regrid.
-
-The refresh observes the same suppression `run!` applies to its own
-savepoint writes: after a rollback nothing is banked at or below the step
-that failed (`Savepoint.guard`), so a regrid landing inside that window
-cannot re-arm the retry loop that guard exists to break.
+meaningful, so a rollback never passes a regrid. The refresh follows every
+change of layout, at or below the step of an earlier failure
+(`Savepoint.guard`) as well, where `run!` suppresses its own savepoint writes:
+a savepoint of the old layout cannot be restored at all. The state must
+therefore be a healthy one, which `run!` establishes before a check
+(`_maybe_regrid!`) and a caller that passes `save` has to establish itself.
 """
 function _regrid_impl!(solver::Solver{T}, states::AbstractVector,
                        workspace::Workspace, save; bootstrap::Bool=false) where {T}
@@ -936,7 +934,9 @@ Retag and, when needed, rebuild the refined layout. Every call also refreshes
 the artificial coefficients on the resulting hierarchy before the next root
 CFL estimate; the refresh cadence is therefore every regrid check, independent
 of whether tagging or load balancing changed the layout. The savepoint is
-rebuilt only after an actual layout change. Returns whether it changed.
+rebuilt only after an actual layout change, from the state as it is: a caller
+that passes one passes a state it could restart from. Returns whether the
+layout changed.
 """
 function regrid!(solver::Solver, Q, workspace::Workspace, save, observer=nothing)
     states, workspace = _patch_states(Q), _patch_workspace(workspace)
@@ -992,11 +992,12 @@ function _resize_level_patches!(solver::Solver, states, workspace, n::Int)
     return solver
 end
 
-# Re-bank only where `run!` itself would: a regrid landing on a retried
-# trajectory at or below the rollback guard would otherwise re-arm the
-# rolled-back-to-the-failing-step loop that guard exists to break.
+# The savepoint rebuilt on a changed layout, whatever its guard says: the old one
+# has the arrays of a layout that is gone. The state was vetted before the
+# check, so the loop the guard breaks in `run!`, a retry from the failed state
+# itself, does not arise here.
 function _rebank!(solver, states, save)
-    if save !== nothing && solver.step > save.guard
+    if save !== nothing
         save.Q = _snapshot(states)
         save.art = _art_snapshot(solver)
         save.held = _bank_held(solver)

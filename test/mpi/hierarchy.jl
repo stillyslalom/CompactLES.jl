@@ -379,6 +379,19 @@ function test_deep_regrid()
     MPI.Barrier(comm)
     rank == 0 && foreach(rm, filter(startswith("mpi_deep"), readdir()))
     MPI.Barrier(comm)
+    # A state that has failed on one rank meets the check due at step 8: no rank
+    # regrids it, and the rollback restores a savepoint of the present layout.
+    f, fs = setup(prob, Numerics(num(comm); control=StepControl(retries=2,
+                                                                savepoint_interval=2)))
+    n = 0
+    spoil(s, q) = begin
+        s.step == 8 && (n += 1) == 1 && rank == np - 1 &&
+            (q.patches[1][end-9, 1, 1, 1] = NaN)     # beside the wall, not covered
+        return nothing
+    end
+    recorded_warnings(() -> run!(f, fs; tfinal=0.02, callback=Callback(EveryStep(), spoil)))
+    check("deep regrid: a failure at a due check on one rank is retried once",
+          gmax(!(f.t ≈ 0.02 && f.cfl == 0.1)), 0.5)
     held_corrections_regridded()
 end
 

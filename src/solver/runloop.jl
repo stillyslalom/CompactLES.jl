@@ -442,7 +442,9 @@ function _run!(solver::Solver, Q::SimulationState, workspace::Workspace, tfinal,
     # rollback. Without the guard, the retry replaces the valid savepoint with
     # the state that failed. Each subsequent retry then restores that state and
     # changes only the CFL. The observed sequence rolled back to step 180 and
-    # failed again at step 180 four times. `regrid!` observes the same guard.
+    # failed again at step 180 four times. A regrid that changes the layout
+    # replaces the savepoint regardless, having checked the state first
+    # (`_maybe_regrid!`).
     # `stopped` carries a callback's request to end the run to the endpoint
     # check below rather than out of the loop, so that a callback exit is
     # validated on the same terms as reaching `tfinal` or `nmax`.
@@ -495,7 +497,8 @@ function _run!(solver::Solver, Q::SimulationState, workspace::Workspace, tfinal,
         # the regrid check counter move and rebases every patch.
         _ledger_open!(observer, solver, Q)
         _maybe_regrid!(solver, Q, workspace, save, control,
-                       (rho_floor, e_floor), observer) && (levels_synced = false)
+                       (rho_floor, e_floor), observer, dt_seen) &&
+            (levels_synced = false)
         _presync!(solver, Q, !levels_synced, observer)
         levels_synced = false
         # Boundary conditions before the rate measurement, for two reasons. The
