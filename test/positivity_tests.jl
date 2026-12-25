@@ -5,10 +5,10 @@
 # shares of a cold stream's cells beside hot gas, a shock reflected by two
 # walls, the CFL number at which its first-order bound fails, a mixture, a
 # viscous isothermal wall, and the bound it takes from the state of the first
-# `run!` and keeps in later ones; on the radial lines folded at the cylindrical axis and the spherical
-# origin, the face form with the fold's face value, a run it never acts in, a
-# blast it keeps admissible while conserving, and the Noh implosions under
-# strict validity; on same-level patches and on refined levels, under either
+# `run!` and keeps in later ones; on the radial lines folded at the cylindrical
+# axis and the spherical origin, the face form with the fold's face value, a run
+# it never acts in, a blast it keeps admissible while conserving, and the Noh
+# implosions under strict validity; on same-level patches and on refined levels, under either
 # interface flux (`:ghost` under `limited_ghost`), a run it never acts in and a
 # strong shock it keeps admissible (the planar Noh too, on four patches and in
 # Float32 on one, whose cold gas takes the floor of the bound on ρe), there
