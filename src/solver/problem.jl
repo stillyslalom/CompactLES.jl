@@ -175,9 +175,10 @@ threads.
 
 This function leaves halo cells unchanged and does not reset solver time,
 timestep history, or diagnostics. It drops the corrections a refined run had
-held back at its coarse–fine faces, which belong to the old state. Use it to
-reuse an existing solver and allocation for a different initial state with the
-same EOS, geometry, and numerical configuration. It returns `Q`.
+held back at its coarse–fine faces and the bounds of the positivity limiter,
+which belong to the old state. Use it to reuse an existing solver and allocation
+for a different initial state with the same EOS, geometry, and numerical
+configuration. It returns `Q`.
 
 On a solver that has already stepped, a following [`run!`](@ref) continues
 from the old clock and step counter, so its `tfinal` and `nmax` are counted
@@ -196,6 +197,7 @@ initialize!(solver::PatchSolver, Q, ic) =
 
 function initialize!(solver::Solver, state, ic)
     _forget_held!(solver)
+    _forget_limiter_bounds!(solver)
     for (ps, Q) in eachpatch(solver, _patch_states(state))
         initialize!(ps, Q, ic)
     end
@@ -1074,17 +1076,19 @@ keywords the ones given after it override.
   every face it does not limit unchanged, so a run in which it never acts is
   the unlimited run bit for bit. The high-order update of a cell is left
   alone while its density and ρe hold 1% of the smaller of the cell's own
-  value and the minimum positive one of the state entering each
-  [`run!`](@ref), taken again by a continued run, after a restart and after a
-  phase change, so that gas expanding far below its initial state is not
-  limited for that alone, and a cell that enters a run inadmissible takes
+  value and the minimum positive one of the state the first
+  [`run!`](@ref) starts from, so that gas expanding far below its initial state
+  is not limited for that alone, and a cell that enters a run inadmissible takes
   first-order fluxes where it needs them while the rest of the grid keeps its
-  bound. A limited update is brought to that density and, in ρe, to 1% of the
-  initial minimum or the value the first-order flux gives, whichever is
-  smaller, so that repeated limiting does not drain a cell. ρe is kept at
-  least 13 `eps(T)` |E|, with E the cell's total energy, above the rounding
-  step of E in cold gas moving fast. The partial densities are not
-  bounded. On a Cartesian grid source terms and the NSCBC boundary terms are
+  bound. Later calls of `run!` keep that minimum until [`initialize!`](@ref)
+  writes another state. A restart from a checkpoint and a phase change build a
+  new solver, which takes it from the state it is given. A limited update is
+  brought to that density and, in ρe, to 1% of the initial minimum or the value
+  the first-order flux gives, whichever is smaller, so that repeated limiting
+  does not drain a cell. ρe is kept at least 13 `eps(T)` |E|, with E the cell's
+  total energy, above the rounding step of E in cold gas moving fast. The
+  partial densities are not bounded. On a Cartesian grid source terms and the
+  NSCBC boundary terms are
   outside the guarantee; on a radial grid they are a part of each cell's
   update and inside it, except where they alone would take the cell below its
   bound, and the cell then takes first-order fluxes. A cell whose

@@ -273,11 +273,13 @@ A continuing call starts from the solver as the last one left it: the lowered
 `rate_prev` read by `control.predict` and `control.max_growth`, and the
 artificial coefficients of the last right-hand side, which size the first
 step (only a solver at step 0 evaluates the right-hand side once before its
-first step to form them). The positivity floors, the `dt_min_ratio`
+first step to form them), and the bounds of the positivity limiter, which the
+first call took from its state. The positivity floors, the `dt_min_ratio`
 reference and the rollback savepoint are formed afresh from the state
 entering each call. The same holds after [`initialize!`](@ref) has written a
 new state into a solver that has already stepped: the clock, the counters,
-the rate history and the coefficients are those of the old state.
+the rate history and the coefficients are those of the old state, and the
+limiter's bounds are taken from the new one.
 
 The first form allocates a [`Workspace`](@ref) per call; pass `workspace` (as
 the third positional argument or the keyword of the same name) to reuse one.
@@ -408,8 +410,9 @@ function _run!(solver::Solver, Q::SimulationState, workspace::Workspace, tfinal,
     attempts = 0
     dt_seen = 0.0
     rho_floor, e_floor = positivity_floors(solver, Q, control)
-    # The positivity limiter's bounds, from the same state; false without the
-    # limiter. Reduced, so every rank takes the limited path or none does.
+    # The positivity limiter's bounds, from the same state where the solver has
+    # none; false without the limiter. Reduced, so every rank takes the limited
+    # path or none does.
     limiting = _positivity_setup!(solver, Q)
     _wants_validation(control) && _warn_uninspected(Q, rank)
     # The floors come from the state entering the run, so they are derived

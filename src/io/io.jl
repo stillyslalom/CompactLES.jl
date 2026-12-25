@@ -661,8 +661,8 @@ not hold:
 - The part of a coarse–fine flux correction that the positivity guard of a
   refined run held back for a later step, which arises when a strong shock
   crosses a level's face. The restarted run drops it.
-- The bounds of `Numerics(positivity_limiter = true)`. Every call of
-  [`run!`](@ref) takes them from the state it starts from.
+- The bounds of `Numerics(positivity_limiter = true)`, which the restarted run
+  takes from the loaded state.
 - The limit [`ImplicitConduction`](@ref) sets on the next step, from its error
   estimate or a stage that did not converge, and the cap a rollback leaves on
   every later step. The restarted run may take a different first step, and

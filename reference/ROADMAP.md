@@ -246,7 +246,7 @@ magnetized target; I2–I5 for a low-Mach mixing case.
   Noh with both guards held; either alone, or the stage limit without the
   registers, does not. `Numerics(positivity_limiter = true)` carries both
   limits on the Cartesian metric, one patch, serial or decomposed, with ε at
-  1% of the minimum ρ and ρe entering `run!` (commits `305de3f`,
+  1% of the minimum ρ and ρe entering the first `run!` (commits `305de3f`,
   `0d05acd`); the other configurations are N32. A high-order half state is
   accepted down to 1% of the smaller of that minimum and the cell's own value
   (commit `4d7fc5a`), and a limited one is brought to the smaller of that

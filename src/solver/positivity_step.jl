@@ -4,18 +4,21 @@
 
 # --- The bounds of a run ---------------------------------------------------
 
-# ε from the state entering `run!`, the same rule at a restart and after a
-# phase change: `LIMITER_FRACTION` of the global minimum of ρ and of ρe over
-# the interior points where each is positive. Collective over the solver's
-# communicator. Returns whether the limiter acts in this run. A limited run
-# can end with a point marginally below zero, a cell whose node terms alone
-# took it there, and the next run starts from that state; the point's bound is
-# the floor relative to its E (`_limiter_cell_bound`), above its own ρe, so its
-# faces take the first-order flux where its half states need it and it is
-# counted unguaranteed, and the rest of the grid keeps the scale of its own
-# state. Only a state without a positive density or internal energy anywhere
-# gives no scale, and the run then proceeds unlimited with a warning, as the
-# failsafe does.
+# ε is `LIMITER_FRACTION` of the global minimum of ρ and of ρe over the interior
+# points where each is positive, in the state the first `run!` starts from. It
+# is a scale of the initial state, so it is kept (`PatchLimiters.eps_rho`,
+# `eps_e`) over later calls of `run!` and over a regrid, until `initialize!`
+# writes another state. Taken again from the state each call starts from, it
+# followed the coldest cell down, so a run in two calls limited other faces than
+# the run in one. Collective over the solver's communicator. Returns whether the
+# limiter acts in this run. The state may hold a point marginally below zero, as
+# a limited run can leave a cell whose node terms alone took it there; the
+# point's bound is the floor relative to its E (`_limiter_cell_bound`), above
+# its own ρe, so its faces take the first-order flux where its half states need
+# it and it is counted unguaranteed, and the rest of the grid keeps its bound.
+# Only a state without a positive density or internal energy anywhere gives no
+# scale. The run then proceeds unlimited with a warning, as the failsafe does,
+# and the next call looks again.
 function _positivity_setup!(solver, Q::SimulationState)
     lim = getfield(solver, :positivity)
     lim === nothing && return false
@@ -26,19 +29,47 @@ function _positivity_setup!(solver, Q::SimulationState)
     return _positivity_bounds!(lim, _cold(solver), Q)::Bool
 end
 
-# The patches' minima, over every patch this rank holds, reduced once. A
-# single-patch solver's one limiter is built with the solver and follows no
+# The run's bounds on every limiter of this rank's patches, taken first from the
+# patches' minima where they are unset. The sweep is agreed over the ranks: it
+# ends in a reduction, and `initialize!`, which clears the bounds, is rank-local.
+# A single-patch solver's one limiter is built with the solver and follows no
 # regrid.
 function _positivity_bounds!(pl::PatchLimiters, solver, states)
-    lims = _multipatch(solver) ? _follow_patches!(solver, pl) : pl.limiters
-    ρmin = Inf
-    emin = Inf
-    for (ps, Q) in eachpatch(solver, states)
-        r, e = _limiter_minima(ps, Q)
-        ρmin = min(ρmin, r)
-        emin = min(emin, e)
+    if !_on_every_rank(_has_limiter_bounds(pl), solver.comm)
+        ρmin = Inf
+        emin = Inf
+        for (ps, Q) in eachpatch(solver, states)
+            r, e = _limiter_minima(ps, Q)
+            ρmin = min(ρmin, r)
+            emin = min(emin, e)
+        end
+        _set_limiter_bounds!(pl, solver, (ρmin, emin))
     end
-    return _set_limiter_bounds!(lims, solver, (ρmin, emin))
+    lims = _multipatch(solver) ? _follow_patches!(solver, pl) : pl.limiters
+    for lim in lims
+        # A lease an exception left held in an earlier `run!` ends here.
+        release_buffers!(lim)
+        _take_limiter_bounds!(lim, pl)
+    end
+    return _has_limiter_bounds(pl)
+end
+
+_has_limiter_bounds(pl::PatchLimiters) = pl.eps_rho > 0 && pl.eps_e > 0
+
+# The bounds on one patch's limiter, which acts where there are bounds.
+function _take_limiter_bounds!(lim::PositivityLimiter, pl::PatchLimiters)
+    T = eltype(lim.eps_rho)
+    lim.active = _has_limiter_bounds(pl)
+    lim.eps_rho = T(pl.eps_rho)
+    lim.eps_e = T(pl.eps_e)
+    return lim
+end
+
+# No bounds: for a state that is not the one they were taken from.
+function _forget_limiter_bounds!(solver)
+    pl = getfield(solver, :positivity)
+    pl === nothing || (pl.eps_rho = pl.eps_e = 0.0)
+    return solver
 end
 
 # The limiters of the patches this rank holds now, built for a patch that has
@@ -63,17 +94,12 @@ end
 function _rebuild_limiters!(solver, pl::PatchLimiters)
     patches = getfield(solver, :patches)
     held = IdDict{Any,Any}(zip(pl.patches, pl.limiters))
-    template = isempty(pl.limiters) ? nothing : first(pl.limiters)
     limiters = PositivityLimiter[]
     for p in patches
         lim = pop!(held, p, nothing)
         if lim === nothing
             lim = PositivityLimiter(PatchSolver(solver, p); separate=pl.separate)
-            if template !== nothing
-                lim.eps_rho = template.eps_rho
-                lim.eps_e = template.eps_e
-                lim.active = template.active
-            end
+            _take_limiter_bounds!(lim, pl)
         end
         push!(limiters, lim)
     end
@@ -87,7 +113,7 @@ end
 
 # This rank's minimum ρ over the interior points where it is positive, and of
 # ρe where both are. A state in device storage is copied to the host for the
-# sweep, once per `run!`.
+# sweep, once per set of bounds.
 _limiter_minima(solver, Q) =
     _device_path(Q) ?
     _limiter_minima_host(solver, ConservedState(_host_copy(parent(Q)))) :
@@ -116,27 +142,21 @@ function _limiter_minima_host(solver, Q)
     return ρmin, emin
 end
 
-# The run's ε on every limiter of `lims` from this rank's minima, reduced over
-# the solver's communicator.
-function _set_limiter_bounds!(lims, solver, minima)
+# The run's ε from this rank's minima, reduced over the solver's communicator;
+# none where a minimum is not finite, for want of a point to take it from.
+function _set_limiter_bounds!(pl::PatchLimiters, solver, minima)
     red = MPI.Allreduce([minima[1], minima[2]], min, solver.comm)
-    active = isfinite(red[1]) && isfinite(red[2])
-    for lim in lims
-        T = eltype(lim.eps_rho)
-        # A lease an exception left held in an earlier `run!` ends here.
-        release_buffers!(lim)
-        lim.active = active
-        if active
-            lim.eps_rho = T(LIMITER_FRACTION * red[1])
-            lim.eps_e = T(LIMITER_FRACTION * red[2])
-        end
+    if isfinite(red[1]) && isfinite(red[2])
+        pl.eps_rho = LIMITER_FRACTION * red[1]
+        pl.eps_e = LIMITER_FRACTION * red[2]
+        return pl
     end
-    if !active && MPI.Comm_rank(solver.comm) == 0
+    pl.eps_rho = pl.eps_e = 0.0
+    MPI.Comm_rank(solver.comm) == 0 &&
         @warn "run!: the positivity limiter is inactive in this run. No point " *
               "of the state entering it has a positive density and internal " *
               "energy, so there is no bound to scale."
-    end
-    return active
+    return pl
 end
 
 """
