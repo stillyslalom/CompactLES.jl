@@ -269,7 +269,7 @@ using HDF5
     @test c8.step == 17
     if rank == 0
         h5open(stem * ".h5", "r") do file
-            @test read(file["meta/format"]) == 7
+            @test read(file["meta/format"]) == 8
             @test !haskey(file, "meta/switched")
             digests = String.(read(file["config/digests"]))
             @test startswith(digests[1], "thermodynamics fnv1a64 ")
@@ -284,7 +284,7 @@ using HDF5
         cp(stem * ".h5", other_stem * ".h5")
         h5open(other_stem * ".h5", "r+") do file
             delete_object(file, "meta/format")
-            file["meta/format"] = 6
+            file["meta/format"] = 7
         end
     end
     MPI.Barrier(comm)
@@ -753,7 +753,7 @@ end
         Numerics(n_global=(101, 1, 1), cfl=0.4, control=StepControl(validity=:permissive),
                  execution=Execution(comm=c),
                  amr=AMR(initial=BlockRegion((60, 0, 0), (21, 1, 1)), regrid_interval=0)))
-    record(s) = [(h.lines, h.values) for h in s.reflux.held]
+    record(s) = [(copy(h.lines), copy(h.values)) for h in s.reflux.held]
     # Mass and energy, the held part included, and the time.
     totals(s, q) = (b = CL._conserved_budget(s, q);
                     [b.total_mass + b.held[1], b.total_energy + b.held[end], s.t])
