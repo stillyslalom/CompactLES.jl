@@ -640,10 +640,10 @@ promotion.
   drift on a planar shock crossing. Held on the line until the gate next
   flags it, it would make such a crossing exact, provided the moving
   converging shock keeps the fine grid's disturbance ahead of its front. On
-  the radial Noh crossing a second piece of the drift lies in the filter
-  passes under the parent's derivative mask, partly cancels the gate's
-  share, and is not reached by this change; the level rows' mass guards stay
-  as they are until it is tried.
+  the radial Noh crossing a second piece of the drift survives the correction
+  of every line, partly cancels the gate's share under the parent's
+  derivative mask, and is not reached by this change; the level rows' mass
+  guards stay as they are until it is tried.
   Open as well: a deposit that keeps composition on its line. The correction
   is averaged over each connected run of flagged lines, which mixes
   composition and tangential velocity along a face that a strong shock

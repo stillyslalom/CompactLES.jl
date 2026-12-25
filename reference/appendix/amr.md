@@ -194,22 +194,25 @@ order ([bench/archive/reflux.jl](#bencharchiverefluxjl-the-conservative-coarse-f
 
 ### bench/archive/reflux.jl: the conservative coarse-fine coupling
 
-`julia --project=. -t 4 bench/archive/reflux.jl`, serial, Float64, C6 and the default
-filter; the cases are described in the script's header. The uncorrected rows
-ran with the correction off (`conservative = false`).
+`julia --project=. -t 1 bench/archive/reflux.jl`, serial, Float64, C6 and the default
+filter, Julia 1.13.4; the cases are described in the script's header. It prints the tables
+of the Sod tube, the entropy wave and the Noh crossing. The uncorrected rows ran with the
+correction off (`conservative = false`), the gated ones with the default, and the rows
+with every line corrected under a gate the script puts in place of the source's. A paragraph
+on another source names it.
 
 **Sod.** Across a shock that crosses both faces of the box, the correction
-reduces the composite mass and energy change by about three to four orders
-of magnitude, under either stepping and with the parent mask off or on. The
+reduces the composite mass and energy change by two to three orders of
+magnitude, under either stepping and with the parent's derivative mask off or on. The
 box is over [0.6, 0.8]. The table gives the relative change at t = 0.2 in
 the conserved quadrature (`_conserved_budget`):
 
-| stepping | parent mask | uncorrected mass | corrected mass | uncorrected energy | corrected energy |
-|---|---|---|---|---|---|
-| global | off | +8.51e-5 | +6.65e-8 | +6.46e-5 | +3.90e-8 |
-| global | on | −5.23e-4 | −8.93e-7 | −7.71e-4 | −6.38e-7 |
-| subcycled | off | +9.12e-5 | +3.10e-8 | +4.72e-5 | +5.90e-8 |
-| subcycled | on | −7.48e-4 | +3.72e-8 | −1.05e-3 | +6.58e-8 |
+| stepping | parent mask | mass, uncorrected | mass, gated | mass, every line | energy, uncorrected | energy, gated | energy, every line |
+|---|---|---|---|---|---|---|---|
+| global | off | −6.77e-5 | +1.03e-7 | −7.2e-11 | −1.12e-4 | −1.55e-7 | −1.3e-10 |
+| global | on | −1.27e-4 | −1.23e-6 | −7.3e-11 | −1.46e-4 | −1.55e-6 | −1.3e-10 |
+| subcycled | off | −1.10e-4 | +4.79e-7 | +3.6e-10 | −1.87e-4 | −6.43e-8 | +3.4e-10 |
+| subcycled | on | −3.68e-4 | −8.83e-7 | +3.6e-10 | −4.71e-4 | −8.83e-7 | +3.3e-10 |
 
 **Entropy wave.** A correction applied on every line costs a smooth
 two-dimensional interface its order, and the gate keeps it off smooth data.
@@ -217,8 +220,8 @@ Largest density error over the level's nodes at t = 0.3:
 
 | coupling | N = 24 | N = 48 | N = 96 | orders |
 |---|---|---|---|---|
-| uncorrected | 1.929e-8 | 3.006e-10 | 4.915e-12 | 6.00, 5.93 |
-| gated (default) | 1.929e-8 | 3.006e-10 | 4.915e-12 | 6.00, 5.93 |
+| uncorrected | 1.929e-8 | 3.006e-10 | 4.921e-12 | 6.00, 5.93 |
+| gated (default) | 1.929e-8 | 3.006e-10 | 4.921e-12 | 6.00, 5.93 |
 | every line corrected | 7.642e-4 | 2.129e-4 | 1.245e-4 | 1.84, 0.77 |
 
 The gate never fires on the wave, and the gated rows are the uncorrected ones
@@ -229,30 +232,35 @@ is no tangential quadrature, the ungated correction keeps the interface's
 order; without Ω, the correction of the box rule beside the face, it lowers
 it to 2.
 
-**Noh crossing.** When a shock leaves the tile, the correction holds the
-composite mass to the uniform run's own drift, where the uncorrected coupling
-loses about a thousandth of it. The tile over 43 root nodes passes its shock
-out near t = 0.5. The table gives the mass pieces of the budget ledger over
-the run to t = 0.6, and the composite mass less the inflow through the outer
-boundary, as fractions of the final mass:
+**Noh crossing.** When a shock leaves the tile, the uncorrected coupling loses
+about two thousandths of the composite mass, and the correction brings the
+loss down by about two orders of magnitude, though not to the uniform run's
+own drift. The tile over 43 root nodes passes its shock out near t = 0.5. The
+table gives the mass pieces of the budget ledger over the run to t = 0.6, and
+the composite mass less the inflow through the outer boundary, as fractions of
+the final mass. The inflow is 0.780000 in every row:
 
-| coupling | right-hand sides | filter | correction | inflow | composite less inflow |
+| parent mask | coupling | right-hand sides | filter | correction | composite less inflow |
 |---|---|---|---|---|---|
-| uncorrected | 0.778337 | +1.51e-4 | 0 | 0.780000 | −1.18e-3 |
-| corrected | 0.776899 | +1.13e-3 | +1.97e-3 | 0.780000 | −3.65e-7 |
+| off | uncorrected | 0.776773 | +8.85e-4 | 0 | −1.83e-3 |
+| off | gated | 0.773088 | +5.44e-3 | +1.44e-3 | −2.80e-5 |
+| off | every line | 0.773055 | +5.42e-3 | +1.49e-3 | −2.68e-5 |
+| on | uncorrected | 0.776750 | +1.01e-3 | 0 | −1.75e-3 |
+| on | gated (default) | 0.772500 | +5.99e-3 | +1.49e-3 | −1.73e-5 |
+| on | every line | 0.772312 | +5.87e-3 | +1.78e-3 | −3.17e-5 |
 
 The uniform run at the level's spacing drifts by −4.45e-7 against the exact
-mass. The crossing leaves a static density crater beside the face, ρ ≈ 8.9
-against a plateau near 15 on the child, three child nodes wide, which is
-present uncorrected as well. On data that rough Ω is not small, and the
-cells alone misread the corrected run's mass by its share; the conserved
+mass. The crossing leaves a standing oscillation of the density about the
+face, a few child nodes long. On data that rough Ω is not small, and the cells
+alone misread the corrected run's mass by its share; the conserved
 quadrature, which `volume_integral` takes, reads the composite of the table
-above. Ω grows from t ≈ 0.45 as the shock reaches the face.
+above.
 
-| corrected run, of the final mass | t = 0.2 | t = 0.6 |
+| default mask | uncorrected | gated |
 |---|---|---|
-| Ω | −4e-7 | −3.96e-4 |
-| the cells alone | | +3.96e-4 |
+| ρ at the face at t = 0.6, against a plateau near 15 | 14.3 | 10.7 |
+| Ω of the final mass, t = 0.2 | | −4.4e-7 |
+| Ω of the final mass, t = 0.6 | | +2.56e-4 |
 
 **A moving converging shock.** A gate that tests the covered nodes corrects a
 moving shock's junction in nearly every step, and the correction lands in the
@@ -263,7 +271,11 @@ shock problem of `bench/archive/movinglevel.jl` (256 root nodes, a subcycled box
 placed by the density sensor four root nodes ahead of the shock) keeps the
 shock inside the box's inner face and within `GATE_REACH` of it. The moving
 shock column is the level's largest |ρ − 1| beyond 0.02 inside the front,
-with variants of the gate; the Sod and Noh columns summarize the tables above.
+with variants of the gate, and the other columns are the Sod tube and the Noh
+crossing under the same variants. The default's row is from the current source.
+The others were taken with variants that were not kept, on a source that did not
+yet drop the parent's sensors at its overwritten nodes (`MASK_CHILD_SENSORS`), so
+their uncorrected drifts differ from those of the tables above.
 
 | gate | mask | moving shock | Sod mass, largest | Noh composite less inflow |
 |---|---|---|---|---|
@@ -274,7 +286,7 @@ with variants of the gate; the Sod and Noh columns summarize the tables above.
 | the same | on | 3.56e-3 | 8.9e-7 | |
 | covered nodes only | on | 3.56e-3 | | |
 | uncovered nodes only | off | 2.61e-2 | 2.1e-6 | +4.92e-6 |
-| uncovered nodes only (default) | on | 3.11e-4 | 1.2e-6 | −1.72e-5 |
+| uncovered nodes only (default) | on | 3.11e-4 | 1.2e-6 | −1.73e-5 |
 | either side within 2 nodes | on | 4.80e-3 | | |
 | either side, correction on the face node | on | 3.00e-3 | | |
 
@@ -282,43 +294,30 @@ Tested either side of the face, the gate fires on the restricted shock the
 covered nodes hold. Testing only the uncovered nodes, the default, brings
 the masked level to 1.07 times the fine grid's, where testing either side
 leaves it at 12, and loosens the Sod and Noh conservation
-by one to two orders, still two orders below the uncorrected coupling's.
-The default's row was re-measured with the parent's sensors dropped at its
-overwritten nodes (`MASK_CHILD_SENSORS`); the other rows predate that mask.
+by one to two orders, still about two orders below the uncorrected coupling's.
 
 **Where the default's drift comes from.** With every line corrected in every
-step the Sod tube conserves mass to the unrefined run's round-off with the mask
-off or on. The default's drift there is the
-mismatch of the steps the gate leaves uncorrected, which the registers
-discard, and the mask makes the uncorrected mismatch about six times larger.
-The Noh crossing without the mask behaves the same way. With the mask a
-remainder survives the correction of every line, opposite in sign to the
-gate's share, so the default's composite on the crossing is the sum of two
-pieces that partly cancel. The right-hand side's change less its registered
-face fluxes is the same with the mask off and on, which places the remainder
-in the filter passes. Planar Noh crossings, with the level at the wall and
-off it, show no such remainder: there the mask moves the filter and
-correction pieces together by about 1e-7. The table gives the composite mass
-change of the two-level tube of `test/level_tests.jl` at t = 0.2, and of the
-Noh crossing less its inflow as a fraction of the exact mass, from the budget
-ledger (a scratch driver, not kept; `b920d02`, Julia 1.13.3).
+step the Sod tube conserves mass to round-off with the mask off or on. The
+default's drift there is therefore the mismatch of the steps the gate leaves
+uncorrected, which the registers discard. On the Noh crossing correcting every
+line does not lower the drift: a remainder survives it with the mask off or on.
+Under the mask the gate's share has the opposite sign, so the default's
+composite is the sum of two pieces that partly cancel.
 
-| case | mask | uncorrected | gated (default) | every line corrected |
-|---|---|---|---|---|
-| Sod tube | off | +8.52e-5 | +2.09e-6 | −4.9e-11 |
-| Sod tube | on | −5.23e-4 | −6.98e-6 | −1.0e-10 |
-| Noh crossing | off | −1.18e-3 | +4.92e-6 | −2.5e-7 |
-| Noh crossing | on | −1.72e-3 | +8.38e-6 | −7.37e-6 |
-| unrefined tube | | −5.5e-11 | | |
-| uniform Noh at the level's spacing | | −4.45e-7 | | |
+A budget ledger at `b920d02`, before the parent's sensors were dropped at its
+overwritten nodes, placed that remainder in the filter passes, since the
+right-hand side's change less its registered face fluxes was the same with the
+mask off and on. Planar Noh crossings, with the level at the wall and off it,
+showed none: there the mask moved the filter and correction pieces together by
+about 1e-7. Neither reading has been repeated on the current source.
 
 **Rejected placements.** A correction added to the parent's face node, which
 the shell copies to the child, fed back through the child's next step and
 grew without bound in the cold radial inflow; the node one out from the face
 does not. A gate window over the whole box flagged the pre-shock flow, whose
 density ρ = 1 + t/r varies steeply near the axis, and the correction it
-applied there polluted the inflow; the window of `GATE_REACH` = 8 parent
-nodes either side of the face does not reach it. Without the positivity
+applied there polluted the inflow; a window of `GATE_REACH` = 8 parent
+nodes from the face does not reach it. Without the positivity
 guard the Noh crossing reached a negative density at t = 0.459, and without
 the filter passes' junction fluxes in the register the corrected composite
 gained 4.9e-3 of its mass.
@@ -2091,12 +2090,12 @@ falls to within 1.5% of the battery's uniform cylindrical row at the root's
 resolution, and at the plane by 1.2%. Under the global step the conservative
 coupling
 ([bench/archive/reflux.jl](#bencharchiverefluxjl-the-conservative-coarse-fine-coupling))
-leaves the axis crossing's plateau where the uncorrected run puts it:
+moves the axis crossing's plateau by under one per cent:
 
 | axis crossing, global step | mass drift in the conserved quadrature | plateau |
 |---|---|---|
-| conservative coupling | −3.6e-7 | 14.906 |
-| uncorrected | | 14.912 |
+| conservative coupling | −1.73e-5 | 14.980 |
+| uncorrected | −1.75e-3 | 14.859 |
 
 No axis runaway appears under αf = 0.47 at the level's spacing, 767 radial
 nodes.
