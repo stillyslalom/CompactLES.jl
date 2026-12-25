@@ -64,7 +64,7 @@ dimension, `interval`, `threshold` and `buffer` for provenance and the tile
 check; `last_step`, `checks`, the per-tile `created` record aligned with the
 levels' regions in level order, `streak`, `imbalance` and `edges`, each
 refined level's lattice edges, restored onto the `RegridSpec`), and `held`, the
-corrections held back under each parent level ([`HeldCorrections`](@ref)).
+corrections held back under each parent level (`HeldCorrections`).
 `tile` is −1 along every dimension when the writing run had no `RegridSpec`, and
 `edges` is then empty. Built by
 [`hierarchy_record`](@ref) and consumed by [`restore_hierarchy!`](@ref).
