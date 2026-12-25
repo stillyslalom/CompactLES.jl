@@ -53,7 +53,33 @@
 # one step size, which the nonlinear sensors amplify over the run. The
 # checkpoint carries the four arrays beside Q, written only when the
 # artificial properties are enabled (they are zero from allocation
-# otherwise), with the field count recorded and checked. The sensor tag
+# otherwise), with the field count recorded and checked.
+#
+# Four more parts of a run hold something over steps, and the header or the
+# hierarchy record carries each of them:
+#
+#   The positivity limiter's bounds are a fraction of the initial state's
+#   minima (`_positivity_bounds!`), which the restarted state no longer shows.
+#
+#   The implicit step limits the next step by its error estimate (`dt_limit`)
+#   and every later one after a rollback (`dt_cap`).
+#
+#   The part of a coarse-fine correction the positivity guard held back
+#   (reflux.jl) is owed to the state. Its lines are named by grid nodes, so
+#   the record places it on any rank count.
+#
+#   A source may keep something of its own (`_source_state`), as the ablation
+#   drive keeps the front that places its refinement band.
+#
+# The bounds and limits are stored in Float64, which every element type of the
+# solver converts to and from exactly. A solver that does not use one (the next
+# phase of phases.jl, or a load that allows the difference) leaves it.
+#
+# The tallies of a run (the failsafe's, the held and dropped corrections, the
+# implicit solver's iteration counts, the wall clock) enter no step and are not
+# recorded.
+#
+# The sensor tag
 # criterion needs nothing carried: a regrid check computes the coefficients
 # and the primitives it reads from the state (`_tag_coefficients!`), and
 # every other criterion reads Q.
@@ -70,7 +96,7 @@
 # only its own.
 
 const CKPT_MAGIC = 0x434c4553_52434b50      # "CLESRCKP"
-const CKPT_VERSION = 7
+const CKPT_VERSION = 8
 
 _ckpt_name(prefix::AbstractString, rank::Int) =
     string(prefix, ".r", lpad(rank, 4, '0'), ".ckpt")
@@ -396,13 +422,16 @@ The configuration record of `solver`, identical on every rank. Groups:
 - `layout`: the equation set, the precision, the metric, `n_global` and the
   stretch mappings.
 - `numerics`: the derivative and filter schemes, the filter cadence and
-  relaxation, the artificial-property parameters, `polar_truncation` when it
-  is on, and on a refined solver
+  relaxation, the artificial-property parameters, `polar_truncation`,
+  `positivity_limiter` and the settings of `implicit` when each is on, and on a
+  refined solver
   `interface_rhs`, `interface_flux`, `interface_divergence`,
   `interface_conservative` when it is off,
-  `level_interpolation_order`, `level_restriction` and `subcycle`, and
-  `max_levels` when more than one refined level regrids.
-- `transport`, `boundaries` (each face of the root patch) and `sources`.
+  `level_interpolation_order`, `level_restriction` and `subcycle`,
+  `max_levels` when more than one refined level regrids, and each switch and
+  threshold of the parent-level masks (`CHILD_MASK_DEFAULTS`) that is changed.
+- `transport` (the model given to the solver, also under implicit conduction),
+  `boundaries` (each face of the root patch) and `sources`.
 
 Not entered: the CFL number and the step history (restored from the
 checkpoint), the [`StepControl`](@ref), the backend, the process grid, the
@@ -433,10 +462,14 @@ function configuration_record(solver::Solver)
     _record!(rec, g, "filter_cfl", solver.filter_cfl)
     _record!(rec, g, "filter_weighting", solver.filter_weighting)
     _record!(rec, g, "art", solver.art)
-    # Entered only when on, so a record written before the entry existed
-    # matches a solver that leaves the truncation off.
+    # The options that are off by default are entered only when on, so that the
+    # record of a default solver does not grow with each of them.
     kappa = getfield(solver, :truncation).kappa
     kappa > 0 && _record!(rec, g, "polar_truncation", kappa)
+    getfield(solver, :positivity) === nothing ||
+        _record!(rec, g, "positivity_limiter", true)
+    implicit = getfield(solver, :implicit)
+    implicit === nothing || _record!(rec, g, "implicit", implicit.settings)
     if nlevels(solver) > 1
         _record!(rec, g, "interface_rhs", schemes.interface_rhs)
         _record!(rec, g, "interface_flux", getfield(solver, :interface_flux))
@@ -448,12 +481,18 @@ function configuration_record(solver::Solver)
                  schemes.level_interpolation_order)
         _record!(rec, g, "level_restriction", schemes.level_restriction)
         _record!(rec, g, "subcycle", getfield(solver, :subcycle))
+        # The parent-level masks (instrumentation.jl), entered where changed.
+        for (name, value) in pairs(_child_mask_settings())
+            value == CHILD_MASK_DEFAULTS[name] ||
+                _record!(rec, g, "child_mask.$name", value)
+        end
         # The depth of a hierarchy whose levels are all regridded; a static
         # hierarchy's depth is its layout, which the hierarchy record checks.
         getfield(solver, :regrid) !== nothing && nlevels(solver) > 2 &&
             _record!(rec, g, "max_levels", nlevels(solver))
     end
-    _record!(rec, "transport", "transport", solver.transport)
+    # The caller's model: the implicit conduction, entered above, wraps it.
+    _record!(rec, "transport", "transport", _given_transport(solver.transport))
     for d in 1:3, side in 1:2
         _record!(rec, "boundaries", "face[$d," * (side == 1 ? "lo" : "hi") * "]",
                  root.bcs[d][side])
@@ -461,6 +500,9 @@ function configuration_record(solver::Solver)
     _record!(rec, "sources", "sources", solver.sources)
     return rec
 end
+
+_given_transport(tr) = tr
+_given_transport(tr::WithoutConduction) = tr.transport
 
 # The entries of one group as (path, value) pairs, in record order.
 _group_entries(rec::ConfigurationRecord, group) =
@@ -648,27 +690,29 @@ artificial-property parameters, the refinement options, the transport model,
 the boundary conditions and the sources, entered by value.
 
 The run state is `t`, `step`, `cfl`, `dt_prev`, `rate_prev`,
-`filter_rate_prev`, and the artificial coefficient arrays μ*, β*, κ* and D*
-when the artificial properties are enabled. `cfl` is recorded because a
+`filter_rate_prev`, the artificial coefficient arrays μ*, β*, κ* and D* when the
+artificial properties are enabled, the bounds `Numerics(positivity_limiter =
+true)` took from the first [`run!`](@ref), the limits
+[`ImplicitConduction`](@ref) sets on the next steps, and the front an
+[`ablation_band`](@ref) follows. `cfl` is recorded because a
 [`StepControl`](@ref) retry lowers it, `dt_prev` / `rate_prev` /
 `filter_rate_prev` because the growth cap, the rate predictor and
 [`filter_weight`](@ref) read them, and the coefficients because
 [`max_rate`](@ref) sizes the next step from the ones the last right-hand side
 left behind. With them a restarted run on the same layout continues the
-uninterrupted one bit for bit, with these exceptions, whose state the file does
-not hold:
+uninterrupted one bit for bit, with these exceptions:
 
-- The part of a coarse–fine flux correction that the positivity guard of a
-  refined run held back for a later step, which arises when a strong shock
-  crosses a level's face. The restarted run drops it.
-- The bounds of `Numerics(positivity_limiter = true)`, which the restarted run
-  takes from the loaded state.
-- The limit [`ImplicitConduction`](@ref) sets on the next step, from its error
-  estimate or a stage that did not converge, and the cap a rollback leaves on
-  every later step. The restarted run may take a different first step, and
-  longer steps from then on if the run had rolled back.
-- The tag decision of a marginal node under a positive
-  `tag_sensor_threshold`, at the first regrid check.
+- The floors of `StepControl(floor_ratio = ...)`, which every call of `run!`
+  takes from the state it starts from. They differ from those of the
+  uninterrupted run when the minimum density or internal energy has changed
+  since its start, as they do in a second call of `run!`.
+- The savepoint of `StepControl(retries = ...)` and the reference of its
+  `dt_min_ratio`, which every call of `run!` takes anew as well. A failure
+  shortly after the restart returns to the loaded state and not to an earlier
+  one.
+- A decomposed run on tiled levels under `AMR(subdivide_lattice = true)` or
+  `rebalance > 0`, whose tile layout follows measured wall-clock times. It does
+  not repeat itself bit for bit without a restart either.
 
 Callback schedules and a [`FieldWriter`](@ref)'s frame index are the caller's
 responsibility: both live outside the solver, and nothing here records or
@@ -676,9 +720,11 @@ restores them. Give a restarted writer a `start_index` to continue the frame
 sequence without overwriting it.
 
 On a refined hierarchy the root's block is followed by the hierarchy record
-(the tile layout and stored ownership of every refined level, and the regrid
+(the tile layout and stored ownership of every refined level, the regrid
 state: the last check's step, the check count, each tile's creation check and
-the rebalance streak) and by this rank's block of every tile it holds, each
+the rebalance streak, and the part of a coarse–fine flux correction that the
+positivity guard held back for a later step, as a strong shock crossing a
+level's face causes) and by this rank's block of every tile it holds, each
 with the tile's level and index. The file is per rank, so
 [`load_checkpoint!`](@ref) restores it onto the rank count that wrote it and,
 with the stored ownership, onto the same decompositions;
@@ -691,9 +737,19 @@ function save_checkpoint(solver::Solver, Q::SimulationState, prefix::AbstractStr
         _check_hierarchy_layout(solver, "save_checkpoint")
         rec = hierarchy_record(solver)
     end
-    _commit_checkpoint(io -> _write_checkpoint(io, solver, Q, rec), prefix, solver.comm)
+    set_id = _draw_set_id(solver.comm)
+    _commit_checkpoint(io -> _write_checkpoint(io, solver, Q, rec, set_id), prefix,
+                       solver.comm)
     return prefix
 end
+
+# A number for one save, the same on every rank and shared by no other save: a
+# hash of the clocks and the process of rank 0. The step and the time do not tell
+# two saves of one step apart, as those before and after an edit of the state
+# are. It is not drawn from the random stream, which belongs to the caller.
+# Collective.
+_draw_set_id(comm::MPI.Comm) =
+    MPI.bcast(UInt64(hash((time_ns(), time(), getpid()))), comm; root=0)::UInt64
 
 # --- Committing a checkpoint set ---------------------------------------------
 #
@@ -845,13 +901,14 @@ end
 # or the buffer through which a phase change carries the run (phases.jl).
 # `rec` is `hierarchy_record(solver)`, formed by the caller since it is
 # collective, or `nothing` for a single-patch solver, whose image ends with
-# the root's block.
-function _write_checkpoint(io, solver::Solver, Q, rec)
+# the root's block. `set_id` is `_draw_set_id`'s, for the same reason, and 0 in an
+# image that is no part of a set.
+function _write_checkpoint(io, solver::Solver, Q, rec, set_id::UInt64=UInt64(0))
     states = _patch_states(Q)
     patches = getfield(solver, :patches)
     root = PatchSolver(solver, patches[1])
-    _write_ckpt_header(io, checkpoint_header(solver, root, states[1]; block=true,
-                                             n_art=false))
+    _write_ckpt_header(io, checkpoint_header(solver, root, states[1], set_id;
+                                             block=true, n_art=false))
     _write_ckpt_block(io, root, states[1])
     rec === nothing && return io
     ints, floats = _record_image(rec)
@@ -902,15 +959,20 @@ struct CheckpointHeader
     dt_prev::Float64
     rate_prev::Float64
     filter_rate_prev::NTuple{3,Float64}
+    limiter::NTuple{2,Float64}      # the run's bounds on ρ and ρe, 0 where unset
+    implicit::NTuple{2,Float64}     # dt_limit and dt_cap, Inf without the scheme
+    sources::Vector{Vector{Float64}}    # `_source_state` of each source
+    set_id::UInt64
 end
 
 # The header of `solver`, describing the state `Q` of the root patch `root`
 # (the solver's sole patch when it holds one). `block` and `n_art` select the
 # per-rank and the shared file's optional fields.
-function checkpoint_header(solver::Solver, root::PatchSolver, Q; block::Bool,
-                           n_art::Bool)
+function checkpoint_header(solver::Solver, root::PatchSolver, Q, set_id::UInt64;
+                           block::Bool, n_art::Bool)
     decomp = root.decomp
     eq = solver.equations
+    limiter, implicit = getfield(solver, :positivity), getfield(solver, :implicit)
     return CheckpointHeader(
         eq.n_cons, eq.n_species, nlevels(solver), Tuple(decomp.n_global),
         block ? (Tuple(decomp.n_local), Tuple(decomp.coords)) : nothing,
@@ -919,7 +981,11 @@ function checkpoint_header(solver::Solver, root::PatchSolver, Q; block::Bool,
         string(eltype(Q)), ntuple(d -> global_axis(root, d), 3),
         configuration_record(solver), Float64(solver.t), solver.step,
         Float64(solver.cfl), Float64(solver.dt_prev), Float64(solver.rate_prev),
-        ntuple(d -> Float64(solver.filter_rate_prev[d]), 3))
+        ntuple(d -> Float64(solver.filter_rate_prev[d]), 3),
+        limiter === nothing ? (0.0, 0.0) : (limiter.eps_rho, limiter.eps_e),
+        implicit === nothing ? (Inf, Inf) :
+                               (Float64(implicit.dt_limit), Float64(implicit.dt_cap)),
+        Vector{Float64}[_source_state(source) for source in solver.sources], set_id)
 end
 
 # The checks of a header read from `path` against the other ranks' headers and
@@ -937,15 +1003,19 @@ function _verify_header(h::CheckpointHeader, solver::Solver, root::PatchSolver, 
     return h
 end
 
-# Every file of a set records the same step and time. A set whose files do not
-# is a mixture of two saves, each file of which passes every other check.
+# Every file of a set records the same step, time and set id. A set whose files
+# do not is a mixture of two saves, each file of which passes every other check.
 # The time is compared by its bits, which are the same on every rank of a run
 # and which an integer reduction orders even for a NaN.
 function _check_one_set(h::CheckpointHeader, path::AbstractString, comm::MPI.Comm)
-    mine = Int64[h.step, reinterpret(Int64, h.t)]
+    mine = Int64[h.step, reinterpret(Int64, h.t), reinterpret(Int64, h.set_id)]
     low = MPI.Allreduce(mine, min, comm)
     high = MPI.Allreduce(mine, max, comm)
     low == high && return h
+    low[1:2] == high[1:2] &&
+        error("mixed checkpoint set: $path and the file another rank read both hold " *
+              "step $(h.step) at t = $(h.t) and carry different set ids, so the " *
+              "files were written by two saves of that step")
     error("mixed checkpoint set: $path holds step $(h.step) at t = $(h.t), and " *
           "another rank read another step or time (steps $(low[1]) to " *
           "$(high[1])), so the files were written by different saves")
@@ -1009,15 +1079,24 @@ function _check_header(h::CheckpointHeader, solver::Solver, root::PatchSolver, Q
 end
 
 # The run state a header carries, onto `solver`, after `_verify_header`: the
-# comparison precedes every write to the solver.
+# comparison precedes every write to the solver. The limiter's bounds and the
+# implicit step's limits go to a solver that has the scheme; without bounds in
+# the file the limiter takes its own from the state the next `run!` starts from.
+# The sources are matched by their place in the tuple, so a changed number of
+# them (a phase change, or a load that allows the difference) leaves them be.
 function _apply_run_state!(solver::Solver, h::CheckpointHeader)
-    solver.t = h.t
+    solver.t = solver.tstage = h.t
     solver.step = h.step
     solver.cfl = h.cfl
     solver.dt_prev = h.dt_prev
     solver.rate_prev = h.rate_prev
     solver.filter_rate_prev = ntuple(d -> oftype(solver.dt_prev, h.filter_rate_prev[d]),
                                      3)
+    limiter, implicit = getfield(solver, :positivity), getfield(solver, :implicit)
+    limiter === nothing || ((limiter.eps_rho, limiter.eps_e) = h.limiter)
+    implicit === nothing || ((implicit.dt_limit, implicit.dt_cap) = h.implicit)
+    length(h.sources) == length(solver.sources) &&
+        foreach(_restore_source_state!, solver.sources, h.sources)
     return solver
 end
 
@@ -1043,7 +1122,13 @@ function _write_ckpt_header(io, h::CheckpointHeader)
     write(io, h.cfl)
     write(io, h.dt_prev)
     write(io, h.rate_prev)
-    write(io, Float64[h.filter_rate_prev...])
+    write(io, Float64[h.filter_rate_prev..., h.limiter..., h.implicit...])
+    write(io, Int64(length(h.sources)))
+    for values in h.sources
+        write(io, Int64(length(values)))
+        write(io, values)
+    end
+    write(io, h.set_id)
     return io
 end
 
@@ -1067,10 +1152,15 @@ function _read_ckpt_header(io, path::AbstractString)
     t = read(io, Float64)
     step = Int(read(io, Int64))
     cfl, dt_prev, rate_prev = read(io, Float64), read(io, Float64), read(io, Float64)
-    filter_rate_prev = ntuple(_ -> read(io, Float64), 3)
+    floats(n) = ntuple(_ -> read(io, Float64), n)
+    filter_rate_prev, limiter, implicit = floats(3), floats(2), floats(2)
+    sources = [read!(io, Vector{Float64}(undef, _read_count(io)))
+               for _ in 1:_read_count(io)]
+    set_id = read(io, UInt64)
     return CheckpointHeader(n_cons, n_species, n_levels, n_global, block, nothing,
                             names, metric, eos, eltype, axes, configuration, t, step,
-                            cfl, dt_prev, rate_prev, filter_rate_prev)
+                            cfl, dt_prev, rate_prev, filter_rate_prev, limiter,
+                            implicit, sources, set_id)
 end
 
 # One patch's interior block of `Q`, then its artificial coefficient block
@@ -1094,9 +1184,10 @@ Restore the interior of `Q` and the solver's run state from `prefix.rNNNN.ckpt`,
 and return `Q`. Collective: a commit that [`save_checkpoint`](@ref) left
 unfinished is completed first, which requires the rank count that wrote it.
 A file that is missing, truncated or damaged on any rank throws on every rank
-with the file's name and the cause, and so do files that do not all record the
-same step and time. A load that throws may have changed the state and the run
-state; load a complete set, or build the solver again, before continuing.
+with the file's name and the cause, and so do files that were not all written
+by one save, even by two saves of the same step. A load that throws may have
+changed the state and the run state; load a complete set, or build the solver
+again, before continuing.
 Halos are left untouched. Every field of the header
 [`save_checkpoint`](@ref) records is compared against `solver` and any mismatch
 throws, so a checkpoint restores only onto the decomposition that wrote it and
@@ -1109,7 +1200,8 @@ The configuration record is compared entry by entry. A difference in the
 thermodynamics (the EOS type and constants, its model assumptions, the species
 order) or the layout (the equation set, precision, metric, grid extent) always
 throws. A difference in the `:numerics` (schemes, filter settings,
-artificial-property parameters, refinement options), `:transport`,
+artificial-property parameters, refinement options, the positivity limiter, the
+settings of [`ImplicitConduction`](@ref)), `:transport`,
 `:boundaries` or `:sources` throws unless `allow` names that group, as in
 `allow = (:numerics,)`; the load then proceeds and rank 0 logs the
 difference. Functions, such as a boundary target or a stretch mapping, are
@@ -1117,8 +1209,9 @@ recorded as `function` and not compared. The CFL number, the
 [`StepControl`](@ref), the backend and the process grid are not compared.
 
 The run state restored is `t`, `step`, `cfl`, `dt_prev`, `rate_prev`,
-`filter_rate_prev`, and the artificial coefficient arrays when the artificial
-properties are enabled; a file whose coefficient record disagrees with the
+`filter_rate_prev`, the artificial coefficient arrays when the artificial
+properties are enabled, and the bounds, limits and held-back corrections that
+[`save_checkpoint`](@ref) lists; a file whose coefficient record disagrees with the
 solver's `art.enabled` is rejected. The primitive fields are refreshed from
 the restored state before returning, so a callback may read them. Callback
 schedules and a [`FieldWriter`](@ref)'s frame index are not recorded and
@@ -1139,7 +1232,8 @@ is rebuilt from the recorded tile layout with the recorded ownership when it
 differs from the solver's, so the solver may be built with any initial
 `refine` region, and `Q.patches` is resized in place to match
 `solver.patches` (build a [`Workspace`](@ref) after this call, not before).
-The `RegridSpec` takes the recorded regrid state. Every tile block is then
+The `RegridSpec` takes the recorded regrid state, and the solver the corrections
+held back at the coarse–fine faces. Every tile block is then
 read into the patch that holds it, the refined tiles' ghost rings are rebuilt
 from the loaded interiors, and the primitives of every patch are refreshed.
 The tile edge must be the recorded one. A regridded hierarchy of more than two

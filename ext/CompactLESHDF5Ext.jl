@@ -12,6 +12,7 @@ using CompactLES: ensure_output_dir, _reduced_step, _sync_file, _with_every_rank
 using CompactLES: n_art_fields, art_block, set_art_block!, nlevels
 using CompactLES: refresh_primitives!
 using CompactLES: HierarchyRecord, LevelRecord, hierarchy_record, restore_hierarchy!
+using CompactLES: HeldCorrections, HeldLine, _draw_set_id
 using CompactLES: ConfigurationRecord, configuration_digests
 using CompactLES: ConservedState, SimulationState, sole_state
 using MPI
@@ -21,7 +22,7 @@ has_parallel() = HDF5.has_parallel()
 
 # The checkpoint format, written under `meta/format`. The reader accepts only
 # its own format; the reasoning is at the top of `src/io/io.jl`.
-const CKPT_FORMAT = 7
+const CKPT_FORMAT = 8
 
 # --- Opening a shared file --------------------------------------------------
 #
@@ -238,9 +239,10 @@ function CompactLES.save_checkpoint_hdf5(solver::Solver, state::SimulationState,
     rank = MPI.Comm_rank(comm)
     path = string(prefix, ".h5")
     ensure_output_dir(prefix, comm)
+    set_id = _draw_set_id(comm)
     with_shared_file(string(path, ".tmp"), "w", comm) do file
         (has_parallel() || rank == 0) &&
-            _write_ckpt_meta!(file, solver, sole_patch(solver), Q, rank)
+            _write_ckpt_meta!(file, solver, sole_patch(solver), Q, rank, set_id)
         _write_state!(file, "state", solver, Q, solver.decomp.n_global, comm,
                       solver.equations.n_cons, n_art_fields(solver), eltype(Q))
     end
@@ -288,9 +290,10 @@ function _save_hierarchy_hdf5(solver::Solver, states, prefix::AbstractString)
     T = eltype(states[1])
     path = string(prefix, ".h5")
     ensure_output_dir(prefix, comm)
+    set_id = _draw_set_id(comm)
     with_shared_file(string(path, ".tmp"), "w", comm) do file
         if has_parallel() || rank == 0
-            _write_ckpt_meta!(file, solver, root, states[1], rank)
+            _write_ckpt_meta!(file, solver, root, states[1], rank, set_id)
             _write_record!(file, rec, rank)
         end
         _write_state!(file, "state", root, states[1], root.decomp.n_global, comm,
@@ -312,8 +315,8 @@ end
 # per-rank file's fields but the decomposition, and the coefficient field
 # count, which the blocks of every patch share; the reasoning per field is at
 # the top of src/io/io.jl.
-function _write_ckpt_meta!(file, solver::Solver, root, Q, rank::Int)
-    h = checkpoint_header(solver, root, Q; block=false, n_art=true)
+function _write_ckpt_meta!(file, solver::Solver, root, Q, rank::Int, set_id::UInt64)
+    h = checkpoint_header(solver, root, Q, set_id; block=false, n_art=true)
     g = create_group(file, "meta")
     write_meta!(g, "format", CKPT_FORMAT, rank)
     write_meta!(g, "t", h.t, rank)
@@ -327,13 +330,22 @@ function _write_ckpt_meta!(file, solver::Solver, root, Q, rank::Int)
     write_strings!(g, "metric", [h.metric], rank)
     write_strings!(g, "eos", [h.eos], rank)
     write_strings!(g, "eltype", [h.eltype], rank)
+    # The set id tells two saves of one step apart where the ranks read two
+    # copies of the file, as from a disk of their own.
+    write_meta!(g, "set_id", h.set_id, rank)
     # The mutable run state, for the reasons src/io/io.jl gives: a retry
-    # lowers `cfl`, and the growth cap and `filter_weight` read `dt_prev`
-    # and `rate_prev`.
+    # lowers `cfl`, the growth cap and `filter_weight` read `dt_prev` and
+    # `rate_prev`, the limiter keeps its bounds, and the implicit step its limits.
     write_meta!(g, "cfl", h.cfl, rank)
     write_meta!(g, "dt_prev", h.dt_prev, rank)
     write_meta!(g, "rate_prev", h.rate_prev, rank)
     write_meta!(g, "filter_rate_prev", Float64[h.filter_rate_prev...], rank)
+    write_meta!(g, "limiter_bounds", Float64[h.limiter...], rank)
+    write_meta!(g, "implicit_limits", Float64[h.implicit...], rank)
+    for (k, values) in enumerate(h.sources)
+        isempty(values) || write_meta!(g, "source$k", values, rank)
+    end
+    write_meta!(g, "n_sources", Int64(length(h.sources)), rank)
     cg = create_group(file, "grid")
     for d in 1:3
         write_meta!(cg, "xyz"[d:d], h.axes[d], rank)
@@ -399,7 +411,9 @@ end
 
 # The hierarchy record as named datasets: per level a 6 x n table of tile
 # regions (offset, extent) and a 2 x n table of owner ranges, then the
-# regrid state. Readable with h5dump, unlike the per-rank checkpoint's flat
+# regrid state, then per parent level with a held-back correction a 6 x n table
+# of its lines (dimension, side, node, place) and an n_cons x n table of what
+# each holds. Readable with h5dump, unlike the per-rank checkpoint's flat
 # image of the same record.
 function _write_record!(file, rec::HierarchyRecord, rank::Int)
     g = create_group(file, "hierarchy")
@@ -418,8 +432,7 @@ function _write_record!(file, rec::HierarchyRecord, rank::Int)
         write_meta!(lg, "owners", owners, rank)
     end
     rg = create_group(g, "regrid")
-    write_meta!(rg, "tile", Int64(rec.tile[1]), rank)
-    write_meta!(rg, "tile_edges", Int64[rec.tile...], rank)
+    write_meta!(rg, "tile", Int64[rec.tile...], rank)
     isempty(rec.edges) ||
         write_meta!(rg, "level_edges",
                     reshape(Int64[v for e in rec.edges for v in e], 3, length(rec.edges)),
@@ -432,6 +445,16 @@ function _write_record!(file, rec::HierarchyRecord, rank::Int)
     write_meta!(rg, "streak", Int64(rec.streak), rank)
     write_meta!(rg, "imbalance", Float64(rec.imbalance), rank)
     isempty(rec.created) || write_meta!(rg, "created", Int64[rec.created...], rank)
+    hg = create_group(g, "held")
+    write_meta!(hg, "n_cons", Int64[h.n_cons for h in rec.held], rank)
+    for (ℓ, h) in enumerate(rec.held)
+        isempty(h) && continue
+        lg = create_group(hg, "level$ℓ")
+        n = length(h.lines)
+        write_meta!(lg, "lines", reshape(Int64[v for line in h.lines for v in line], 6, n),
+                    rank)
+        write_meta!(lg, "values", reshape(h.values, h.n_cons, n), rank)
+    end
     return file
 end
 
@@ -452,18 +475,21 @@ function _read_record(file)
     end
     rg = g["regrid"]
     created = haskey(rg, "created") ? Int.(read(rg["created"])) : Int[]
-    # A file written before the per-dimension edges holds one edge, taken
-    # along every dimension, and its levels lie on that lattice.
-    t = Int(read(rg["tile"]))
-    tile = haskey(rg, "tile_edges") ? Tuple(Int.(read(rg["tile_edges"]))) : (t, t, t)
-    E = haskey(rg, "level_edges") ? read(rg["level_edges"]) : nothing
-    edges = E === nothing ? fill(tile, length(levels)) :
-            [(Int(E[1, k]), Int(E[2, k]), Int(E[3, k])) for k in axes(E, 2)]
-    return HierarchyRecord(Int(read(g["np"])), levels, tile,
+    E = haskey(rg, "level_edges") ? read(rg["level_edges"]) : zeros(Int64, 3, 0)
+    edges = [(Int(E[1, k]), Int(E[2, k]), Int(E[3, k])) for k in axes(E, 2)]
+    hg = g["held"]
+    held = map(enumerate(read(hg["n_cons"]))) do (ℓ, n_cons)
+        haskey(hg, "level$ℓ") || return HeldCorrections(Int(n_cons))
+        L = read(hg["level$ℓ/lines"])
+        HeldCorrections(Int(n_cons),
+                        HeldLine[ntuple(m -> Int(L[m, k]), 6) for k in axes(L, 2)],
+                        vec(Float64.(read(hg["level$ℓ/values"]))))
+    end
+    return HierarchyRecord(Int(read(g["np"])), levels, Tuple(Int.(read(rg["tile"]))),
                            Int(read(rg["interval"])), Float64(read(rg["threshold"])),
                            Int(read(rg["buffer"])), Int(read(rg["last_step"])),
                            Int(read(rg["checks"])), created, Int(read(rg["streak"])),
-                           Float64(read(rg["imbalance"])), edges)
+                           Float64(read(rg["imbalance"])), edges, held)
 end
 
 # Read is not a write, so every rank opens the file for itself, also under a
@@ -536,7 +562,9 @@ function _read_ckpt_header(file, path::AbstractString)
         error("checkpoint format mismatch in $path: file is format $fmt, " *
               "and this build reads and writes format $CKPT_FORMAT")
     meta(name) = read(file["meta/" * name])
-    fr = meta("filter_rate_prev")
+    floats(name, n) = (v = meta(name); ntuple(d -> Float64(v[d]), n))
+    sources = [haskey(file["meta"], "source$k") ? Float64.(meta("source$k")) : Float64[]
+               for k in 1:Int(meta("n_sources"))]
     return CheckpointHeader(Int(meta("n_cons")), Int(meta("n_species")),
                             Int(meta("n_levels")), Tuple(Int.(meta("n_global"))), nothing,
                             Int(meta("n_art")), String.(meta("component_names")),
@@ -546,7 +574,9 @@ function _read_ckpt_header(file, path::AbstractString)
                             _read_configuration(file), Float64(meta("t")),
                             Int(meta("step")), Float64(meta("cfl")),
                             Float64(meta("dt_prev")), Float64(meta("rate_prev")),
-                            ntuple(d -> Float64(fr[d]), 3))
+                            floats("filter_rate_prev", 3), floats("limiter_bounds", 2),
+                            floats("implicit_limits", 2), sources,
+                            UInt64(meta("set_id")))
 end
 
 # One patch's blocks under group `name`, as `_write_state!` laid them out.

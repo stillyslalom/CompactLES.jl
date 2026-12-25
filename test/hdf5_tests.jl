@@ -269,7 +269,7 @@ using HDF5
     @test c8.step == 17
     if rank == 0
         h5open(stem * ".h5", "r") do file
-            @test read(file["meta/format"]) == 7
+            @test read(file["meta/format"]) == 8
             @test !haskey(file, "meta/switched")
             digests = String.(read(file["config/digests"]))
             @test startswith(digests[1], "thermodynamics fnv1a64 ")
@@ -284,7 +284,7 @@ using HDF5
         cp(stem * ".h5", other_stem * ".h5")
         h5open(other_stem * ".h5", "r+") do file
             delete_object(file, "meta/format")
-            file["meta/format"] = 6
+            file["meta/format"] = 7
         end
     end
     MPI.Barrier(comm)
@@ -549,7 +549,7 @@ end
             @test size(R) == (6, length(regs))
             @test [BlockRegion(Tuple(Int.(R[1:3, k])), Tuple(Int.(R[4:6, k])))
                    for k in axes(R, 2)] == regs
-            @test read(file["hierarchy/regrid/tile"]) == 8
+            @test read(file["hierarchy/regrid/tile"]) == [8, 8, 8]
             @test read(file["hierarchy/regrid/checks"]) == checks
             @test size(file["levels/1/tiles/1/Q"]) == (25, 1, 1, 5)
             @test size(file["levels/1/tiles/1/art"]) == (25, 1, 1, 4)
@@ -694,6 +694,101 @@ end
     @test abs(sr.t - t_sub) < 1e-14
     @test abs(wave_error(sr, sr_states) - e_sub) < 1e-12
 
+    MPI.Barrier(comm)
+    rank == 0 && rm(dir; recursive=true)
+    MPI.Barrier(comm)
+end
+
+# What single options keep from step to step, beside the state every run has.
+@testset "HDF5 extension: the run state of the limiter and the implicit step" begin
+    comm = MPI.COMM_WORLD
+    rank = MPI.Comm_rank(comm)
+    per3h = ntuple(_ -> (PeriodicBC(), PeriodicBC()), 3)
+    mk(; kw...) = setup(
+        Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=per3h,
+                eos=IdealSpecies("gas"; gamma=1.4, R=1.0),
+                transport=ConstantTransport(mu0=1e-6),
+                ic=(x, y, z) -> Prim(u=(0, 0, 0), p=1.0, rho=1.0)),
+        Numerics(; n_global=(144, 1, 1), art=ArtificialProperties(enabled=false), kw...))
+    dir = rank == 0 ? mktempdir() : ""
+    dir = MPI.bcast(dir, comm; root=0)
+    interfaces = PatchInterfaces(flux=:closure)
+    s, Q = mk(positivity_limiter=true, patch_interfaces=interfaces)
+    s.positivity.eps_rho, s.positivity.eps_e = 0.01, 1 / 3
+    save_checkpoint_hdf5(s, Q, joinpath(dir, "limited"))
+    r, Qr = mk(positivity_limiter=true, patch_interfaces=interfaces)
+    load_checkpoint_hdf5!(r, Qr, joinpath(dir, "limited"))
+    @test (r.positivity.eps_rho, r.positivity.eps_e) == (0.01, 1 / 3)
+    off, Qoff = mk(patch_interfaces=interfaces)
+    @test_throws "positivity_limiter" load_checkpoint_hdf5!(off, Qoff,
+                                                            joinpath(dir, "limited"))
+    s, Q = mk(implicit=ImplicitConduction())
+    s.implicit.dt_limit = 1 / 3
+    save_checkpoint_hdf5(s, Q, joinpath(dir, "implicit"))
+    r, Qr = mk(implicit=ImplicitConduction())
+    load_checkpoint_hdf5!(r, Qr, joinpath(dir, "implicit"))
+    @test (r.implicit.dt_limit, r.implicit.dt_cap) == (1 / 3, Inf)
+    MPI.Barrier(comm)
+    rank == 0 && rm(dir; recursive=true)
+    MPI.Barrier(comm)
+end
+
+# A strong shock leaves a fixed level, and the file is written while part of the
+# coarse-fine correction there is held back for a later step. On the rank count that
+# wrote the file the run continues bit for bit. Written by half the ranks and read
+# by all of them, the held part goes to the same lines and enters the state,
+# which then agrees with the writer's to round-off.
+@testset "HDF5 extension: restart with a held-back correction" begin
+    comm = MPI.COMM_WORLD
+    np = MPI.Comm_size(comm)
+    rank = MPI.Comm_rank(comm)
+    per = (PeriodicBC(), PeriodicBC())
+    ic(x, y, z) = begin
+        a = 0.5 * (1 - tanh((x - 0.5) / 0.01))
+        Prim(u=(0, 0, 0), p=0.01 + 0.99a, rho=0.125 + 0.875a)
+    end
+    mk(c) = setup(
+        Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)),
+                bcs=((SlipWallBC(), SlipWallBC()), per, per), ic=ic),
+        Numerics(n_global=(101, 1, 1), cfl=0.4, control=StepControl(validity=:permissive),
+                 execution=Execution(comm=c),
+                 amr=AMR(initial=BlockRegion((60, 0, 0), (21, 1, 1)), regrid_interval=0)))
+    record(s) = [(copy(h.lines), copy(h.values)) for h in s.reflux.held]
+    # Mass and energy, the held part included, and the time.
+    totals(s, q) = (b = CL._conserved_budget(s, q);
+                    [b.total_mass + b.held[1], b.total_energy + b.held[end], s.t])
+    dir = rank == 0 ? mktempdir() : ""
+    dir = MPI.bcast(dir, comm; root=0)
+    stem = joinpath(dir, "held")
+    half = max(1, np ÷ 2)
+    inside = rank < half
+    sub = MPI.Comm_split(comm, inside ? 0 : nothing, rank)
+    held, ended, last_step = nothing, zeros(3), 0
+    if inside
+        s, q = mk(sub)
+        run!(s, q; tfinal=0.2,
+             callback=Callback(EveryStep(), (s, q) -> !isempty(only(s.reflux.held))))
+        held = record(s)
+        @test !isempty(only(s.reflux.held))
+        save_checkpoint_hdf5(s, q, stem)
+        last_step = s.step + 20
+        r, rq = mk(sub)
+        load_checkpoint_hdf5!(r, rq, stem)
+        @test record(r) == held
+        run!(s, q; tfinal=0.2, nmax=last_step)
+        run!(r, rq; tfinal=0.2, nmax=last_step)
+        @test r.t == s.t && all(eachindex(s.patches)) do k
+            I = CL.interior(s.patches[k].decomp)
+            parent(rq.patches[k])[I, :] == parent(q.patches[k])[I, :]
+        end
+        ended = totals(s, q)
+    end
+    held, ended, last_step = MPI.bcast((held, ended, last_step), comm; root=0)
+    w, wq = mk(comm)
+    load_checkpoint_hdf5!(w, wq, stem)
+    @test record(w) == held && w.reflux.dropped_lines == 0
+    run!(w, wq; tfinal=0.2, nmax=last_step)
+    @test maximum(abs, totals(w, wq) .- ended) < 1e-11
     MPI.Barrier(comm)
     rank == 0 && rm(dir; recursive=true)
     MPI.Barrier(comm)

@@ -182,6 +182,110 @@ end
     rm(dir; recursive=true)
 end
 
+@testset "restart keeps the positivity limiter's bounds" begin
+    # A tube of pressure ratio 1e5, whose rarefaction takes the internal energy
+    # below the initial minimum, the scale of the bounds. The restart limits the
+    # faces the uninterrupted run limits.
+    wall = (SlipWallBC(), SlipWallBC())
+    prob = Problem(eos=IdealSpecies("gas"; gamma=1.4, R=1.0),
+                   domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=(wall, io_per, io_per),
+                   ic=(x, y, z) -> Prim(rho=x < 0.5 ? 1.0 : 0.125, u=(0.0, 0.0, 0.0),
+                                        p=x < 0.5 ? 1.0 : 1e-5))
+    num(limited) = Numerics(n_global=(100, 1, 1), cfl=0.4, positivity_limiter=limited,
+                            patch_interfaces=PatchInterfaces(flux=:closure),
+                            control=StepControl(validity=:permissive))
+    bounds(s) = (s.positivity.eps_rho, s.positivity.eps_e)
+    dir = mktempdir()
+    stem = joinpath(dir, "limited")
+    s, Q = setup(prob, num(true))
+    run!(s, Q; tfinal=1.0, nmax=40)
+    kept = bounds(s)
+    @test kept[2] ≈ 0.01 * 1e-5 / 0.4
+    save_checkpoint(s, Q, stem)
+    p, Qp = setup(s, Q)                                 # a phase change, alike
+    r, Qr = setup(prob, num(true))
+    load_checkpoint!(r, Qr, stem)
+    @test bounds(r) == bounds(p) == kept
+    inner = CL.interior(s.decomp)
+    run!(s, Q; tfinal=1.0, nmax=60)
+    @test CL.positivity_counts(s).stage_limited > 0
+    for (o, Qo) in ((r, Qr), (p, Qp))
+        run!(o, Qo; tfinal=1.0, nmax=60)
+        @test o.t == s.t && bounds(o) == kept
+        @test parent(Qo)[inner, :] == parent(Q)[inner, :]
+    end
+
+    # A solver without the limiter refuses the file, naming the option, and
+    # ignores the bounds when the load allows the difference; so does a phase
+    # that turns it off. One turned on finds no bounds and takes its own.
+    off, Qoff = setup(prob, num(false))
+    @test_throws "positivity_limiter: file true, solver (absent)" load_checkpoint!(
+        off, Qoff, stem)
+    load_checkpoint!(off, Qoff, stem; allow=(:numerics,))
+    @test off.step == 40 && off.positivity === nothing
+    q, Qq = setup(s, Q; numerics=num(false))
+    @test q.positivity === nothing
+    on, Qon = setup(q, Qq; numerics=num(true))
+    @test bounds(on) == (0.0, 0.0)
+    run!(on, Qon; tfinal=1.0, nmax=61)
+    @test 0 < bounds(on)[2] < kept[2]
+    rm(dir; recursive=true)
+end
+
+@testset "restart keeps the limits of the implicit step" begin
+    # A heat pulse at a CFL number far above the one the rule on the temperature
+    # change needs, so that `dt_limit` sizes every step, then `dt_cap`, as a
+    # rollback leaves it.
+    prob = Problem(domain=((-1.0, 1.0), (0.0, 1.0), (0.0, 1.0)),
+                   bcs=(io_per, io_per, io_per),
+                   eos=IdealSpecies("gas"; R=1e-10, gamma=1 + 1e-10),
+                   transport=ConstantTransport(mu0=1e-6, Pr=1e-6, Sc=1.0),
+                   ic=(x, y, z) -> Prim(rho=1.0, u=(0.0, 0.0, 0.0),
+                                        p=1e-10 * (1 + exp(-(x / 0.2)^2))))
+    num(; implicit=ImplicitConduction(step_rule=:temperature, target_change=0.02),
+        cfl=1e4) =
+        Numerics(n_global=(64, 1, 1), cfl=cfl, art=ArtificialProperties(enabled=false),
+                 filter=StateFilter(interval=0), implicit=implicit)
+    limits(s) = (s.implicit.dt_limit, s.implicit.dt_cap)
+    dir = mktempdir()
+    stem = joinpath(dir, "implicit")
+    s, Q = setup(prob, num())
+    inner = CL.interior(s.decomp)
+    # The first interval has no limit yet and is covered in pieces.
+    run!(s, Q; tfinal=1e-3)
+    for capped in (false, true)
+        run!(s, Q; tfinal=1.0, nmax=s.step + 2)
+        capped && (s.implicit.dt_cap = 0.3 * s.dt_prev)
+        kept = limits(s)
+        @test kept[1] < 1 && isfinite(kept[2]) == capped
+        save_checkpoint(s, Q, stem)
+        r, Qr = setup(prob, num())
+        load_checkpoint!(r, Qr, stem)
+        p, Qp = setup(s, Q)
+        @test limits(r) == limits(p) == kept
+        run!(s, Q; tfinal=1.0, nmax=s.step + 1)
+        @test s.dt_prev == minimum(kept)                # the limit sizes the step
+        run!(s, Q; tfinal=1.0, nmax=s.step + 3)
+        for (o, Qo) in ((r, Qr), (p, Qp))
+            run!(o, Qo; tfinal=1.0, nmax=s.step)
+            @test (o.t, o.dt_prev, limits(o)) == (s.t, s.dt_prev, limits(s))
+            @test parent(Qo)[inner, :] == parent(Q)[inner, :]
+        end
+    end
+    # Another CFL number asked of a phase lifts the cap with the one a retry had
+    # lowered; a phase without the scheme leaves the limits.
+    p, _ = setup(s, Q; numerics=num(cfl=2e4))
+    @test limits(p) == (s.implicit.dt_limit, Inf)
+    e, _ = setup(s, Q; numerics=num(implicit=nothing))
+    @test e.implicit === nothing && e.t == s.t == e.tstage
+    # The scheme is one entry of the numerics, the caller's transport the same.
+    diffs = CL.configuration_differences(CL.configuration_record(s),
+                                         CL.configuration_record(e))
+    @test first.(diffs) == ["numerics"]
+    @test any(startswith("implicit.target_change: file 0.02"), last(only(diffs)))
+    rm(dir; recursive=true)
+end
+
 @testset "hierarchy checkpoint: layout, tag history and bitwise continuation" begin
     # A regridded Sod run checkpointed between checks and continued from a
     # solver built with the initial region: the restart rebuilds the recorded
@@ -498,6 +602,20 @@ end
     predates = CL.ConfigurationRecord(predates.version, predates.groups[keep],
                                       predates.paths[keep], predates.values[keep])
     @test isempty(CL.configuration_differences(predates, rec(off)))
+    # The parent-level masks of a refined solver, entered where changed.
+    level = build_solver(
+        Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=(line, io_per, io_per),
+                ic=nothing),
+        Numerics(n_global=(48, 1, 1),
+                 amr=AMR(initial=BlockRegion((16, 0, 0), (12, 1, 1)), regrid_interval=0)))
+    plain = rec(level)
+    @test !any(startswith("child_mask"), plain.paths)
+    changed = CL.with_knob(CL.MASK_CHILD_SENSORS => false, CL.CHILD_MASK_REACH => 3) do
+        rec(level)
+    end
+    @test CL.configuration_differences(plain, changed) ==
+          ["numerics" => ["child_mask.sensors: file (absent), solver false",
+                          "child_mask.reach: file (absent), solver 3"]]
     cyl_stem = joinpath(dir, "truncated")
     save_checkpoint(on, allocate_state(on), cyl_stem)
     @test_throws "allow = (:numerics,)" load_checkpoint!(off, allocate_state(off),
