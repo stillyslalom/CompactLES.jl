@@ -1102,6 +1102,14 @@ function _report_deferrals(solver, start, rank::Int)
     lines = state.deferred_lines - start.lines
     dropped = state.dropped_lines - start.dropped
     rank == 0 && (lines > 0 || dropped > 0) || return nothing
+    if lines == 0
+        # Held back by an earlier call or phase, or in the run a file came from.
+        @warn "run!: a regrid moved away the face of $dropped line(s) at which part of " *
+              "a coarse-fine correction was held back before this run, and that part " *
+              "was dropped. The gas on the coarse side of these faces may be colder " *
+              "than it should be."
+        return nothing
+    end
     @warn "run!: the positivity guard of the coarse-fine correction held back part of " *
           "$lines line correction(s) on $(state.deferred_steps - start.steps) of this " *
           "run's steps. A part held back is applied in later steps" *
