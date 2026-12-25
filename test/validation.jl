@@ -64,15 +64,15 @@
 #   Shock/SF6  worst Y -0.0050 / 1.0050, width 5 cells, 642 steps, TV - 1 0.0045
 #   Pulse lh   N=1600  R 0.3189/0.3290  T 1.3293/1.3290  energy 0.9937  err 7.9e-2
 #   Pulse hl   N=1600  R -0.3258/-0.3290  T 0.6710/0.6710  energy 0.9981  err 3.0e-2
-#   Slab 100   max|p - 1| 5.2e-11, max|u - u0|/u0 7.4e-13, worst Y -0.0547, 4016 steps
+#   Slab 100   max|p - 1| 5.2e-11, max|u - u0|/u0 7.9e-13, worst Y -0.0547, 4016 steps
 #   Noh aligned N=100 AR=4    plateau 4.0030/4   deficit 33%   shock 0.2084   4925 steps
-#   Noh plane   N=24  AR=2    plateau 11.862/16  front 0.236/0.2  L1 rho 0.895  745 steps
+#   Noh plane   N=24  AR=2    plateau 11.862/16  front 0.236/0.2  L1 rho 0.895  747 steps
 #   Noh nu=2 on a level at the axis, N=256, against the uniform run on 767 nodes
-#   (plateau 15.6523, deficit 50.9%, shock 0.2033, mass -4.45e-7, 6640 steps):
-#     level over 85 nodes   plateau 15.6523  deficit 50.8%  shock 0.2033
-#                           mass -9.7e-7  max |rho - uniform| 6.58e-3  6641 steps
-#     level over 43 nodes   plateau 14.9758  deficit 50.7%  shock 0.2098
-#                           mass -1.72e-5  6020 steps
+#   (plateau 15.6523, deficit 50.9%, shock 0.2033, mass -4.45e-7, 6641 steps):
+#     level over 85 nodes   plateau 15.6523  deficit 50.9%  shock 0.2033
+#                           mass -9.7e-7  max |rho - uniform| 2.93e-3  6642 steps
+#     level over 43 nodes   plateau 14.9803  deficit 50.7%  shock 0.2098
+#                           mass -1.73e-5  6019 steps
 #
 # Three cases run twice, once with the wall on a node and once on a
 # face-centred symmetry plane half a cell outside it. The folded grid has no
