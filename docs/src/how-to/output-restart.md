@@ -127,9 +127,9 @@ that uses one continues close to the uninterrupted run but not identically:
   drive a node toward negative density or internal energy is partly held back
   for a later step. This happens when a strong shock crosses the face; a
   restart drops the part still held.
-- `positivity_limiter = true` takes its bounds from the state each call of
-  [`run!`](@ref) starts from, so a restart, a new phase or a second `run!`
-  resets them.
+- `positivity_limiter = true` takes its bounds from the state of the first
+  [`run!`](@ref) and keeps them in later calls. A restart and a new phase take
+  them again from the state they start from.
 - [`ImplicitConduction`](@ref) limits the next step, by its error estimate or
   after a stage that did not converge, and a rollback leaves a cap on every
   later step. The first step after a restart is taken without the limit, and a

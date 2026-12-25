@@ -76,9 +76,9 @@
 # undershoots are inside the species band by design, and a bound there would
 # act at every captured interface.
 #
-# The bound. ε is a fraction of the minimum ρ and ρe of the state entering
-# `run!`. The first-order update keeps a state positive, not above a fixed ε,
-# so a cell far below the initial minimum (the evacuated core of a blast) can
+# The bound. ε is a fraction of the minimum ρ and ρe of the state the first
+# `run!` starts from. The first-order update keeps a state positive, not above
+# a fixed ε, so a cell far below the initial minimum (the evacuated core of a blast) can
 # have first-order half states under ε. Its density keeps the smaller of ε and
 # `LIMITER_CELL_FRACTION` of its own base value (the stage's base state, or the
 # state before a filter pass).
@@ -244,11 +244,12 @@
 # decomposed line, whose planes cross to the host for the `Allgather` and
 # back (one copy each way per direction, stage and filter pass); the θ
 # exchange at a same-level interface, whose two planes per record cross and
-# return; and the minima that set ε, from a host copy of the state once per
-# `run!`. A device level's tiles share stacked storage, and the limiter, whose
+# return; and the minima that set ε, from a host copy of the state in the
+# first `run!`. A device level's tiles share stacked storage, and the limiter, whose
 # registers are per patch, is not carried on a tiled device level.
 
-# ε is this fraction of the minimum ρ and ρe of the state entering `run!`.
+# ε is this fraction of the minimum ρ and ρe of the state the first `run!`
+# starts from.
 const LIMITER_FRACTION = 0.01
 # A cell's bound on ρ, and the ρe a high-order half state may hold and be left
 # alone, are at most this fraction of its own base value.

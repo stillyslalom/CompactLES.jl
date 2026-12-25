@@ -4,8 +4,8 @@
 # expansion far below the initial internal energy that it leaves alone, the
 # shares of a cold stream's cells beside hot gas, a shock reflected by two
 # walls, the CFL number at which its first-order bound fails, a mixture, a
-# viscous isothermal wall, and the bound it takes from the state entering
-# `run!`; on the radial lines folded at the cylindrical axis and the spherical
+# viscous isothermal wall, and the bound it takes from the state of the first
+# `run!` and keeps in later ones; on the radial lines folded at the cylindrical axis and the spherical
 # origin, the face form with the fold's face value, a run it never acts in, a
 # blast it keeps admissible while conserving, and the Noh implosions under
 # strict validity; on same-level patches and on refined levels, under either
@@ -645,7 +645,7 @@ end
               1e-10 * maximum(abs, centred)
     end
 
-    @testset "the bound follows the state entering run!" begin
+    @testset "the bound is taken from the first run! and kept" begin
         prob = Problem(eos=POS_GAS, domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)),
                        bcs=((SlipWallBC(), SlipWallBC()), per3[2], per3[3]),
                        ic=(x, y, z) -> Prim(rho=2 + sin(2π * x), u=(0.0, 0.0, 0.0),
@@ -655,16 +655,58 @@ end
         lim = only(getfield(s, :positivity).limiters)
         ρmin = minimum(Q[CL.padded_index(s, i, 1, 1), 1] for i in 1:64)
         @test lim.eps_rho == 0.01 * ρmin || lim.eps_rho ≈ 0.01 * ρmin
-        # A continued run takes the bound again from the state it starts from.
+        # A continued run keeps it, whatever state it starts from, and one from a
+        # state `initialize!` has written takes its own.
+        eps_rho = lim.eps_rho
         Q .*= 2
         run!(s, Q; tfinal=1.0, nmax=3)
-        @test lim.eps_rho ≈ 0.02 * ρmin rtol = 0.05
+        @test lim.eps_rho == eps_rho
+        initialize!(s, Q, (x, y, z) -> Prim(rho=4 + 2sin(2π * x), u=(0.0, 0.0, 0.0),
+                                            p=1.0))
+        run!(s, Q; tfinal=1.0, nmax=4)
+        @test lim.eps_rho ≈ 0.02 rtol = 0.05
+    end
+
+    @testset "a run in two calls is the run in one" begin
+        # Behind the rarefaction of a strong shock tube the internal energy falls
+        # below that of the initial state, so a bound taken again by the second
+        # call would limit other faces.
+        function tube(; stops, kw...)
+            prob = Problem(eos=POS_GAS, domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)),
+                           bcs=((SlipWallBC(), SlipWallBC()), per3[2], per3[3]),
+                           ic=(x, y, z) -> Prim(rho=x < 0.5 ? 1.0 : 0.125,
+                                                u=(0.0, 0.0, 0.0),
+                                                p=x < 0.5 ? 1.0 : 1e-5))
+            s, Q = setup(prob, Numerics(; n_global=(100, 1, 1), cfl=0.4,
+                                        control=StepControl(validity=:permissive),
+                                        positivity_limiter=true, kw...))
+            bounds = map(stops) do stop
+                run!(s, Q; tfinal=1.0, nmax=stop)
+                lims = getfield(s, :positivity).limiters
+                @test all(l -> l.active && l.eps_e == first(lims).eps_e, lims)
+                (first(lims).eps_rho, first(lims).eps_e)
+            end
+            @test allequal(bounds)
+            return s, Q
+        end
+        for kw in ((;), (; amr=AMR(initial=BlockRegion((40, 0, 0), (21, 1, 1)), tile=8,
+                                   regrid_interval=5)))
+            s1, Q1 = tube(; stops=(60,), kw...)
+            s2, Q2 = tube(; stops=(40, 60), kw...)
+            @test CL.positivity_counts(s1).stage_limited > 0
+            @test s1.t == s2.t && s1.step == s2.step == 60
+            pair = zip(CL.eachpatch(s1, Q1), CL.eachpatch(s2, Q2))
+            @test all(pair) do ((ps, a), (_, b))
+                I = CL.interior(ps.decomp)
+                parent(a)[I, :] == parent(b)[I, :]
+            end
+        end
     end
 
     @testset "a marginally inadmissible point entering run! leaves it on" begin
         # A limited run can return a cell its node terms alone took just below
-        # zero. The run continued from that state keeps the limiter, with the
-        # bound of the admissible points, and returns an admissible state.
+        # zero. A run whose bounds are taken from that state keeps the limiter,
+        # with the bound of the admissible points, and returns an admissible state.
         prob = Problem(eos=POS_GAS, transport=ConstantTransport(mu0=0.0),
                        domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=per3,
                        ic=(x, y, z) -> Prim(rho=1.0, u=(0.0, 0.0, 0.0),
@@ -684,6 +726,7 @@ end
         emin = minimum(internal(idx(i, j)) for i in 1:N, j in 1:N if (i, j) != (3, 5))
         total(c) = sum(Q[idx(i, j), c] for i in 1:N, j in 1:N)
         mass0, energy0 = total(1), total(5)
+        CL._forget_limiter_bounds!(s)
         run!(s, Q; tfinal=1.0, nmax=20)
         lim = only(getfield(s, :positivity).limiters)
         @test lim.active

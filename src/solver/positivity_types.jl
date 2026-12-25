@@ -81,7 +81,8 @@ end
 The state of the positivity limiter on a solver built with
 `positivity_limiter = true` (see `Numerics`): the face weights, the
 per-direction node registers, the line planes of the running sums, and the
-bounds of the current `run!`. Built by setup.
+run's bounds in the solver's element type, which `PatchLimiters` holds. Built
+by setup.
 """
 mutable struct PositivityLimiter{T,A<:AbstractArray{T,3},V<:AbstractVector{T},
                                  B<:AbstractVector{Bool},P<:AbstractArray{T,3},
@@ -156,6 +157,11 @@ form and the filter's face relation. `separate` is set for the tiles of a
 radial grid, whose limiters hold the scratch of the radial pass themselves.
 `lines` holds, per node count and per end at an interface, whether a closed
 line takes the face form (`_limiter_tile_short`).
+
+`eps_rho` and `eps_e` are the run's bounds, zero while none is set. The first
+`run!` that finds them unset takes them from the state it starts from
+(`_positivity_bounds!`), and every later one, on whatever patches, keeps them
+until [`initialize!`](@ref) writes another state.
 """
 mutable struct PatchLimiters
     limiters::Vector{PositivityLimiter}
@@ -164,10 +170,12 @@ mutable struct PatchLimiters
     least::Int
     separate::Bool
     lines::Dict{Tuple{Int,Bool,Bool},Bool}
+    eps_rho::Float64
+    eps_e::Float64
 end
 
 PatchLimiters(limiters::Vector, patches::Vector, least::Int=4,
               separate::Bool=false) =
     PatchLimiters(limiters, patches, zeros(Int, 6), least, separate,
-                  Dict{Tuple{Int,Bool,Bool},Bool}())
+                  Dict{Tuple{Int,Bool,Bool},Bool}(), 0.0, 0.0)
 Base.getindex(pl::PatchLimiters, i::Int) = pl.limiters[i]
