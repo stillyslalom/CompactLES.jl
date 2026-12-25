@@ -356,8 +356,10 @@ end
 # divergence, and a divergence that drops part of a jump's flux carried the
 # difference to every face beyond the masked nodes, while one that restores it
 # at the masked nodes alone gave the limiter an update it does not bound
-# there; both left inadmissible states or a wrong solution on the limiter's
-# refined Noh and Woodward–Colella rows. The resolution threshold is the
+# there. On an earlier source both left inadmissible states or a wrong solution
+# on the limiter's refined Noh and Woodward–Colella rows; on the present one the
+# first leaves the rows tried admissible, without a consistent gain, and the
+# second has not been repeated. The resolution threshold is the
 # default density tag's hold level, so under the default tagging a masked node
 # lies where the density tag holds the child (`_tag_delta4_point!`) whatever a
 # criterion reading the parent's derivatives or artificial coefficients finds

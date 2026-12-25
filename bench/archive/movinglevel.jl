@@ -84,9 +84,8 @@ function bubble_case()
                        config == "fine" ? Numerics(n_global=(3n, 3n, 1)) :
                        config == "moving" ? Numerics(n_global=(n, n, 1), amr=tiles) :
                        Numerics(n_global=(n, n, 1), amr=AMR(tiles; initial=path))
-    he_mass(solver, states::Vector) =
-        volume_integral(solver, [view(parent(Q), :, :, :, 2) for Q in states])
-    he_mass(solver, Q) = volume_integral(solver, view(parent(Q), :, :, :, 2))
+    he_mass(solver, states) =
+        volume_integral(solver, [view(parent(Q), :, :, :, 2) for Q in states.patches])
     function errors(solver, states)
         snaps = field_snapshot(solver, states; fields=(:X,))
         snaps isa Vector || (snaps = [snaps])
@@ -106,7 +105,7 @@ function bubble_case()
     function run(config)
         solver, states = setup(problem, numerics(config))
         m0 = he_mass(solver, states)
-        layout = Ref(states isa Vector ? level_regions(solver, 1) : BlockRegion[])
+        layout = Ref(nlevels(solver) > 1 ? level_regions(solver, 1) : BlockRegion[])
         last = Ref(m0)
         regrid = Ref(0.0)
         changes = Ref(0)
@@ -115,7 +114,7 @@ function bubble_case()
         # of the step is counted whole as the regrid's.
         cb = Callback(EveryStep(1), function (s, st)
             m = he_mass(s, st)
-            if st isa Vector
+            if nlevels(s) > 1
                 now = level_regions(s, 1)
                 if now != layout[]
                     regrid[] += m - last[]
@@ -183,11 +182,11 @@ function shock_case()
         solver, states = setup(problem, numerics(config))
         e = Dict(:root => 0.0, :level => 0.0, :root_far => 0.0, :level_far => 0.0)
         changes = Ref(0)
-        layout = Ref(states isa Vector ? level_regions(solver, 1) : BlockRegion[])
+        layout = Ref(nlevels(solver) > 1 ? level_regions(solver, 1) : BlockRegion[])
         cb = Callback(EveryStep(1), function (s, st)
             snaps = field_snapshot(s, st; fields=(:rho, :p))
             snaps isa Vector || (snaps = [snaps])
-            if st isa Vector && level_regions(s, 1) != layout[]
+            if nlevels(s) > 1 && level_regions(s, 1) != layout[]
                 changes[] += 1
                 layout[] = level_regions(s, 1)
             end
