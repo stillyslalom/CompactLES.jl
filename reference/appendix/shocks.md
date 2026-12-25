@@ -2042,27 +2042,25 @@ compact divergence is written in face-flux form, is measured below.
 ```text
 julia --project=. -t 1 bench/archive/positivity.jl
 julia --project=. -t 1 bench/archive/positivity.jl part=variants cases=noh variants=none,A+B
-julia --project=. -t 1 bench/archive/positivity.jl part=cost cases=woodward,noh,sedov,noh2,noh3 steps=1000
-julia --project=. -t 1 bench/archive/positivity.jl part=cost cases=rz,blast steps=300 N=64
+julia --project=. -t 1 bench/archive/positivity.jl part=cost cases=woodward,noh,sedov,noh2,noh3 steps=1000 reps=7
+julia --project=. -t 1 bench/archive/positivity.jl part=cost cases=rz,blast steps=300 N=64 reps=5
 julia --project=. -t 1 bench/archive/positivity.jl part=patches patches=2,3
-julia --project=. -t 1 bench/archive/positivity.jl part=cost cases=blast steps=300 N=80
-julia --project=. -t 1 bench/archive/positivity.jl part=cost cases=blast steps=300 N=80 patches=2
+julia --project=. -t 1 bench/archive/positivity.jl part=cost cases=blast steps=300 N=80 reps=5
+julia --project=. -t 1 bench/archive/positivity.jl part=cost cases=blast steps=300 N=80 patches=2 reps=5
 julia --project=. -t 1 bench/archive/positivity.jl part=levels levels=wc,wcsub,wcregrid,noh85,noh43,noh85sub,noh43sub,nohuniform,a19,tiles,tilessub
-julia --project=. -t 1 bench/archive/positivity.jl part=levelcost levels=wc,wcsub,noh85,tiles,a19
+julia --project=. -t 1 bench/archive/positivity.jl part=levelcost levels=wc,wcsub,noh85,tiles,a19 reps=5
 julia --project=. -t 1 bench/archive/positivity.jl part=levels levels=noh81,noh81tiles,noh81tilessub,noh81regrid,noh81regridsub
 julia --project=. -t 1 bench/archive/positivity.jl part=levels levels=a19,a19tiles,a19tilessub,a19regrid,a19regridsub a19n=33
-julia --project=. -t 1 bench/archive/positivity.jl part=tilecost levels=a19,a19tiles a19n=33 reps=3
+julia --project=. -t 1 bench/archive/positivity.jl part=tilecost levels=a19,a19tiles a19n=33 reps=5
 julia --project=. -t 1 bench/archive/positivity.jl part=levels levels=a19regrid a19n=32
 julia --project=. -t 1 bench/archive/positivity.jl part=patches patches=2,3 flux=ghost
 julia --project=. -t 1 bench/archive/positivity.jl part=levels flux=ghost levels=wc,wcsub,wcregrid,noh85,noh43,noh85sub,noh43sub,tiles,tilessub,noh81,noh81tiles,noh81tilessub,noh81regrid,noh81regridsub
 julia --project=. -t 1 bench/archive/positivity.jl part=levels flux=ghost levels=a19,a19tiles,a19tilessub,a19regrid,a19regridsub a19n=33
-julia --project=. -t 1 bench/archive/positivity.jl part=levelcost flux=ghost levels=wc,wcsub,noh85,tiles,a19
-julia --project=. -t 1 bench/archive/positivity.jl part=tilecost flux=ghost levels=a19,a19tiles a19n=33 reps=3
+julia --project=. -t 1 bench/archive/positivity.jl part=levelcost flux=ghost levels=wc,wcsub,noh85,tiles,a19 reps=5
+julia --project=. -t 1 bench/archive/positivity.jl part=tilecost flux=ghost levels=a19,a19tiles a19n=33 reps=5
 julia --project=. -t 1 bench/archive/positivity.jl part=tiledrift
-julia --project=. -t 1 bench/archive/positivity.jl part=tiledrift ledger=true conservative=false
+julia --project=. -t 1 bench/archive/positivity.jl part=tiledrift ledger=true
 julia --project=. -t 1 bench/archive/positivity.jl part=tiledrift ledger=true drift=regridbox pulse= planar=
-julia --project=. -t 1 bench/archive/positivity.jl part=levels conservative=false levels=wcregrid,tiles,tilessub,noh81tiles,noh81tilessub,noh81regrid,noh81regridsub
-julia --project=. -t 1 bench/archive/positivity.jl part=levels conservative=false levels=a19tiles,a19tilessub,a19regrid,a19regridsub a19n=33
 julia --project=. -t 1 bench/archive/filter_conservation.jl parts=shared N=48
 ```
 
@@ -2117,62 +2115,77 @@ A+B, ε = 1e-13                     WC     Noh
 steps sized by κ* at a held cell   1989   2091
 ```
 
-The first-order bound 2τα/W is largest at the wall node, where the weight is smallest:
+The first-order bound is tightest at a closed end, whose node has the smallest weight. The
+package takes both faces of a cell there in one part, so along a line the bound at that cell
+holds to twice the CFL number it would under two halves. The rates of the directions add in one
+cell, which lowers the limit where several closed ends meet. Setup computes the CFL number at
+which the bound first fails in gas at rest (`_limiter_cfl_limit`) and warns above it. For the
+cases of this section:
 
 ```
-first-order bound 2τα/W   wall node   inside
-WC, cfl 0.3               0.938       0.31
-Noh, cfl 0.15             0.33
+case                                       cfl     bound holds to cfl
+Woodward–Colella, slip walls               0.3     0.640
+planar Noh, wall and inflow                0.15    0.640
+Noh ν = 2 and 3, fold and inflow           0.15    0.974
+Noh ν = 2, tiles of 8                      0.15    0.549
+Sedov, origin and slip wall                0.3     0.320
+Supernova remnant, origin and slip wall    0.5     0.320
+r-z Sedov, axis, plane and slip walls      0.3     0.226
+r-z converging shock, the same ends        0.5     0.226
+periodic blast, one patch                  0.3     1.052
+periodic blast, two patches                0.3     0.567
+blast in slip walls, tiles of 8            0.4     0.341
 ```
 
-At the default cfl 0.5 the bound therefore fails at a `:neutral3` wall node.
+At the default CFL number the bound therefore holds on a line between walls and fails at a wall
+closing a radial line and in the corners of a box of walls. A run above its limit leaves an
+unguaranteed side only at a face its high-order update would limit.
 
 `part=src` runs the cases through `run!` with `Numerics(positivity_limiter = true)`, the
-package's A + B. In the rows of this section a cell's bound is 1% of the smaller of the initial
-minimum and its own base value, for the aim of a limited write as for the test, and on ρe at
-least 16 eps |E| (`LIMITER_ENERGY_ULPS`). The minimum is taken over the interior points where ρ
-and ρe are positive, so that a state entering `run!` with a point at or below zero internal
-energy still sets a positive bound. Both cases end with no inadmissible point after any step
-and no unguaranteed cell side, and both guards hold:
+package's A + B. A high-order half state is left alone while its ρ and ρe hold 1% of the smaller
+of the initial minimum and the cell's own base value. One that does not is limited to that
+density and, in ρe, to 1% of the initial minimum or the value the first-order flux gives,
+whichever is smaller, and at least 16 eps |E| (`LIMITER_ENERGY_ULPS`). The minimum is taken over
+the interior points where ρ and ρe are positive, so that a state entering `run!` with a point at
+or below zero internal energy still sets a positive bound. Both cases end with no inadmissible
+point after any step and no unguaranteed cell side, and both guards hold:
 
 ```
 part=src, limiter on   steps   metric                                      faces limited, stage / pass
-WC                     5512    L1 ρ 3.1550e-2                               0.829% / 1.38%
-Noh                    5160    plateau 3.9988, deficit 24.4%, shock 0.2021  1.36% / 1.70%
+WC                     4366    L1 ρ 3.1519e-2                               1.39% / 2.02%
+Noh                    4753    plateau 3.9989, deficit 24.6%, shock 0.2021  1.90% / 2.68%
 ```
 
-The bench's `A+B` with the bound at 1% of the initial minimum alone takes fewer steps on both
-cases: the cell bound lets cells settle below that minimum, where κ\* sizes the step.
+The step counts and the metrics are those of the bench's `A+B` with the bound at 1% of the
+initial minimum, to a few steps on Noh. The limited Woodward–Colella run takes no more steps than
+the unlimited one, and the limited Noh run about a third more.
 
 `part=src cases=sedov,noh2,noh3` runs the radial cases of the validation battery through the
-fold. The limiter leaves no inadmissible point on any of them, at most about a fifth more steps,
-and moves the plateaus and the peak density by under half a percent. The spherical rows here
-and below were read with the artificial bulk stress in its area form at the origin:
+fold. The limiter leaves no inadmissible point and no unguaranteed side on any of them, and moves
+the plateaus and the peak density by under one percent. It adds nine steps to Sedov, a tenth to
+the cylindrical Noh and nearly half to the spherical one:
 
 ```
 limiter on (off)   steps         metric                                                bad unlimited
-Sedov              3362 (3146)   R_s 0.8083 (+1.04%), peak ρ 5.162 (5.140)             20981
-Noh ν = 2          2633 (2188)   plateau 15.054 (15.010), deficit 55%, shock 0.2087    14249
-Noh ν = 3          1148 (1080)   plateau 62.708 (62.581), deficit 25%, shock 0.2086    8542
+Sedov              3155 (3146)   R_s 0.8082 (0.8083), peak ρ 5.182 (5.141)             21009
+Noh ν = 2          2425 (2188)   plateau 15.055 (15.010), deficit 55%, shock 0.2087    14244
+Noh ν = 3          1577 (1077)   plateau 62.780 (62.598), deficit 25%, shock 0.2086    8463
 
 Sedov, relative change of the total   Σ W J ρ    Σ W J E
-limiter on                            1.2e-13    1.5e-13
+limiter on                            9.9e-14    1.5e-13
 limiter off                           7.7e-14    1.5e-13
 ```
 
 Sedov conserves mass and energy to round-off with the limiter on, since a limited filter pass
-weights the components by J even at the origin. The cylindrical and spherical Noh leave no
-unguaranteed side. Sedov leaves 2904, nearly all at a cell whose node terms alone would take it
-below its bound: the hoop stress of β\* at the shock accelerates the cold gas past its internal
-energy. Those cells take first-order fluxes at both faces. The face at the axis was limited at
-7 of 13165 stages on the cylindrical Noh, and never on the spherical Noh or Sedov.
+weights the components by J even at the origin. The face at the axis was limited
+at 7 of 12125 stages on the cylindrical Noh, and never on the spherical Noh or Sedov.
 
 The Supernova remnant tutorial completes with the limiter on under strict validity, and its
 inferred explosion energy moves by at most one unit in the third digit:
 
 ```
 Supernova remnant tutorial   steps   energy at 5, 10 and 20 kyr, 10⁵¹ erg
-limiter on                   2126    0.963, 0.975, 0.982
+limiter on                   2011    0.963, 0.975, 0.981
 limiter off                  2009    0.963, 0.976, 0.982
 ```
 
@@ -2181,49 +2194,53 @@ axis and by a symmetry plane at z = 0, against the spherical line at the same sp
 
 ```
                       steps   bad point-steps   R_s along r / z / diagonal   peak ρ
-r-z 96², off          1737    732282            0.8176 / 0.8167 / 0.8192     4.358
-r-z 96², on           2047    0                 0.8192 / 0.8174 / 0.8167     4.379
-sphere 96, on         1351    0                 0.8177                        4.138
-r-z 128², off         2269    1246063           0.8138 / 0.8132 / 0.8150     4.652
-r-z 128², on          2873    0                 0.8158 / 0.8135 / 0.8136     4.668
-sphere 128, on        1719    0                 0.8137                        4.587
+r-z 96², off          1738    732750            0.8176 / 0.8166 / 0.8192     4.359
+r-z 96², on           1773    0                 0.8192 / 0.8160 / 0.8169     4.390
+sphere 96, on         1242    0                 0.8173                        4.115
+r-z 128², off         2267    1244907           0.8138 / 0.8132 / 0.8150     4.652
+r-z 128², on          2365    0                 0.8160 / 0.8123 / 0.8136     4.680
+sphere 128, on        1601    0                 0.8134                        4.587
 ```
 
-The limited r-z radii agree with the sphere's to 0.25% along every direction. The face at the
-axis is limited at under 2% of the axis line-stages and kept within the guarantee: that face
-carries the scheme's own O(h²) flux, up to a twelfth of node 1's rate, and the radius along the
-axis is the sphere's.
+The limited r-z radii agree with the sphere's to a third of a percent along every direction. The
+limited plane takes at most 4% more steps than the unlimited one. The face at the axis is limited
+at under 2% of the axis line-stages and kept within the guarantee: that face carries the scheme's
+own O(h²) flux, up to a twelfth of node 1's rate, and the radius along the axis is the sphere's.
 
 ```
 r-z, limited   axis line-stages limited    unguaranteed sides
-96²            18705 of 982560 (1.9%)      183977
-128²           26245 of 1838720 (1.4%)     307011
+96²            12740 of 851040 (1.5%)      65882
+128²           14575 of 1513600 (1.0%)     92630
 
-spherical line, N = 64, deposit three nodes wide   fails at step
-unlimited                                          28
-limited                                            43
+r-z 64², unguaranteed sides by cause         42572
+node terms alone take the cell below bound   42460
+first-order bound exceeded                   112
+first-order half state not admissible        0
+
+spherical line, N = 64, deposit three nodes wide   end
+unlimited                                          fails at step 44
+limited                                            completes, 1089 steps, R_s 0.8203
 ```
 
-The unguaranteed sides are, as on the line, cells whose node terms alone leave their bound: a
-diagnostic run at N = 64 found every one of them there, none at the plane, the axis or a
-first-order half state. The spherical line at N = 64 fails limited as unlimited, since the node
-terms at the origin need the whole cell from step 15.
+The unguaranteed sides are almost all at cells whose node terms alone would take them below their
+bound: the hoop stress of β\* at the shock accelerates the cold gas past its internal energy.
+Those cells take first-order fluxes at both faces, and none of them ends a step inadmissible.
 
-The limited step costs about 1.3 times the unlimited one on the planar line cases, 1.6 on the
-radial lines and about twice on the planes. `part=cost` times a step with the limiter off and on
-over the first steps of each case from fresh solvers, three off/on pairs alternated in one
-process, and takes the medians of the times and of the pairs' ratios. The blast is a periodic
-square with the Sedov deposit at its centre:
+The limited step costs about a third more than the unlimited one on the planar line cases, 1.7
+times as much on the radial lines and 2.2 times on the planes. `part=cost` times a step with the
+limiter off and on over the first steps of each case from fresh solvers, five to seven off/on
+pairs alternated in one process, and takes the medians of the times and of the pairs' ratios. The
+blast is a periodic square with the Sedov deposit at its centre:
 
 ```
 case, steps timed        off, ms/step   on, ms/step   on/off
-Woodward–Colella, 1000   0.429          0.547         1.29
-Noh, 1000                0.219          0.279         1.28
-Sedov, 1000              0.178          0.285         1.60
-Noh ν = 2, 1000          0.162          0.273         1.67
-Noh ν = 3, 1000          0.177          0.284         1.61
-r-z Sedov 64², 300       2.299          4.838         2.11
-blast 64², 300           2.026          3.875         1.91
+Woodward–Colella, 1000   0.481          0.643         1.33
+Noh, 1000                0.252          0.334         1.33
+Sedov, 1000              0.211          0.357         1.70
+Noh ν = 2, 1000          0.220          0.367         1.76
+Noh ν = 3, 1000          0.229          0.380         1.70
+r-z Sedov 64², 300       3.127          7.001         2.23
+blast 64², 300           2.697          6.007         2.23
 ```
 
 A θ pass indexing the fields by a node's linear index runs in two thirds of the time of
@@ -2242,31 +2259,33 @@ battery's resolution:
 
 ```
 case   patches   steps off / on   bad point-steps off / on   L1 ρ against one patch, off / on
-WC     1         4380 / 5512
-WC     2         4383 / 5540      36965 / 0                  8.49e-4 / 1.53e-3
-WC     3         4385 / 5500      36727 / 0                  4.17e-3 / 4.97e-3
-Noh    1         3512 / 5160
-Noh    2         3511 / 5164      30295 / 0                  9.10e-6 / 2.62e-4
-Noh    3         3511 / 5123      30315 / 0                  9.01e-6 / 2.47e-4
+WC     1         4380 / 4366
+WC     2         4383 / 4370      36965 / 0                  8.49e-4 / 1.34e-3
+WC     3         4386 / 4370      36761 / 0                  4.17e-3 / 4.99e-3
+Noh    1         3512 / 4753
+Noh    2         3511 / 4758      30317 / 0                  8.55e-6 / 3.08e-5
+Noh    3         3512 / 4755      30305 / 0                  1.50e-5 / 2.88e-5
 
-one patch, L1 ρ after a relative change of 1e-15 to the initial energy, off / on
-WC     3.48e-8 / 3.66e-4
-Noh    1.07e-5 / 2.95e-4
+one patch, L1 ρ after round-off changes of the initial energy, smallest to largest of five
+       off                  on
+WC     1.7e-7 to 3.5e-7     1.8e-14 to 3.5e-14
+Noh    7.9e-6 to 2.4e-4     3.1e-5 to 3.8e-5
 ```
 
-No limited run leaves an inadmissible point-step or an unguaranteed side. A limited run is far
-more sensitive to round-off than an unlimited one, since θ is not continuous in round-off, and
-the limited Noh runs on patches differ from one patch by less than the 1e-15 change moves the
+No limited run leaves an inadmissible point-step or an unguaranteed side. The five changes are a
+relative 1e-15 at every node and four random patterns of one unit in the last place. The limited
+Woodward–Colella run holds such a change at round-off, where the unlimited run amplifies it. The
+limited Noh runs on patches differ from one patch by no more than a round-off change moves the
 one-patch run. The interface test of `test/positivity_tests.jl`, a periodic
 blast on two patches with the artificial properties and the filter off, conserves the composite
-Σ W Q to 2.6e-14 of the totals, with the end face carrying the face register at that end and
-its corrections entered there. On the periodic blast of 80² the limited step costs as much
-relative to the unlimited one on two patches as on one:
+Σ W Q to 2.7e-14 of the totals, with the end face carrying the face register at that end and
+its corrections entered there. On the periodic blast of 80² the limited step costs a little more
+relative to the unlimited one on two patches than on one:
 
 ```
 periodic blast 80², 300 steps   off, ms/step   on, ms/step   on/off
-one patch                       3.251          6.100         1.88
-two patches                     3.567          6.544         1.85
+one patch                       4.170          9.184         2.19
+two patches                     4.849          11.394        2.37
 ```
 
 By default setup closes a limited run's interfaces with the closure rows. Under
@@ -2290,10 +2309,10 @@ The same cases under `:ghost`:
 
 ```
 case   patches   steps off / on   bad point-steps off / on   L1 ρ against one patch, off / on
-WC     2         4382 / 5480      36922 / 0                  8.16e-4 / 9.74e-4
-WC     3         4383 / 5560      36661 / 0                  2.72e-3 / 2.72e-3
-Noh    2         3512 / 5134      30312 / 0                  9.48e-6 / 2.69e-4
-Noh    3         3511 / 5122      30312 / 0                  1.21e-5 / 2.75e-4
+WC     2         4382 / 4368      36922 / 0                  8.16e-4 / 7.88e-4
+WC     3         4383 / 4368      36663 / 0                  2.72e-3 / 2.58e-3
+Noh    2         3512 / 4752      30313 / 0                  9.35e-6 / 3.30e-5
+Noh    3         3512 / 4758      30308 / 0                  1.05e-5 / 2.71e-5
 ```
 
 No limited run leaves an inadmissible point-step or an unguaranteed side. Woodward–Colella on
@@ -2303,7 +2322,8 @@ through a box, at the global step and subcycled, reproduce the host bitwise unde
 under `:closure` (`test/device_tests.jl`).
 
 The limiter leaves no inadmissible point-step on any refined layout, the parent's shell
-included. `part=levels` runs refined levels under `patch_interfaces = :closure`. A refined patch
+included. `part=levels` runs refined levels under `patch_interfaces = :closure`, both runs of a
+row without the conservative coarse-fine correction, which a limited run does not take. A refined patch
 closes its lines at a coarse-fine face with the same interface rows, and its end node there,
 which the parent's shell overwrites, is not held. The parent's nodes the restriction overwrites
 are exempt from their cell bounds and kept out of their held neighbours' first-order fluxes where
@@ -2318,19 +2338,22 @@ apart:
 
 ```
 case                                   steps off / on   bad off: shell, rest   bad on: shell, rest
-WC 200, box, global step               1985 / 2349      145, 14950             0, 0
-WC 200, box, subcycled                 1133 / 1561      130, 10341             0, 0
-WC 200, regridded box                  3202 / 4259      0, 32845               0, 0
-WC 200, regridded tiles of 8           1094 / 1416      0, 8433                0, 0
-WC 200, regridded tiles, subcycled     1085 / 1413      0, 8442                0, 0
-Noh ν = 2, box over 85 nodes           6640 / 9220      0, 56700               0, 0
-Noh ν = 2, box over 43 nodes           6024 / 8155      176, 50648             0, 0
-Noh ν = 2, 85 nodes, subcycled         2214 / 2989      0, 18925               0, 0
-Noh ν = 2, 43 nodes, subcycled         2330 / 4167      73, 19809              0, 0
-r-z converging shock, corner box       628 / 627        0, 911                 0, 0
-blast 64², tiles of 8                  231 / 256        1539, 9877             0, 0
-blast 64², tiles of 8, subcycled       137 / 216        1517, 6902             0, 0
+WC 200, box, global step               1960 / 1944      150, 14794             0, 0
+WC 200, box, subcycled                 1093 / 1187      133, 10063             0, 0
+WC 200, regridded box                  3201 / 3253      0, 32825               0, 0
+WC 200, regridded tiles of 8           1094 / 1112      0, 8432                0, 0
+WC 200, regridded tiles, subcycled     1085 / 1105      0, 8439                0, 0
+Noh ν = 2, box over 85 nodes           6640 / 7844      0, 56706               0, 0
+Noh ν = 2, box over 43 nodes           6000 / 6963      365, 51377             0, 0
+Noh ν = 2, 85 nodes, subcycled         2213 / 2595      0, 18904               0, 0
+Noh ν = 2, 43 nodes, subcycled         2242 / 2843      125, 19093             0, 0
+r-z converging shock, corner box       628 / 627        0, 912                 0, 0
+blast 64², tiles of 8                  232 / 231        1163, 10838            0, 0
+blast 64², tiles of 8, subcycled       86 / 79          910, 4218              0, 0
 ```
+
+On Woodward–Colella, the blast and the converging shock the limited run takes within a tenth of
+the unlimited steps, and on the cylindrical Noh 16 to 27% more.
 
 A limited box that holds the shock's whole path reproduces the limited uniform run at the
 level's spacing. A box shorter than the final front radius, which the shock leaves through the
@@ -2338,17 +2361,26 @@ coarse-fine face, loses a twentieth of the plateau with or without the limiter.
 
 ```
 cylindrical Noh at t = 0.6        plateau   deficit  shock    mass
-uniform at the level's spacing    15.6674   50.7%    0.2032   −4.4e-7
-box over 85 nodes                 15.6672   50.9%    0.2032   −5.2e-7
-uniform, unlimited                15.6523   50.9%    0.2033
-box over 85 nodes, unlimited      15.6523   50.9%    0.2033
-box over 43 nodes                 14.8280   50.6%    0.2086   −1.2e-4
-box over 43 nodes, unlimited      14.9258   50.2%    0.2104   +3.7e-6
+uniform at the level's spacing    15.6681   50.8%    0.2032   −4.4e-7
+box over 85 nodes                 15.6683   50.8%    0.2032   −5.2e-7
+uniform, unlimited                15.6523   50.9%    0.2033   −4.5e-7
+box over 85 nodes, unlimited      15.6523   50.9%    0.2033   −5.3e-7
+box over 43 nodes                 14.9341   51.4%    0.2075   −8.1e-4
+box over 43 nodes, unlimited      14.8984   50.3%    0.2075   −1.8e-3
 ```
 
-The 3410 unguaranteed sides of the shorter box are the parent's, from the shock's arrival in its
-covered nodes. Unlimited, the shell nodes left inadmissible lie between parent nodes that are
-inadmissible themselves, which no interpolant repairs.
+Three limited rows leave unguaranteed sides. Those of the shorter box form after t = 0.44, when
+the shock has left the box:
+
+```
+unguaranteed sides                     parent   level
+Noh ν = 2, box over 43 nodes           756      134
+Noh ν = 2, 43 nodes, subcycled         268      113
+r-z converging shock, corner box       0        10
+```
+
+Unlimited, the shell nodes left inadmissible lie between parent nodes that
+are inadmissible themselves, which no interpolant repairs.
 
 On a refined level the limiter costs least on the one-dimensional boxes and most on the r-z
 corner box, under either interface flux. `part=levelcost` times the first steps of the same cases
@@ -2373,41 +2405,40 @@ shock with tiles over the three by three lattice cells within the corner box:
 
 ```
 case                                   steps off / on   bad off: shell, rest   bad on: shell, rest
-Noh ν = 2, box over 81 nodes           6641 / 9217      0, 56681               0, 0
-Noh ν = 2, tiles of 8                  6842 / 10180     0, 77151               0, 0
-Noh ν = 2, tiles of 8, subcycled       2279 / 3422      0, 25696               0, 0
-Noh ν = 2, regridded tiles             6848 / 10292     0, 77094               0, 0
-Noh ν = 2, regridded tiles, subcycled  2285 / 3447      10, 26016              0, 0
+Noh ν = 2, box over 81 nodes           6642 / 7843      0, 56720               0, 0
+Noh ν = 2, tiles of 8                  6842 / 7820      0, 76906               0, 0
+Noh ν = 2, tiles of 8, subcycled       2280 / 2593      0, 25684               0, 0
+Noh ν = 2, regridded tiles             6842 / 8193      15, 77020              0, 0
+Noh ν = 2, regridded tiles, subcycled  2280 / 2718      10, 25770              0, 0
 r-z converging shock 33², corner box   322 / 322        0, 105                 0, 0
-r-z converging shock 33², tiles of 8   329 / 329        0, 389                 0, 0
-the same, subcycled                    132 / 201        0, 146                 0, 0
-the same, regridded tiles              329 / 334        0, 366                 0, 0
-regridded tiles, subcycled             120 / 199        0, 156                 0, 0
-regridded tiles at 32²                 321 / 325        0, 344                 0, 0
+r-z converging shock 33², tiles of 8   330 / 329        0, 400                 0, 0
+the same, subcycled                    114 / 111        0, 128                 0, 0
+the same, regridded tiles              329 / 329        0, 377                 0, 0
+regridded tiles, subcycled             110 / 110        0, 136                 0, 0
+regridded tiles at 32²                 321 / 321        0, 348                 0, 0
 ```
 
 At 32² the last lattice cell at the outer faces spans only 7 root spacings. The line of a tile
 over it, 22 nodes between its interface and the wall, takes no face form. Under the limiter
 a regrid does not create that tile and the cell stays at the root's resolution, and setup
-refuses a level given over it. The limited converging-shock tiles leave 25 to 41 unguaranteed
-sides.
+refuses a level given over it. None of the tiled rows leaves an unguaranteed side.
 
 On the cylindrical Noh the limited tiles reproduce the limited box's plateau and shock, and the
 limiter reduces the tiled level's own mass drift, which `part=tiledrift` below attributes, to
-between a fifth and a third:
+about a quarter:
 
 ```
-Noh ν = 2, level over 81 nodes         plateau   deficit   shock    mass       unguaranteed
-box, limited                           15.6672   50.8%     0.2032   −5.2e-7
-tiles of 8, limited                    15.6637   51.1%     0.2032   +5.92e-5   0
-tiles of 8, subcycled, limited         15.6645   50.6%     0.2032   +6.32e-5   8
-regridded tiles, limited               15.6645   51.3%     0.2032   +7.57e-5   18
-regridded, subcycled, limited          15.6680   51.0%     0.2032   +9.07e-5   18
-box, unlimited                         15.6523   50.9%     0.2033   −9.7e-7
-tiles of 8, unlimited                  15.7202   50.2%     0.2029   +2.97e-4
-tiles of 8, subcycled, unlimited       15.7216   50.0%     0.2029   +2.89e-4
-regridded tiles, unlimited             15.7219   50.2%     0.2029   +2.81e-4
-regridded, subcycled, unlimited        15.7315   49.9%     0.2028   +3.24e-4
+Noh ν = 2, level over 81 nodes         plateau   deficit   shock    mass
+box, limited                           15.6682   50.8%     0.2032   −5.2e-7
+tiles of 8, limited                    15.6661   51.4%     0.2032   +7.63e-5
+tiles of 8, subcycled, limited         15.6664   51.1%     0.2032   +7.60e-5
+regridded tiles, limited               15.6648   51.2%     0.2032   +6.92e-5
+regridded, subcycled, limited          15.6662   51.6%     0.2032   +7.28e-5
+box, unlimited                         15.6523   50.9%     0.2033   −5.3e-7
+tiles of 8, unlimited                  15.7209   50.2%     0.2030   +2.81e-4
+tiles of 8, subcycled, unlimited       15.7202   50.0%     0.2030   +2.78e-4
+regridded tiles, unlimited             15.7189   50.2%     0.2029   +2.79e-4
+regridded, subcycled, unlimited        15.7245   50.0%     0.2029   +3.05e-4
 ```
 
 On the converging shock the limited tiled step costs about a quarter more than the limited box's
@@ -2431,59 +2462,61 @@ refined patch's lines open at its coarse-fine and shared faces:
 
 ```
 case                                   steps off / on   bad off: shell, rest   bad on: shell, rest
-WC 200, box, global step               1993 / 2355      148, 15096             0, 0
-WC 200, box, subcycled                 1133 / 1578      130, 10354             0, 0
-WC 200, regridded box                  3201 / 4219      0, 32821               0, 0
-WC 200, regridded tiles of 8           1094 / 1410      0, 8433                0, 0
-WC 200, regridded tiles, subcycled     1085 / 1437      0, 8443                0, 0
-Noh ν = 2, box over 85 nodes           6641 / 9242      0, 56695               0, 0
-Noh ν = 2, box over 43 nodes           6006 / 8191      108, 50224             0, 0
-Noh ν = 2, 85 nodes, subcycled         2214 / 2985      0, 18929               0, 0
-Noh ν = 2, 43 nodes, subcycled         2321 / 4190      24, 19540              0, 0
-Noh ν = 2, tiles of 8 over 81 nodes    6636 / 8846      0, 64289               0, 0
-the same, subcycled                    2212 / 2897      0, 21440               0, 0
-the same, regridded                    6641 / 9279      5, 64730               0, 0
-regridded and subcycled                2213 / 3075      7, 21663               0, 0
-blast 64², tiles of 8                  224 / 249        1530, 9589             0, 0
-blast 64², tiles of 8, subcycled       136 / 227        1539, 6752             0, 0
-r-z converging shock 33², corner box   322 / 322        0, 109                 0, 0
-r-z converging shock 33², tiles of 8   322 / 323        0, 365                 0, 0
-the same, subcycled                    130 / 199        0, 136                 0, 0
-the same, regridded tiles              323 / 328        0, 336                 0, 0
-regridded tiles, subcycled             118 / 199        0, 137                 0, 0
+WC 200, box, global step               1953 / 1944      147, 14798             0, 0
+WC 200, box, subcycled                 1092 / 1187      133, 10124             0, 0
+WC 200, regridded box                  3202 / 3253      0, 32822               0, 0
+WC 200, regridded tiles of 8           1094 / 1112      0, 8424                0, 0
+WC 200, regridded tiles, subcycled     1086 / 1104      0, 8440                0, 0
+Noh ν = 2, box over 85 nodes           6642 / 7845      0, 56710               0, 0
+Noh ν = 2, box over 43 nodes           5988 / 6889      351, 51027             0, 0
+Noh ν = 2, 85 nodes, subcycled         2213 / 2591      0, 18941               0, 0
+Noh ν = 2, 43 nodes, subcycled         2239 / 2817      119, 19016             0, 0
+Noh ν = 2, tiles of 8 over 81 nodes    6637 / 7880      0, 64314               0, 0
+the same, subcycled                    2212 / 2608      0, 21419               0, 0
+the same, regridded                    6639 / 8253      24, 65056              0, 0
+regridded and subcycled                2214 / 2747      7, 21629               0, 0
+blast 64², tiles of 8                  223 / 219        1200, 10667            0, 0
+blast 64², tiles of 8, subcycled       84 / 76          894, 4207              0, 0
+r-z converging shock 33², corner box   322 / 322        0, 105                 0, 0
+r-z converging shock 33², tiles of 8   322 / 323        0, 370                 0, 0
+the same, subcycled                    112 / 109        0, 101                 0, 0
+the same, regridded tiles              323 / 323        0, 351                 0, 0
+regridded tiles, subcycled             107 / 108        0, 111                 0, 0
 ```
 
 Under `:ghost` the limited Noh box over 85 nodes reproduces the closure rows' metrics, and the
-limited tiles, static or regridded, drift by about as much as under `:closure`:
+limited tiles drift by a tenth to two thirds more than under `:closure`, regridded the most:
 
 ```
 :ghost, Noh ν = 2                    plateau   deficit   shock    mass       unguaranteed
-box over 85 nodes, limited           15.6673   50.8%     0.2032   −5.2e-7
-the same under :closure              15.6672   50.9%     0.2032   −5.2e-7
-box over 43 nodes, limited           14.8038   50.6%     0.2086   −1.2e-4    3786
-box over 43 nodes, unlimited         14.9507   50.7%     0.2109   +8.4e-6
-tiles of 8 over 81 nodes, limited    15.6612   50.8%     0.2032   +6.78e-5   0
-tiles of 8 over 81 nodes, unlimited  15.6526   50.7%     0.2033   −2.45e-6
-regridded tiles, limited             15.6614   50.4%     0.2032   +7.59e-5   0
-regridded tiles, unlimited           15.6532   50.7%     0.2033   −1.56e-5
+box over 85 nodes, limited           15.6682   50.8%     0.2032   −5.2e-7
+the same under :closure              15.6683   50.8%     0.2032   −5.2e-7
+box over 43 nodes, limited           14.9275   51.2%     0.2075   −5.9e-4    604
+box over 43 nodes, unlimited         14.8588   50.7%     0.2074   −1.8e-3
+tiles of 8 over 81 nodes, limited    15.6625   50.9%     0.2032   +8.65e-5   0
+tiles of 8 over 81 nodes, unlimited  15.6526   50.7%     0.2033   −2.0e-6
+regridded tiles, limited             15.6651   51.7%     0.2032   +1.15e-4   0
+regridded tiles, unlimited           15.6532   50.7%     0.2033   −2.0e-5
 ```
 
-The tiled rows leave 0 to 48 unguaranteed sides, the most on the converging shock. A regrid's
-fill takes the shell's admissible fallback (`_fill_fallback!`) in every limited run, since a
-fill can otherwise put a node of a new tile at negative ρe in the cold gas ahead of the shock,
-whose cell then takes θ = 0 at both faces until it recovers. The costs under `:ghost` are in the
-two cost tables above.
+The tiled rows leave no unguaranteed side, except for 6 on the static tiles of the converging
+shock at the global step. A regrid's fill takes the shell's admissible fallback
+(`_fill_fallback!`) in every limited run, since a fill can otherwise put a node of a new tile at
+negative ρe in the cold gas ahead of the shock, whose cell then takes θ = 0 at both faces until
+it recovers. The costs under `:ghost` are in the two cost tables above.
 
 With the identity filter row at a node two tiles share, a tiled level's mass drift enters at
-the shared faces as the shock crosses them, and the filter passes carry most of it.
-`part=tiledrift ledger=true` runs the same cylindrical Noh, the level over the first 81 root
-nodes, unlimited and under `patch_interfaces = :closure` except where a row says otherwise, on
-one layout and with one change at a time. The table below was taken with the identity row
-(`conservative=false` on the current tree) at package commit `2d5178f5` on Julia 1.13.3
-(transcript `bench/archive/results/tiledrift.txt`). Beside the composite mass it prints two that use no
-covered mask and no junction weight: each refined patch's single-patch quadrature plus the
-root's from the level's last node out (split), and the root's alone over the whole line, which
-holds the restricted level (root). Drift is against the exact mass at t = 0.6:
+the shared faces as the shock crosses them, and the filter passes carry most of it. That row is
+no longer in the source, nor is the sensor clamped at an interface, so a table with either
+belongs to the source that held it. The limited runs in such a table were taken when a limited
+write was aimed at 1% of the cell's own value. `part=tiledrift ledger=true` runs the same
+cylindrical Noh, the level over the first 81 root nodes, unlimited and under
+`patch_interfaces = :closure` except where a row says otherwise, on one layout and with one
+change at a time. The table below was taken with the identity row at package commit `2d5178f5` on
+Julia 1.13.3 (transcript `bench/archive/results/tiledrift.txt`). Beside the composite mass it
+prints two that use no covered mask and no junction weight: each refined patch's single-patch
+quadrature plus the root's from the level's last node out (split), and the root's alone over the
+whole line, which holds the restricted level (root). Drift is against the exact mass at t = 0.6:
 
 ```
 layout, change                 steps  plateau  deficit  shock   mass      split     root
@@ -2540,10 +2573,10 @@ run, but ten times as much as the unlimited `:ghost` tiles. The filter's share t
 sixfold under the limiter, and the stage's changes from −5e-6 to +5e-5.
 
 The planar Noh (ν = 1) on the same layouts shows the same drift on the tiles with the identity
-row, limited or not (the off column of the planar table below). Its root has 400 nodes and the
-level covers the first 81. The drift there is read at t = 0.5, before the shock reaches the
-level's outer face at x = 0.2005. At t = 0.6 the shock lies on that face, so the planar runs'
-final metrics and unmasked masses measure the coarse-fine face and not the tiles.
+row (the off column of the planar table below). Its root has 400 nodes and the level covers the
+first 81. The drift there is read at t = 0.5, before the shock reaches the level's outer face at
+x = 0.2005. At t = 0.6 the shock lies on that face, so the planar runs' final metrics and
+unmasked masses measure the coarse-fine face and not the tiles.
 
 With the identity row the tiles are closer than the box to the exact solution in the L1 error
 and the shock position, and further from it in the plateau's flatness:
@@ -2562,10 +2595,9 @@ by 61% of their own error against the exact solution (the L1 column of the toggl
 Closing the state filter at a node two same-level patches or two tiles share with conservative
 rows takes the filter passes' share of the tiled level's mass drift down to the box's; what
 remains of the drift under `:closure` enters through the right-hand side at the closure-row
-faces. The rows are the default (package commits `be418e3`, `5853b90` and `b4388f9`), the test
-toggle `CONSERVATIVE_INTERFACE_FILTER` off restoring the identity row for the off columns below,
-and `_conservative_filter_rows` in src/core/kernels.jl describes them: the two
-faces beside the shared node take the explicit value g/σ of the filter's face flux, g the face
+faces. The rows are the default (package commits `be418e3`, `5853b90` and `b4388f9`), and a
+test toggle of those commits restored the identity row for the off columns below.
+`_conservative_filter_rows` in src/core/kernels.jl describes the rows: the two faces beside the shared node take the explicit value g/σ of the filter's face flux, g the face
 stencil of the residual B − A and σ the left-hand side's row sum, so that a patch's corrections
 telescope to the same face value on both sides. A coarse-fine end keeps the identity row, its node
 overwritten by the shell. A limited filter pass holds the shared node, its end face and the face
@@ -2591,22 +2623,34 @@ regridded tiles of 8           +1.73e-3  +1.35e-3  8.700e-3     6848   15.7219  
 regridded box                  +1.88e-5  +2.93e-5               6647   15.6517  50.7%    0.2033  +1.88e-5  +2.93e-5  4.116e-4
 tiles of 8, sensor clamped     +1.05e-3                         6842   15.6924  50.6%    0.2035  +1.94e-4  −4.16e-6  4.832e-3
 tiles of 8, :ghost             +1.87e-5  +2.38e-5  6.396e-4     6636   15.6526  50.7%    0.2033  −2.45e-6  −3.33e-7  5.416e-4
-box, limited                   −5.18e-7  −4.58e-7  6.436e-4     9217   15.6672  50.8%    0.2032  −5.18e-7  −4.58e-7  6.436e-4
-tiles of 8, limited            +4.15e-4  +3.49e-4  1.729e-3     10180  15.6637  51.1%    0.2032  +5.92e-5  +5.43e-5  1.315e-3
-tiles of 8, limited, :ghost    +2.09e-4  +1.56e-4  7.407e-4     8846   15.6612  50.8%    0.2032  +6.78e-5  +6.62e-6  7.063e-4
-tiles of 16, limited, :ghost   +1.18e-4  +8.78e-5  7.214e-4     9012   15.6647  50.9%    0.2032  +4.12e-5  +5.43e-6  7.678e-4
 ```
 
 The regridded box, which has no same-level face and moves with the shock, takes a larger filter
 share than the regridded tiles do with the toggle on. The filter share left on regridded tiles is
 therefore the moving coarse-fine face's, which a static level's face, never reached by the shock,
-does not see. Limited, the filter share under `:closure` is eight times the one under `:ghost`.
-Under `:closure` a limited face's correction is distributed by the divergence's closure-row
-weights, which are not the composite quadrature's h and h/2; at an open `:ghost` end they are.
+does not see.
+
+With the limiter on and the conservative rows, the filter share under `:closure` is seven times
+the one under `:ghost`. Under `:closure` a limited face's correction is distributed by the
+divergence's closure-row weights, which are not the composite quadrature's h and h/2; at an open
+`:ghost` end they are. The columns are those of the table above:
+
+```
+limiter on, layout       steps  plateau  deficit  shock   mass      filter    L1
+box                      7843   15.6682  50.8%    0.2032  −5.22e-7  −4.58e-7  7.056e-4
+box, :ghost              7854   15.6681  50.8%    0.2032  −5.22e-7  −4.58e-7  7.068e-4
+tiles of 8               7820   15.6661  51.4%    0.2032  +7.63e-5  +6.45e-5  1.483e-3
+tiles of 8, :ghost       7880   15.6625  50.9%    0.2032  +8.65e-5  +9.14e-6  8.266e-4
+tiles of 16, :ghost      7861   15.6652  50.7%    0.2032  +5.27e-5  +7.91e-6  8.289e-4
+
+planar Noh, limiter on   drift at t = 0.5
+tiles of 8               +1.4e-4
+tiles of 8, :ghost       +1.3e-4
+```
 
 On the planar Noh, before the shock reaches the level's outer face, the rows take the tiles'
-drift down by about an order of magnitude under `:closure`, limited or not. A smooth pulse at
-rest crossing the tile faces drifts by under two parts in a billion either way:
+drift down by about an order of magnitude under `:closure`. A smooth pulse at rest crossing the
+tile faces drifts by under two parts in a billion either way:
 
 ```
                                  planar Noh, drift at t = 0.5    smooth pulse, drift to t = 0.3
@@ -2614,8 +2658,6 @@ layout, change                   off        on                   off        on
 box                              −7.0e-6    −7.0e-6              +1.12e-10  +1.12e-10
 tiles of 8                       +3.9e-3    +4.1e-4              −1.91e-9   +1.29e-9
 tiles of 8, :ghost               +3.6e-5    −1.1e-5              +1.05e-10  +1.05e-10
-tiles of 8, limited              +8.8e-4    +1.2e-4
-tiles of 8, limited, :ghost      +3.1e-4    +8.5e-5
 ```
 
 The conservative rows conserve the composite pass to round-off for every filter that takes rows,
@@ -2672,39 +2714,19 @@ cylindrical Noh, level over root nodes 1:85     mass, off    mass, on
 tiles of 8                                      +1.83e-5     −2.56e-6
 ```
 
-Under the positivity limiter the rows leave no inadmissible point-step on any tiled row of the
-level tables, under either interface flux, and the Noh tiles' drift falls by a factor of six to
-seven under `:closure` and of three under `:ghost`. `part=levels` runs the rows with the limiter
-on, `conservative=false` giving the off columns; the table gives steps and unguaranteed sides,
-and the Noh tiles' mass drift:
+Under the positivity limiter the conservative rows leave no inadmissible point-step on any tiled
+row of the level tables, under either interface flux, and the limited runs take the same number
+of steps with and without them to 7%. The rows divide the Noh tiles' drift by six to seven under
+`:closure` and by three under `:ghost`. Both columns of a pair were taken on one source, which
+still held the identity row:
 
 ```
-case                                   :closure, off   :closure, on   :ghost, off   :ghost, on
-WC 200, regridded box                  4259, 0         4259, 0        4219, 0       4219, 0
-WC 200, regridded tiles of 8           1420, 0         1416, 0        1429, 0       1410, 0
-WC 200, regridded tiles, subcycled     1440, 0         1413, 0        1459, 0       1437, 0
-blast 64², tiles of 8                  256, 1          256, 0         248, 1        249, 1
-blast 64², tiles of 8, subcycled       219, 0          216, 0         226, 2        227, 0
-Noh ν = 2, tiles of 8                  10221, 0        10180, 0       8881, 0       8846, 0
-Noh ν = 2, tiles of 8, subcycled       3217, 12        3422, 8        2903, 0       2897, 0
-Noh ν = 2, regridded tiles             10114, 28       10292, 18      9329, 38      9279, 0
-Noh ν = 2, regridded, subcycled        3420, 8         3447, 18       3139, 264     3075, 0
-r-z converging shock 33², tiles of 8   330, 31         329, 31        322, 32       323, 48
-the same, subcycled                    201, 50         201, 41        199, 36       199, 36
-the same, regridded tiles              334, 36         334, 35        326, 31       328, 35
-regridded tiles, subcycled             199, 39         199, 31        198, 44       199, 40
-
-Noh ν = 2, mass drift                  :closure, off   :closure, on   :ghost, off   :ghost, on
+Noh ν = 2, limited, mass drift         :closure, off   :closure, on   :ghost, off   :ghost, on
 tiles of 8                             +4.15e-4        +5.92e-5       +2.09e-4      +6.78e-5
 tiles of 8, subcycled                  +4.25e-4        +6.32e-5       +2.16e-4      +6.90e-5
 regridded tiles                        +4.48e-4        +7.57e-5       +2.32e-4      +7.59e-5
 regridded, subcycled                   +5.59e-4        +9.07e-5       +2.35e-4      +7.73e-5
 ```
-
-With the rows the limited `:closure` tiles take within 6% of the steps they take without. The
-regridded, subcycled tiles under `:ghost` leave many more unguaranteed sides with the identity row
-than with the rows, a count whose cause was not traced; the regridded box, which has no
-same-level face, is unchanged.
 
 The rows depend neither on the rank count nor on the storage, and cost nothing measurable. With
 the toggle on, the time reached and the composite mass agree to 5e-15 relative between one, two,
