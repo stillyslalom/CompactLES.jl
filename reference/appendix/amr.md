@@ -2637,8 +2637,11 @@ mass-fraction minimum to t = 0.4 (a scratch script, not kept):
 
 ### bench/archive/movinglevel.jl: disturbances a moving level carries
 
-`julia --project=. -t 1 bench/archive/movinglevel.jl`, one rank and one thread on the
-i9-12900K. The runs use Julia 1.11.4.
+`julia --project=. -t 1 bench/archive/movinglevel.jl derivative_mask=both`, one rank and
+one thread, Julia 1.13.4. The two tables of runs and the rows marked as current are from
+the current source. A paragraph on another source names it; those taken before the parent's
+sensors were dropped at its overwritten nodes (`MASK_CHILD_SENSORS`) are marked so, since
+that change moved every moving row.
 
 A fixed cover carries the uniform fine grid's disturbance to within a factor
 of two under every filter pass and either derivative. A moving cover carries
@@ -2648,9 +2651,9 @@ magnitude.
 
 | moving cover, disturbance over the uniform fine grid's | neither mask | both masks |
 |---|---|---|
-| bubble, level, away | 260 | 8 |
-| shock, beyond 0.05 | 9.4e4 | 140 |
-| shock, beyond 0.02 | | 12 |
+| bubble, level, away | 250 | 8 |
+| shock, beyond 0.05 | 5.5e4 | 30 |
+| shock, beyond 0.02 | 110 | 1.07 |
 
 The configurations are two reduced tutorials:
 
@@ -2670,52 +2673,49 @@ the parent's derivative mask, the package default
 (`MASK_CHILD_DERIVATIVE[]`), and `-plainD` the plain derivatives
 (`derivative_mask=both`). The shock runs accept the state at the axis near
 t_c, which can carry a negative internal energy at a few nodes
-(`validity = :permissive`). Single runs under the overwritten-node CFL ceiling
-and the conservative coarse-fine coupling with its gate testing either side of
-the face (2.4 minutes for both problems); the masses are in the conserved
-quadrature.
+(`validity = :permissive`). Single runs under the default conservative
+coarse-fine coupling; the masses are in the conserved quadrature.
 
 | bubble | away, root | away, level | He mass | layout changes |
 |---|---|---|---|---|
 | coarse | 5.86e-3 | | 4.9e-15 | |
-| fine | 3.97e-6 | | 4.4e-14 | |
-| moving | 2.13e-6 | 3.09e-5 | −5.4e-6 | 2 |
-| moving-plainD | 2.17e-6 | 3.68e-5 | +7.7e-7 | 2 |
-| moving-plain | 3.11e-4 | 9.05e-4 | +1.0e-4 | 12 |
-| moving-plain-plainD | 2.59e-4 | 1.05e-3 | +8.0e-5 | 13 |
-| fixed | 1.34e-7 | 3.93e-6 | −1.3e-6 | 0 |
-| fixed-plainD | 3.95e-8 | 3.93e-6 | −1.3e-6 | 0 |
-| fixed-plain | 2.94e-6 | 3.93e-6 | −1.4e-6 | 0 |
+| fine | 3.97e-6 | | 4.5e-14 | |
+| moving | 1.87e-6 | 3.31e-5 | +1.3e-6 | 2 |
+| moving-plainD | 2.04e-6 | 3.30e-5 | +4.8e-7 | 2 |
+| moving-plain | 2.48e-4 | 1.05e-3 | −2.3e-4 | 15 |
+| moving-plain-plainD | 2.00e-4 | 1.00e-3 | −1.7e-4 | 14 |
+| fixed | 9.53e-8 | 3.90e-6 | −3.0e-7 | 0 |
+| fixed-plainD | 3.44e-8 | 3.90e-6 | −3.0e-7 | 0 |
+| fixed-plain | 2.05e-6 | 3.90e-6 | −1.9e-7 | 0 |
+| fixed-plain-plainD | 2.10e-6 | 3.90e-6 | −1.9e-7 | 0 |
 
-| shock | root steps | beyond 0.02 | beyond 0.05 | layout changes | inadmissible |
-|---|---|---|---|---|---|
-| coarse | 673 | 7.50e-3 | 7.23e-4 | 0 | 0 |
-| fine | 2023 | 2.91e-4 | 2.69e-7 | 0 | 0 |
-| moving | 673 | 3.56e-3 | 3.83e-5 | 125 | 2 |
-| moving-plainD | 762 | 1.92e-2 | 2.64e-4 | 105 | 0 |
-| moving-plain | 675 | 2.60e-2 | 2.48e-2 | 152 | 3 |
-| moving-plain-plainD | 762 | 4.37e-2 | 2.54e-2 | 171 | 0 |
-| fixed | 673 | 2.96e-4 | 1.98e-7 | 0 | 0 |
-| fixed-plainD | 797 | 2.22e-4 | 1.71e-7 | 0 | 2 |
-| fixed-plain-plainD | 798 | 3.35e-4 | 2.44e-7 | 0 | 2 |
+| shock | root steps | beyond 0.02 | beyond 0.05 | layout changes |
+|---|---|---|---|---|
+| coarse | 673 | 7.50e-3 | 7.23e-4 | 0 |
+| fine | 2023 | 2.91e-4 | 2.69e-7 | 0 |
+| moving | 672 | 3.11e-4 | 8.02e-6 | 160 |
+| moving-plainD | 671 | 2.83e-2 | 1.05e-3 | 105 |
+| moving-plain | 672 | 2.51e-2 | 2.34e-2 | 154 |
+| moving-plain-plainD | 671 | 3.23e-2 | 1.47e-2 | 151 |
+| fixed | 669 | 2.96e-4 | 1.98e-7 | 0 |
+| fixed-plainD | 669 | 2.96e-4 | 1.98e-7 | 0 |
+| fixed-plain | 669 | 2.95e-4 | 1.98e-7 | 0 |
+| fixed-plain-plainD | 669 | 2.95e-4 | 1.98e-7 | 0 |
 
-The shock's columns take the larger of the root and the level; the last
-column counts the inadmissible nodes at t = 0.221, after the collapse.
+The shock's columns take the larger of the root and the level. No run ends with
+an inadmissible node at t = 0.221, after the collapse.
 
-The coarse-fine correction under the gate testing either side of the face
-raises the moving shock's disturbance. With the correction off, or under the
-default gate, which tests the uncovered nodes alone, the moving row comes
-within a fifth of the fine grid's. How the correction does it is under
+A gate of the coarse-fine correction that tests either side of the face raises
+the moving shock's disturbance; the default, which tests the uncovered nodes
+alone, does not. How the correction does it is under
 [bench/archive/reflux.jl](#bencharchiverefluxjl-the-conservative-coarse-fine-coupling).
+The table was taken before `MASK_CHILD_SENSORS`:
 
 | moving shock, beyond 0.02 | moving | moving-plainD |
 |---|---|---|
-| correction off (`conservative = false`) | 3.38e-4, 1.16 times the fine grid's | 1.08e-2 |
-| default gate, testing the uncovered nodes alone | 3.05e-4, 1.05 times | |
-
-The plain bubble run's mass change lies in the steps that changed the layout,
-which account for +1.3e-4. With the derivative mask the shock's root takes 12
-to 16% fewer steps.
+| gate testing either side of the face | 3.56e-3, 12 times the fine grid's | 1.92e-2 |
+| correction off (`conservative = false`) | 3.38e-4, 1.16 times | 1.08e-2 |
+| default gate | 3.05e-4, 1.05 times | |
 
 **Attribution.** The root's filter pass is the cause of the moving bubble's
 disturbance. Its residual at the covered nodes, where the restricted bubble
@@ -2725,8 +2725,8 @@ interpolated from. Neither the regrid fill nor the level's own pass matters at
 this level. A scratch script (not kept) replaced the state at regrids, reset
 parent nodes to the exact solution after each step, or switched the filter
 pass per level, on the plain bubble run (level, away: 1.19e-3). This and the
-next table were taken at `d5fd609`, before the overwritten-node ceiling,
-which leaves the bubble rows above unchanged:
+next table were taken at `d5fd609`, before the overwritten-node ceiling and
+`MASK_CHILD_SENSORS`:
 
 | change | level, away |
 |---|---|
@@ -2767,7 +2767,8 @@ every covered node:
 
 "Unchanged" is every printed digit of every row from the interface window to
 the temporal order section; under the overwritten-node ceiling the default
-leaves them unchanged as well. This table predates the derivative mask. The
+leaves them unchanged as well. This table predates the derivative mask and
+`MASK_CHILD_SENSORS`. The
 first of the shock's two figures varies about fourfold over these settings
 without a trend. It is the precursor the parent's derivatives place ahead of
 the shock, which the next paragraphs attribute.
@@ -2777,17 +2778,32 @@ is the alternating tail of the root's compact derivative across the
 restricted shock, which reaches the face node from the covered nodes behind
 it. Masking the root's divergences and gradients at the covered nodes
 together removes it, and either alone does not. Under the plain derivatives
-the precursor falls as `tag_buffer` widens, every run with the positivity
-limiter on (`limiter=true`) ending admissible:
+the precursor falls as `tag_buffer` widens. The positivity limiter keeps the
+plain derivatives, and every run with it on (`limiter=true`) ends admissible.
+Its rows are current:
 
 | `tag_buffer` | 4 | 6 | 8 | 12 | 16 |
 |---|---|---|---|---|---|
-| shock's level beyond 0.02, plain derivatives, limiter on (fine grid: 1.93e-4) | 9.33e-3 | 6.58e-3 | 5.25e-3 | 2.51e-3 | 1.22e-3 |
+| shock's level beyond 0.02, limiter on (fine grid: 1.96e-4) | 2.27e-2 | 1.38e-2 | 9.86e-3 | 2.49e-3 | 2.21e-3 |
+
+The rest of this paragraph's tables come from scratch builds that were not kept.
+They were taken before `MASK_CHILD_SENSORS`, and those with the limiter on also
+before it aimed a limited write at the first-order internal energy, so none of
+them can be repeated on the current source as it stands.
 
 The fill of the nodes a regrid newly covers changes the level's disturbance,
 but the fill only carries it inward, since a fixed box with its inner face
 ahead of the shock (`fixed_inner=0.1`, the face at r = 0.0881) carries it as
-well.
+well. On the current source that box's level reads as follows, the root ahead of the
+face reading more in every row:
+
+| fixed box at r > 0.0881, current | level, beyond 0.02 |
+|---|---|
+| limiter off, masked derivatives (default) | 8.05e-5 |
+| limiter off, plain derivatives | 2.49e-3 |
+| limiter on, plain derivatives | 4.79e-3 |
+
+The fill's two rows at the wider buffer:
 
 | `tag_buffer` 8, nodes a regrid newly covers | level, beyond 0.02 |
 |---|---|
@@ -2798,7 +2814,7 @@ On that fixed box a scratch script (not kept) switched one candidate off at a
 time, the level's maximum falling at the face node when the shock is six root
 spacings inside it:
 
-| change, fixed box at r > 0.0881, limiter on | level, beyond 0.02 |
+| change, fixed box at r > 0.0881, limiter on, earlier source | level, beyond 0.02 |
 |---|---|
 | none | 4.61e-3 |
 | no filter pass on the root | 6.46e-3 |
@@ -2832,9 +2848,9 @@ derivative, decaying by 0.4 per node toward the face.
 | gradients alone | 4.10e-3 |
 | both | 1.21e-4 |
 
-The mask's variants were chosen with the limiter on, its registers holding the
-masked divergence unless a row says otherwise, on the fixed box and the moving
-box at `tag_buffer` 4:
+The mask's variants were chosen with the limiter on, on the earlier source, its
+registers holding the masked divergence unless a row says otherwise, on the
+fixed box and the moving box at `tag_buffer` 4:
 
 | variant | fixed | moving |
 |---|---|---|
@@ -2845,19 +2861,34 @@ box at `tag_buffer` 4:
 | registers holding the plain divergence | 2.59e-3 | 7.12e-3 |
 | registers restoring the dropped source at the masked nodes | 8.05e-5 | 3.29e-4 |
 
-The last arrangement gives 2.61e-4 at `tag_buffer` 8, every run ending
+The last arrangement gave 2.61e-4 at `tag_buffer` 8, every run ending
 admissible. Under the limiter the mask nevertheless stays off, even when it
-is enabled, because neither register arrangement holds up on the limiter's
-refined rows of `bench/archive/positivity.jl part=levels`. Registers holding the
-masked divergence carried its dropped flux to every face beyond the masked
-nodes, and registers restoring the dropped source left inadmissible nodes and
-unguaranteed faces where the plain derivatives leave none.
+is enabled, because on that source neither register arrangement held up on the
+limiter's refined rows of `bench/archive/positivity.jl part=levels`. Registers
+holding the masked divergence carried its dropped flux to every face beyond the
+masked nodes, and registers restoring the dropped source left inadmissible nodes
+and unguaranteed faces where the plain derivatives left none.
 
-| limiter's refined rows | cylindrical Noh box (`noh43`) | Woodward–Colella |
+| limiter's refined rows, earlier source | cylindrical Noh box (`noh43`) | Woodward–Colella |
 |---|---|---|
-| plain derivatives | plateau 14.83, shock radius 0.2086 | no unguaranteed faces |
 | registers holding the masked divergence | plateau 12.86, shock radius 0.2282, 19.8% of the stage faces limited | lost positivity at step 1140 |
 | registers restoring the dropped source at the masked nodes | 31 shell and 42 other inadmissible nodes | 934 unguaranteed faces |
+
+The first of these failures does not recur on the current source. With the test
+that keeps the mask off under the limiter taken out in a scratch script, the
+registers hold the masked divergence, and the Noh and Woodward–Colella boxes come
+out as they do under the plain derivatives. The mask no longer gains anything
+consistent there either: it raises the moving shock's precursor at the default
+buffer and lowers it at a buffer of 8. The mask therefore stays off under the limiter
+for want of a gain, and the second arrangement was not tried again.
+
+| current source, limiter on | plain derivatives (default) | masked, registers holding the masked divergence |
+|---|---|---|
+| Noh box (`noh43`): plateau, shock radius | 14.9341, 0.2075 | 14.9330, 0.2075 |
+| the same: inadmissible nodes, unguaranteed sides | 0, 890 | 0, 1020 |
+| Woodward–Colella box: inadmissible nodes, unguaranteed sides | 0, 0 | 0, 0 |
+| moving shock, level beyond 0.02, `tag_buffer` 4 | 2.27e-2 | 2.60e-2 |
+| the same, `tag_buffer` 8 | 9.86e-3 | 4.03e-3 |
 
 **Composite conservation.** Uncorrected, the derivative mask loses far more
 mass than the plain derivatives, since the removed tail carries part of the

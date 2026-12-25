@@ -362,9 +362,11 @@ magnetized target; I2–I5 for a low-Mach mixing case.
   linear. Each extension's face weights come from its own rows: the metric's
   face areas, the fold's mirrored rows, the interface rows. The parent's
   derivative mask (A18) stays off under the limiter, whose stage face fluxes
-  are a running sum of a divergence the mask does not conserve: registers
+  are a running sum of a divergence the mask does not conserve. Registers
   holding the masked divergence, or restoring its dropped source at the
-  masked nodes, broke the refined Noh and Woodward–Colella rows
+  masked nodes, broke the refined Noh and Woodward–Colella rows of an earlier
+  source. On the current one the first form leaves the rows tried admissible
+  and does not lower the moving shock's precursor consistently
   ([measurements](appendix/amr.md#bencharchivemovingleveljl-disturbances-a-moving-level-carries)).
   **Depends on:** N26's stage in `src/`.
   **Gate:** per configuration, no inadmissible point on its strong-shock
