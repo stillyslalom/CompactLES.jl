@@ -625,13 +625,16 @@ promotion.
   parent's density beside the face holds an unresolved feature, since the
   two grids' tangential quadratures differ at order H³ per line and
   corrected everywhere they took a 2-D entropy wave from sixth order to
-  second
+  below second
   ([measurements](appendix/amr.md#bencharchiverefluxjl-the-conservative-coarse-fine-coupling)).
   Remaining: device kernels for the captures, the fold and the application,
   and a stacked level's per-stack captures; the limiter's stage and filter
   registers at a junction; and, for exact conservation of smooth flow, a
   tangential transfer and corner and axis terms of the quadrature high-order
-  enough that the ungated correction keeps the interface orders.
+  enough that the ungated correction keeps the interface orders. Removing
+  from each line the second difference that is the leading term of the
+  tangential mismatch does not restore those orders: the error stays far
+  above the uncorrected coupling's.
   To try first: the mismatch of a step the gate leaves uncorrected is
   discarded, and that discarded mismatch is the whole of the default's mass
   drift on a planar shock crossing. Held on the line until the gate next
@@ -641,10 +644,41 @@ promotion.
   passes under the parent's derivative mask, partly cancels the gate's
   share, and is not reached by this change; the level rows' mass guards stay
   as they are until it is tried.
+  Open as well: a deposit that keeps composition on its line. The correction
+  is averaged over each connected run of flagged lines, which mixes
+  composition and tangential velocity along a face that a strong shock
+  crosses
+  ([measurements](appendix/amr.md#bencharchivereflux_formsjl-the-form-of-the-coarse-fine-correction)).
+  The form sought must also survive a strong shock leaving a fixed level
+  through a corner, a shock crossing a slanted density front where the
+  coarse-fine face ends on a slip wall, two unlike gases in that
+  configuration, and a level in tiles. The average itself loses the tiled
+  corner, a planar shock at the front between two gases and a blast at finer
+  spacing, all of which the uncorrected coupling completes.
+  Tried, in `bench/archive/reflux_forms.jl`, each losing a case that the
+  average completes:
+  - each line's own mismatch: fails at the corner at a pressure ratio near
+    thirty, and at the front between two gases;
+  - smoothing among neighbours: fails at the same corners;
+  - a line's own mass, the momentum and energy shared: carrying its kinetic
+    energy, the mass turns the internal energy at the foot of the slanted
+    front negative and the run stalls; carrying its internal energy too, it
+    passes there in one gas, and fails in two and at the corner of a level in
+    another position;
+  - the acoustic part shared, the rest on its line: passes every corner,
+    tiled too, and fails on a blast into cold gas and at the front between
+    two gases;
+  - composition-weighted sharing, mass moved with the composition of the line
+    it leaves: cools the corner more than the average, and fails there at the
+    stronger shocks, at finer spacing and in another position of the level.
+
   **Gate:** the device path bitwise against the host on the A14 cases;
   under the limiter, the Noh and Woodward–Colella level rows admissible with
   the composite budget held; ungated, the interface rows of
-  `test/convergence.jl` unchanged.
+  `test/convergence.jl` unchanged; for the deposit, the layer and patch cases
+  of `bench/archive/reflux_forms.jl` within ten times the uncorrected
+  coupling's error, and every survival case completed there that the average
+  or the uncorrected coupling completes.
 
 - [ ] **A16 — Make the level coupling stable without the filter.**
   Under the default ghost fluxes and no filter, the one-step map of a

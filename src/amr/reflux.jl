@@ -57,16 +57,32 @@
 # parent line whose cell holds them, and the two grids' tangential
 # quadratures differ by order H³ per line, more beside the r-z axis, which
 # summed per line is again a first-order source (a 2-D entropy wave fell from
-# sixth order to second). A junction line is therefore corrected only in a
+# sixth order to below second). A junction line is therefore corrected only in a
 # step in which the parent's density, at an uncovered node within
 # `GATE_REACH` nodes of the face, holds a feature its spacing does not
 # resolve (the masks' fourth-difference test); smooth flow is left to the
 # uncorrected coupling, whose drift converges with the spacing. The covered
 # nodes are not tested: they hold the restricted shock the child resolves,
 # and correcting for it put the parent's error into the gas ahead of a
-# converging shock. Each connected run of flagged lines on a face
-# takes its summed correction as one change over the run, so the tangential
-# difference, which telescopes along the run, is not put on any one node.
+# converging shock.
+#
+# Each connected run of flagged lines on a face takes its summed correction as
+# one change over the run, so the tangential difference, which telescopes along
+# the run, is not put on any one node. The average has a cost: it carries the
+# species mass and the tangential momentum of one line to the others. A strong
+# shock crossing a layer flags every line at once, and the layer's composition
+# and tangential velocity are mixed along the face, where the uncorrected
+# coupling leaves them in place. Smooth flow does not depend on the average,
+# since the gate leaves it uncorrected. The average is kept because more runs
+# survive with it. With its own mismatch on each line, a strong shock leaving a
+# level through a corner fails at pressure ratios the average passes. The forms
+# tried between the two share the momentum and energy alone or the acoustic part
+# alone, move mass with the composition of its line, or smooth among neighbours.
+# Each fails where the average completes: on such a shock, on a blast into cold
+# gas, or on a shock crossing a slanted density front where the face ends on a
+# wall. The average is not safe either: with the level in tiles, or two unlike
+# gases at such a front, it loses shocks that the uncorrected coupling completes
+# (bench/archive/reflux_forms.jl; roadmap item A20).
 #
 # The correction's node is the parent's next node out from the face, not the
 # face node, which the shell imposes on the child's boundary plane: there it
