@@ -36,8 +36,11 @@
 # increment enters dQ before the low-storage update and the register r_d, so
 # the next stage's A_{k+1} sees it. A cell where the first-order bound fails
 # or whose first-order half state is inadmissible is counted as unguaranteed;
-# the latter takes θ = 0 from that side. At the default `:neutral3` wall node
-# (W/h = 0.215) the bound fails above a CFL of about 0.32. A cell on a closed
+# the latter takes θ = 0 from that side. The bound is tightest at a closed end,
+# whose node holds 0.215 h under the default `:neutral3` rows, and tighter in
+# two and three dimensions, where the cells of an edge or a corner sum the
+# rates of several closed ends. Setup computes the CFL number at which it first
+# fails and warns above it (`_limiter_cfl_limit`). A cell on a closed
 # end takes its boundary face, which is never limited, in one part with its
 # interior face rather than in two halves: split in two, the wall's pressure
 # flux alone leaves a half state whose kinetic energy exceeds E behind a strong
@@ -479,6 +482,74 @@ function _validate_positivity(bcs, metric, stretch, patch_grid, nlev, backend, e
         end
     end
     return nothing
+end
+
+# The largest CFL number at which every cell the limiter holds meets the
+# first-order bound 2τΛ ≤ 1 in gas at rest, from the weights of the
+# configuration's global lines, so that every rank computes one value without a
+# reduction. In gas at rest the step is C / (c S), S² = Σ_d 1/h_d², a stage
+# advances at most `advance` of it, and Λ = c Σ_d 1/W_d, so the bound reads
+# 2 C advance Σ_d (1/W_d) ≤ S. The grid is a product of lines, and the cell that
+# fails first takes the smallest weight of every direction. A cell on a closed
+# end takes its own direction in one part, without the factor 2, which leaves
+# the factor only where some direction of the cell is not an end; the radial
+# pass forms one rate for the whole cell and keeps the factor at its far end.
+# The weights of the fold's nodes are h, and the bound of the fold's face
+# (`AXIS_SHARE`) is met at any CFL number the far end meets.
+#
+# Moving gas shifts the limit through A_d: a uniform stream along d alone
+# approaches W_d / (2 `advance` h_d), so a stream normal to a wall lowers the
+# limit of a line of walls to that of the radial far end. The limit is a
+# property of the bound and not of a run: a cell above it is unguaranteed only
+# at a face its high-order update would limit.
+#
+# `rows` are an interface's rows (`_limiter_end_rows`). `refined` adds the line
+# of a refined patch between two of them, at the root's CFL number, whose end
+# nodes the limiter holds where a tile of the same level shares them.
+function _limiter_cfl_limit(bcs, metric, deriv, n_global, n_halo::Int, L_domain,
+                            patch_grid, rows, tile, refined::Bool, ::Type{T}) where {T}
+    radial = _limiter_radial_line(bcs, metric, n_global)
+    dims = findall(>(1), n_global)
+    periodic = ntuple(d -> n_global[d] > 1 ? isperiodic(bcs[d][1]) : true, 3)
+    folded(d) = bcs[d][1] isa Union{SymmetryPlaneBC,AxisBC,OriginBC}
+    spacing(d) = Float64(L_domain[d]) /
+                 (n_global[d] - (periodic[d] ? 0 : folded(d) ? 0.5 : 1))
+    # h/W at its largest over the nodes of each direction's lines, of those
+    # that split their direction in two (`inner`) and of the closed ends'.
+    inner = zeros(3)
+    ends = zeros(3)
+    function add!(d, N, lo, hi, held_lo, held_hi)
+        W = _limiter_line_weights(deriv, N, one(T), n_halo, T, lo, hi)[1]
+        inner[d] = max(inner[d], 1 / minimum(@view W[2:end-1]))
+        held_lo && (ends[d] = max(ends[d], 1 / W[1]))
+        held_hi && (ends[d] = max(ends[d], 1 / W[end]))
+        return nothing
+    end
+    held(d, side) = !(bcs[d][side] isa DirichletBC)
+    for d in dims
+        inner[d] = 1
+        if patch_grid[d] > 1
+            regions = patch_slabs(n_global, periodic, patch_grid)
+            for (i, r) in enumerate(regions)
+                shared_lo = i > 1 || periodic[d]
+                shared_hi = i < length(regions) || periodic[d]
+                add!(d, r.extent[d], shared_lo ? rows : nothing,
+                     shared_hi ? rows : nothing,
+                     shared_lo || (held(d, 1) && !folded(d)), shared_hi || held(d, 2))
+            end
+        elseif !periodic[d]
+            add!(d, n_global[d], nothing, nothing, held(d, 1) && !folded(d), held(d, 2))
+        end
+        # A line long enough that its two ends' weights are those of any other.
+        refined && add!(d, 64, rows, rows, _tiled(tile), _tiled(tile))
+    end
+    radial && (inner .= max.(inner, ends); ends .= 0)
+    most(d) = max(inner[d], ends[d]) / spacing(d)
+    total = sum(most, dims)
+    split = maximum(d -> total - most(d) + inner[d] / spacing(d), dims)
+    whole = all(>(0), ends[dims]) ? sum(d -> ends[d] / spacing(d), dims) : 0.0
+    advance = maximum(_stage_advance, 1:5)
+    return sqrt(sum(d -> 1 / spacing(d)^2, dims)) / (advance * max(2 * split, whole))
 end
 
 # The fewest parent nodes a regridded box spans along a dimension under the

@@ -1089,11 +1089,16 @@ keywords the ones given after it override.
   outside the guarantee; on a radial grid they are a part of each cell's
   update and inside it, except where they alone would take the cell below its
   bound, and the cell then takes first-order fluxes. A cell whose
-  first-order step violates its own CFL bound is outside it too, which at a
-  wall node under the default closure rows happens above a CFL of about
-  0.32, and at the spherical origin above about 0.6. The limiter acts in
-  `run!`; a direct
-  [`step!`](@ref) takes the unlimited step. When on, it holds a node register
+  first-order step violates its own CFL bound is outside it too. The bound is
+  tightest at a wall and in the corners where walls meet, and setup warns
+  when `cfl` is above the value at which it first fails in gas at rest: under
+  the default closure rows, on spacings equal in every direction, about 0.64
+  on a line between walls and 0.32 on a radial one, 0.37 and 0.34 in two
+  dimensions with walls in one direction and in both, and 0.24 in a
+  three-dimensional box of walls. The flux through a wall itself is never
+  limited, and the artificial normal stress in it can leave ρe negative in the
+  corner cell of two walls that reflect a strong shock. The limiter acts in
+  `run!`; a direct [`step!`](@ref) takes the unlimited step. When on, it holds a node register
   per conserved component and active direction, about a fifth more memory in
   three dimensions, and a step costs 1.1 to 1.7 times the unlimited one;
   [`positivity_counts`](@ref) reports how often it acted. It requires the

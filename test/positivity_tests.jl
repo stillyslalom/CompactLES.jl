@@ -2,8 +2,9 @@
 # form of the divergence it rests on, a run it never acts in (bitwise the
 # unlimited run), a strong shock in one dimension that it keeps admissible,
 # an expansion far below the initial internal energy that it leaves alone, the
-# shares of a cold stream's cells beside hot gas, and the bound it takes from
-# the state entering `run!`; on the radial lines folded at the cylindrical axis
+# shares of a cold stream's cells beside hot gas, the CFL number at which its
+# first-order bound fails, and the bound it takes from the state entering
+# `run!`; on the radial lines folded at the cylindrical axis
 # and the spherical origin, the face form with the fold's face value, a run it
 # never acts in, a blast it keeps admissible while conserving, and the Noh
 # implosions under strict validity; on
@@ -336,6 +337,64 @@ end
         centred = moved(0, 0)
         @test maximum(abs, circshift(centred, (11, 8, 0)) .- moved(11, 8)) <
               1e-10 * maximum(abs, centred)
+    end
+
+    @testset "the CFL number at which the first-order bound fails" begin
+        wall2 = (SlipWallBC(), SlipWallBC())
+        limit(bcs, n; metric=CartesianMetric(), tile=(0, 0, 0), refined=false,
+              rows=nothing) =
+            CL._limiter_cfl_limit(bcs, metric, CL.lele_d1_6(Float64), n, 5, (1.0, 1.0, 1.0),
+                                  (1, 1, 1), rows, tile, refined, Float64)
+        # The values bisection on whole steps gives at these resolutions.
+        @test limit((wall2, per3[2], per3[3]), (64, 1, 1)) ≈ 0.6394 atol = 1e-3
+        @test limit((wall2, per3[2], per3[3]), (64, 64, 1)) ≈ 0.3739 atol = 1e-3
+        @test limit((wall2, wall2, per3[3]), (32, 64, 1)) ≈ 0.3067 atol = 1e-3
+        @test limit((wall2, wall2, wall2), (32, 32, 32)) ≈ 0.2376 atol = 1e-3
+        @test limit(per3, (32, 32, 1)) ≈ 1.0518 atol = 1e-3
+        @test limit(((OriginBC(), SlipWallBC()), per3[2], per3[3]), (48, 1, 1);
+                    metric=SphericalMetric()) ≈ 0.3212 rtol = 1e-2
+        # A Dirichlet plane is not held, so its node sets nothing.
+        fixed = DirichletBC((x, y, z, t) -> Prim(rho=1.0, u=(0.0, 0.0, 0.0), p=1.0))
+        @test limit(((fixed, fixed), per3[2], per3[3]), (64, 1, 1)) > 0.9
+        # A tile of a refined level holds the nodes it shares with another.
+        rows = CL._limiter_end_rows(CL.lele_d1_6(Float64), :closure, :extended, nothing)
+        @test 0.4 < limit(per3, (48, 48, 1); rows, refined=true, tile=(8, 8, 8)) < 0.6
+
+        # The θ pass itself, in gas at rest: face values that empty either cell
+        # of every face leave no side unguaranteed just below that number, and
+        # the corner's sides above it.
+        prob = Problem(eos=POS_GAS, transport=ConstantTransport(mu0=0.0),
+                       domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)),
+                       bcs=(wall2, wall2, per3[3]),
+                       ic=(x, y, z) -> Prim(rho=1.0, u=(0.0, 0.0, 0.0), p=1.0))
+        s, Q = setup(prob, Numerics(n_global=(32, 64, 1), cfl=0.3,
+                                    art=ArtificialProperties(enabled=true),
+                                    positivity_limiter=true))
+        run!(s, Q; tfinal=1.0, nmax=1)
+        ps, lim = CL.sole_patch(s), only(getfield(s, :positivity).limiters)
+        state = CL.sole_state(Q)
+        dt = CL.compute_dt(s, Q) / 0.3  # at a CFL number of one
+        advance = maximum(CL._stage_advance, 1:5)
+        CL._share_rates!(lim, ps, state, 1:3)
+        faces = lim.scratch.faces
+        function sides(cfl)
+            lim.counters.counts .= 0
+            for d in 1:2, sgn in (1, -1)
+                for c in 1:5
+                    fill!(faces[c], 0.0)
+                end
+                # A wall's own face, face 0 or n, is never limited and stays 0.
+                n, o = ps.decomp.n_local[d], ps.decomp.n_halo_d[d]
+                for I in CartesianIndices(faces[5])
+                    o < I[d] < o + n || continue
+                    faces[5][I] = isodd(I[d]) ? 1e3 * sgn : -1e3 * sgn
+                end
+                CL._limit_faces!(lim, ps, state, d, advance * cfl * dt, 1)
+            end
+            return lim.counters.counts[5]
+        end
+        @test sides(0.303) == 0
+        @test sides(0.311) > 0
     end
 
     @testset "face form of a radial line folded at r = 0" begin

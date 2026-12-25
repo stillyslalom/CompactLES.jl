@@ -1817,8 +1817,10 @@ never on a substep or a stage.
 
 ### What is proved
 
-Nothing in the discretization guarantees a mass fraction in [0, 1], a
-positive density or an admissible energy. The failsafe restores the first to
+Nothing in the default discretization guarantees a mass fraction in [0, 1], a
+positive density or an admissible energy, and the positivity limiter, off by
+default, guarantees the last two
+[under a CFL condition](#the-guarantee-of-the-positivity-limiter). The failsafe restores the first to
 within the species band and the second exactly, after a step and by
 substitution. With a nonnegative diffusivity the continuous `:bulk` model
 satisfies every entropy inequality and the continuous `:partial_density` model the
@@ -1838,17 +1840,58 @@ the high-order update as a convex combination of first-order updates that are
 each admissible under a CFL condition, with a limiter that scales the
 reconstruction toward the cell average (Zhang & Shu, J. Comput. Phys. 229,
 2010), or they blend the high-order flux toward a first-order
-positivity-preserving flux (Hu, Adams & Shu, J. Comput. Phys. 242, 2013). This
-scheme has neither ingredient: its derivative is a line solve coupling every
-node of the line, it carries no first-order flux to blend toward and no cell
-average to limit about, and the compact filter is linear and not monotone. A
-correction of the second kind would need the compact divergence written as a
-difference of face fluxes and a first-order flux beside it; neither exists in
-the code. Woodward–Colella, planar Noh and Sedov carry points of negative
-internal energy ahead of every strong front, and each floor or limit on them
-that was measured fails at least one validation guard
-([CALIBRATION_APPENDIX.md](appendix/shocks.md#negative-internal-energy-ahead-of-a-shock)),
-so such a flux is the repair that remains.
+positivity-preserving flux (Hu, Adams & Shu, J. Comput. Phys. 242, 2013). The
+default run has neither ingredient: its derivative is a line solve coupling
+every node of the line, there is no cell average to limit about, and the
+compact filter is linear and not monotone. Woodward–Colella, planar Noh and
+Sedov carry points of negative internal energy ahead of every strong front,
+and each floor or per-point limit on them that was measured fails at least one
+validation guard
+([CALIBRATION_APPENDIX.md](appendix/shocks.md#negative-internal-energy-ahead-of-a-shock)).
+
+### The guarantee of the positivity limiter
+
+`Numerics(positivity_limiter = true)` supplies the second kind of repair. The
+compact divergence of a closed line is a difference of face fluxes under
+positive node weights, so each stage increment can be blended, face by face,
+toward τ times a Lax–Friedrichs flux of the stage's base state, and each filter
+correction toward zero. The method is in the header of
+`src/solver/positivity_setup.jl`.
+
+A cell writes its update as a convex combination of one half state per face and
+direction. The direction d has the share A_d/(W_d Λ), Λ = Σ_d A_d/W_d, with W_d
+the node weight and A_d the largest |u_d| + c over the cell and its two
+neighbours along d. A first-order half state is then admissible when 2τΛ ≤ 1,
+and the blend keeps ρ and ρe of every half state, hence of the cell, positive.
+The density stays at or above a small fraction of the cell's own value and of the
+initial minimum, whichever is lower; ρe stays above the lower of that and the
+value the first-order flux gives, and above the rounding step of the total
+energy. The guarantee holds for
+
+- a cell whose 2τΛ is at most one. Setup computes from the weights the CFL
+  number at which the first cell fails in gas at rest, and warns above it
+  (`_limiter_cfl_limit`). The closed ends set it, and it falls with the number
+  of directions in which walls close the lines, since the rates of a corner
+  cell's ends add;
+- the update by the face fluxes of a Cartesian grid, molecular and artificial
+  fluxes included. Source terms and the NSCBC corrections are added outside it,
+  while on a radial line the node terms take a share of their own;
+- a cell on a closed end up to its boundary face, which is never limited. A
+  conductive flux through an isothermal wall can take more from the cell than it
+  holds. At any wall the normal momentum flux carries the molecular and
+  artificial normal stress beside the pressure, and the momentum it gives the
+  cell counts against ρe, which `enforce!` then lowers by that kinetic energy.
+  Under a strong shock reflected where two walls meet ρe can become negative in
+  the corner cell at any CFL number;
+- the mixture density and ρe, not the partial densities, whose undershoots are
+  inside the species band by design;
+- the nodes the limiter holds, which exclude a Dirichlet plane, the nodes a
+  refined patch takes from its parent and the parent nodes a child overwrites.
+
+A side for which it does not hold is counted
+(`positivity_counts(solver).unguaranteed`). Such a side takes the first-order
+flux where its high-order half state fails, which is often admissible still, so
+a count above zero does not imply an inadmissible point.
 
 ### Attributing the conserved budgets
 

@@ -252,6 +252,14 @@ include("capability_cases.jl")
             s, _ = @test_logs (:warn, r"closure") match_mode=:any setup(closed, num)
             @test getfield(s, :interface_flux) === :closure
         end
+        # The first-order bound fails in the corner of a box of slip walls
+        # above a CFL number of 0.34. An unlimited run has no such bound.
+        corner(cfl, on) = setup(C.problem(bcs=(wall, wall, per)),
+                                Numerics(; n_global=(32, 32, 1), cfl,
+                                         positivity_limiter=on))
+        @test_logs (:warn, r"positivity_limiter.*cfl = 0\.34") match_mode=:any corner(0.5, true)
+        @test_logs min_level=Base.CoreLogging.Warn corner(0.2, true)
+        @test_logs min_level=Base.CoreLogging.Warn corner(0.5, false)
         rejects("positivity_limiter: on refined levels takes level_restriction = :inject",
                 closed, limited(amr=AMR(initial=Box((0.3, 0, 0), (0.7, 1, 1)),
                                         level_restriction=:filter),

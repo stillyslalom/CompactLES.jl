@@ -131,6 +131,11 @@ interface.
 artificial properties on. On a tiled level the solution of such a run depends
 on the rank count, since a round-off perturbation grows to a visible
 difference within a few hundred steps.
+The guarantee holds under a bound on the step that is tightest where the lines
+close, at walls and at patch interfaces. Setup warns when `cfl` is above the
+value at which the bound first fails in gas at rest, about 0.34 in a
+two-dimensional box of walls; the run proceeds, and the cells limited without
+the guarantee are counted ([`Numerics`](@ref)).
 A closed line needs enough nodes for the face form and the filter's face
 relation: 25 under the default derivative, 31 under [`lele_d1_8`](@ref) and
 41 under [`lele_d1_10`](@ref). A line ending at a same-level interface or a
