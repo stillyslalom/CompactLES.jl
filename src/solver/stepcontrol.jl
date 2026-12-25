@@ -168,8 +168,8 @@ has completed, so a step that fails does not run them, but the steps between
 the savepoint and the failure have run theirs, and those are the effects the
 rewind reverses. A regrid that changes the layout replaces the savepoint, so a
 rollback never crosses one. With `retries > 0`, a regrid check that is due on a
-state with a non-finite rate or a density that is not positive waits until the
-rollback has replaced that state.
+state the step checks would reject waits until the rollback has replaced that
+state.
 
 Rollback can recover an abrupt failure caused by an excessive initial CFL. It
 does not recover gradual degradation when the most recent savepoint itself

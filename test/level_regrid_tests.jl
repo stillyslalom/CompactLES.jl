@@ -1409,13 +1409,15 @@ end
                  control=StepControl(; retries, savepoint_interval=2),
                  amr=AMR(initial=BlockRegion((85, 0, 0), (31, 1, 1)), subcycle=true,
                          regrid_interval=5)))
-    # A run to `tfinal` in which `density` is written at a root node of the
-    # uncovered gas after the first `times` steps that `when` holds for.
-    function spoiled(when, times, density; tfinal)
+    # A run to `tfinal` in which `value` is written to a component of the state, by
+    # default the density, at a root node of the uncovered gas after the first
+    # `times` steps that `when` holds for.
+    function spoiled(when, times, value; tfinal, component=1)
         solver, states = sod(4)
         n = 0
         spoil(s, q) = begin
-            when(s) && (n += 1) <= times && (q.patches[1][60, 1, 1, 1] = density)
+            when(s) && (n += 1) <= times &&
+                (q.patches[1][60, 1, 1, component] = value)
             return nothing
         end
         Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
@@ -1437,9 +1439,10 @@ end
               for (a, b) in zip(qplain.patches, qretried.patches))
     # A state that failed in step 20 meets the check due there. A regrid of it
     # would replace the savepoint by the failure, and the four retries would each
-    # restore that.
-    for density in (-1.0, NaN)
-        solver = spoiled(s -> s.step == 20, 1, density; tfinal=0.02)
+    # restore that. The energy leaves the rate finite and the density positive,
+    # and fails by the collapse of the timestep it asks for.
+    for (component, value) in ((1, -1.0), (1, NaN), (5, 1e24))
+        solver = spoiled(s -> s.step == 20, 1, value; tfinal=0.02, component)
         @test solver.cfl == 0.1
     end
     # A run that ends in step 20 on a rejected state, twice. The retry passes the

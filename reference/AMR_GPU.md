@@ -1038,13 +1038,14 @@ a marginal feature that the threshold alone admits and drops.
 
 The retry savepoint is replaced at every regrid that changes the layout, since
 restoring across such a change is not meaningful. In a run with retries a check
-that falls due first tests that the state has a finite rate and a positive
-density. A state that fails is not regridded: the step check names the failure
-and the rollback restores a savepoint of the layout the solver still has. The
-check then falls due again. A rejection by the `validity_interval` sweep after
-a regrid still raises without a rollback. The box and tiled regrids below move the refined
-level of a two-level hierarchy; a deeper tiled hierarchy regrids level by
-level ([Regridding several levels](#regridding-several-levels)).
+that falls due first applies the tests of the step check: a finite rate, a
+positive density and the floors on the timestep. A state that fails is not
+regridded: the step check names the failure and the rollback restores a
+savepoint of the layout the solver still has. The check then falls due again. A
+rejection by the `validity_interval` sweep after a regrid still raises without a
+rollback. The box and tiled regrids below move the refined level of a two-level
+hierarchy; a deeper tiled hierarchy regrids level by level
+([Regridding several levels](#regridding-several-levels)).
 
 **The box regrid** (`tile = 0`) rebuilds the level's one patch over the
 bounding box of the tagged set when that box moved. The new patch and
