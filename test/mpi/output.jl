@@ -733,6 +733,12 @@ function test_damaged_checkpoint()
         file = take!(CL._write_checkpoint(IOBuffer(), s, Q, nothing))
         damaged(name, np - 1, _ -> file, "mixed checkpoint set")
     end
+    # The writer's directory, which rank 0 alone creates, named as a file.
+    rank == 0 && write(stem * "_file", "")
+    MPI.Barrier(comm)
+    refused("a save under a path that is a file",
+            () -> save_checkpoint(s, Q, joinpath(stem * "_file", "state")),
+            "rank 0 failed to create the output directory")
     check("the intact set loads afterwards",
           gmax(load(stem) === nothing ? 1 : abs(s.step - 3)), 0.5)
 
