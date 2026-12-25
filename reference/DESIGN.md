@@ -1876,13 +1876,11 @@ energy. The guarantee holds for
 - the update by the face fluxes of a Cartesian grid, molecular and artificial
   fluxes included. Source terms and the NSCBC corrections are added outside it,
   while on a radial line the node terms take a share of their own;
-- a cell on a closed end up to its boundary face, which is never limited. A
-  conductive flux through an isothermal wall can take more from the cell than it
-  holds. At any wall the normal momentum flux carries the molecular and
-  artificial normal stress beside the pressure, and the momentum it gives the
-  cell counts against ρe, which `enforce!` then lowers by that kinetic energy.
-  Under a strong shock reflected where two walls meet ρe can become negative in
-  the corner cell at any CFL number;
+- a cell on a wall, whose boundary face is blended by the θ of the face beside
+  it toward the pressure alone, since the artificial normal stress in the wall's
+  momentum flux can by itself leave the wall node with more kinetic energy than
+  E under a reflected shock. The conductive flux of an isothermal wall is
+  reduced with it. The boundary face of an open end is not limited;
 - the mixture density and ρe, not the partial densities, whose undershoots are
   inside the species band by design;
 - the nodes the limiter holds, which exclude a Dirichlet plane, the nodes a

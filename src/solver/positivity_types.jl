@@ -101,6 +101,7 @@ mutable struct PositivityLimiter{T,A<:AbstractArray{T,3},V<:AbstractVector{T},
     interface::NTuple{3,NTuple{2,Bool}} # the ends of d at a patch interface
     open::NTuple{3,NTuple{2,Bool}}  # the ends of d open under `:ghost`, at a
                                     # same-level or a coarse-fine interface
+    wall::NTuple{3,NTuple{2,Bool}}  # the ends of d at a wall of the domain
     conservative::NTuple{3,NTuple{2,Bool}} # the ends of d at a same-level
                                     # interface whose filter row conserves
     periodic::NTuple{3,Bool}
