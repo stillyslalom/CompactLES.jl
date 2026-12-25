@@ -129,9 +129,8 @@ end
     # parent's derivative mask. The unrefined run drifts 5e-11.
     @test drift < 1e-5
     # A step whose registers went non-finite marks the parent's state and holds
-    # nothing back: no rollback restores the held corrections, so a NaN among
-    # them would fail the first step of every retry. A held amount flags its
-    # line, so the correction is taken wherever the shock is.
+    # nothing back, so the record is finite wherever a savepoint banks it. A held
+    # amount flags its line, so the correction is taken wherever the shock is.
     line = first(CL._held_lines(solver.levels, CL._reflux_junctions(solver, 1), 1))
     CL._install_held!(solver, [CL.HeldCorrections(5, [line], fill(1e-12, 5))])
     for p in solver.patches, cap in p.amr.reflux_captures
