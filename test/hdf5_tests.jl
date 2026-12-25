@@ -419,9 +419,6 @@ end
     MPI.Barrier(comm)
 end
 
-# The hierarchy checkpoint. On the rank count that wrote the file the stored
-# ownership is restored and the regridded run continues bit for bit; the
-# layout tables are the readable form of what the per-rank checkpoint stores.
 # Each rank opens and reads the file for itself, so a failure can be one rank's
 # alone: a file system not mounted on its node, or a prefix on a node-local disk
 # that holds another file. One rank is given another prefix here, and every
@@ -510,6 +507,9 @@ end
     MPI.Barrier(comm)
 end
 
+# The hierarchy checkpoint. On the rank count that wrote the file the stored
+# ownership is restored and the regridded run continues bit for bit; the
+# layout tables are the readable form of what the per-rank checkpoint stores.
 @testset "HDF5 extension: hierarchy checkpoint on the same rank count" begin
     comm = MPI.COMM_WORLD
     np = MPI.Comm_size(comm)
