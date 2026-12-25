@@ -155,9 +155,10 @@ Restore the interior of `Q` and the run state (`t`, `step`, `cfl`, `dt_prev`,
 artificial properties are enabled) from the file written by
 [`save_checkpoint_hdf5`](@ref), onto whatever decomposition `solver` has, and
 return `Q`. Halos are left untouched, and the primitive fields are refreshed
-from the restored state. Every rank must call it, since each reads its own
-block; the read itself involves no communication, and the
-primitive refresh is the one collective. Callback schedules and a
+from the restored state. Collective: each rank opens the file and reads its own
+block, and a file that is missing, truncated or damaged for any rank throws on
+every rank with the file's name and the cause, as in
+[`load_checkpoint!`](@ref). Callback schedules and a
 `FieldWriter`'s frame index are the caller's to restore.
 
 The rank count and process grid need not match the ones that wrote the file, and

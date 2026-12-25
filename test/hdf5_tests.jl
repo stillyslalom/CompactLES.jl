@@ -17,6 +17,7 @@ if !@isdefined(CL)
     using Test
     const CL = CompactLES
 end
+@isdefined(outcome_together) || include(joinpath(@__DIR__, "together.jl"))
 using CompactLES: padded_index, xcoord, global_xcoord, hdf5_available, hdf5_parallel
 using HDF5
 
@@ -421,6 +422,70 @@ end
 # The hierarchy checkpoint. On the rank count that wrote the file the stored
 # ownership is restored and the regridded run continues bit for bit; the
 # layout tables are the readable form of what the per-rank checkpoint stores.
+# Each rank opens and reads the file for itself, so a failure can be one rank's
+# alone: a file system not mounted on its node, or a prefix on a node-local disk
+# that holds another file. One rank is given another prefix here, and every
+# rank must raise with that rank's cause. `outcome_together` ends the job when
+# one waits instead.
+@testset "HDF5 extension: a file one rank cannot read raises on every rank" begin
+    comm = MPI.COMM_WORLD
+    np = MPI.Comm_size(comm)
+    rank = MPI.Comm_rank(comm)
+    per3h = ntuple(_ -> (PeriodicBC(), PeriodicBC()), 3)
+    dir = rank == 0 ? mktempdir() : ""
+    dir = MPI.bcast(dir, comm; root=0)
+    plain = Numerics(n_global=(72, 1, 1), art=ArtificialProperties(enabled=false),
+                     execution=Execution(dims=(np, 1, 1)))
+    refined = Numerics(n_global=(72, 1, 1), art=ArtificialProperties(enabled=false),
+                       amr=AMR(initial=BlockRegion((40, 0, 0), (6, 1, 1)),
+                               regrid_interval=0), execution=Execution(dims=(np, 1, 1)))
+    @testset "$kind" for (kind, numerics, tile) in (("one patch", plain, "state"),
+                                                    ("a hierarchy", refined, "levels"))
+        s = build_solver(
+            Problem(domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=per3h, ic=nothing),
+            numerics)
+        Q = allocate_state(s)
+        initialize!(s, Q, (x, y, z) -> Prim(u=(0.5, 0, 0), p=1.0, rho=1.0))
+        stem = joinpath(dir, kind)
+        s.step = 6
+        save_checkpoint_hdf5(s, Q, stem * "_later")
+        s.step = 3
+        save_checkpoint_hdf5(s, Q, stem)
+        damage(name, body) = begin
+            if rank == 0
+                cp(stem * ".h5", stem * name * ".h5")
+                body(stem * name * ".h5")
+            end
+            MPI.Barrier(comm)
+        end
+        damage("_short", path -> open(io -> truncate(io, filesize(path) ÷ 2), path, "r+"))
+        damage("_header", path -> h5open(f -> delete_object(f, "meta/n_cons"), path, "r+"))
+        damage("_state", path -> h5open(f -> delete_object(f, tile), path, "r+"))
+        cases = [("_none", "open "), ("_short", "open "), ("_header", "read the header of ")]
+        push!(cases, ("_state", kind == "one patch" ? "read the state of " :
+                                                      "read the tile states of "))
+        for (name, part) in cases
+            # Rank 0 alone holds the refined level and reads its state.
+            reader = name == "_state" && kind != "one patch" ? 0 : np - 1
+            mine = rank == reader ? stem * name : stem
+            message = outcome_together(() -> load_checkpoint_hdf5!(s, Q, mine),
+                                       "$kind, $name", comm)
+            @test occursin(part * stem * name * ".h5", message)
+        end
+        if np > 1
+            mine = rank == np - 1 ? stem * "_later" : stem
+            message = outcome_together(() -> load_checkpoint_hdf5!(s, Q, mine),
+                                       "$kind, another step", comm)
+            @test occursin("mixed checkpoint set", message)
+        end
+        load_checkpoint_hdf5!(s, Q, stem)
+        @test s.step == 3
+    end
+    MPI.Barrier(comm)
+    rank == 0 && rm(dir; recursive=true)
+    MPI.Barrier(comm)
+end
+
 @testset "HDF5 extension: hierarchy checkpoint on the same rank count" begin
     comm = MPI.COMM_WORLD
     np = MPI.Comm_size(comm)

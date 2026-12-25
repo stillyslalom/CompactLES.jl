@@ -219,8 +219,11 @@ function _carry_phase!(next::Solver, Q_next, prev::Solver, Q)
         _check_hierarchy_layout(prev, "setup(solver, Q)")
         rec = hierarchy_record(prev)
     end
-    buf = _write_checkpoint(IOBuffer(), prev, Q, rec)
-    seekstart(buf)
+    # The image is as large as this rank's state, so its allocation can fail on
+    # one rank; `_read_checkpoint!` reduces its reads in the same way (io.jl).
+    buf = _reduced_step(getfield(prev, :comm), "hold $PHASE_SOURCE in memory") do
+        seekstart(_write_checkpoint(IOBuffer(), prev, Q, rec))
+    end
     _read_checkpoint!(buf, next, Q_next, PHASE_SOURCE, CONFIG_ALLOWABLE_GROUPS;
                       phase=true)
     # As `load_checkpoint!` leaves a loaded hierarchy; see the note there.

@@ -116,6 +116,14 @@ end
     @test_throws "version mismatch" load_checkpoint!(s, allocate_state(s),
                                                      joinpath(dir, "other"))
 
+    # A file that ends early names itself and the part that was being read.
+    whole = read(stem * ".r0000.ckpt")
+    for (kept, part) in ((64, "header"), (length(whole) - 100, "state block"))
+        write(joinpath(dir, "short.r0000.ckpt"), whole[1:kept])
+        @test_throws "read the $part of $(joinpath(dir, "short.r0000.ckpt"))" (
+            load_checkpoint!(s3, allocate_state(s3), joinpath(dir, "short")))
+    end
+
     rm(dir; recursive=true)
 end
 
