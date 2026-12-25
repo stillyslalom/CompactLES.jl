@@ -486,6 +486,30 @@ end
     MPI.Barrier(comm)
 end
 
+# The commit opens the temporary file to sync it before the rename, so a file
+# that cannot be opened is not put in place. A directory stands for one here,
+# since a rename alone moves it without complaint.
+@testset "HDF5 extension: the shared file is synced before its rename" begin
+    comm = MPI.COMM_WORLD
+    rank = MPI.Comm_rank(comm)
+    dir = rank == 0 ? mktempdir() : ""
+    dir = MPI.bcast(dir, comm; root=0)
+    ext = Base.get_extension(CL, :CompactLESHDF5Ext)
+    path = joinpath(dir, "state.h5")
+    for kind in ("missing", "unopenable")
+        rank == 0 && kind == "unopenable" && mkdir(path * ".tmp")
+        MPI.Barrier(comm)
+        message = outcome_together(() -> ext._commit_shared(path, comm),
+                                   "the commit of a $kind file", comm)
+        @test occursin("sync $path.tmp", message)
+        MPI.Barrier(comm)
+        @test !ispath(path)
+    end
+    MPI.Barrier(comm)
+    rank == 0 && rm(dir; recursive=true)
+    MPI.Barrier(comm)
+end
+
 @testset "HDF5 extension: hierarchy checkpoint on the same rank count" begin
     comm = MPI.COMM_WORLD
     np = MPI.Comm_size(comm)

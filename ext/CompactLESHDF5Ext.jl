@@ -8,7 +8,7 @@ using CompactLES
 using CompactLES: BlockRegion, Decomp, PatchSolver, Solver, owned_region, region_ranges
 using CompactLES: CheckpointHeader, checkpoint_header, _verify_header, _apply_run_state!
 using CompactLES: sole_patch
-using CompactLES: ensure_output_dir, _reduced_step, _with_every_rank_open
+using CompactLES: ensure_output_dir, _reduced_step, _sync_file, _with_every_rank_open
 using CompactLES: n_art_fields, art_block, set_art_block!, nlevels
 using CompactLES: refresh_primitives!
 using CompactLES: HierarchyRecord, LevelRecord, hierarchy_record, restore_hierarchy!
@@ -252,9 +252,20 @@ end
 # every rank has closed it, which `with_shared_file`'s closing reduction
 # ensures, so a job killed during the write leaves the previous file whole.
 # One file is replaced by one rename, which is atomic.
+#
+# The file is synced before the rename. Closing it leaves its data in the page
+# cache, and a rename that reaches storage first would put an incomplete file
+# in place of the previous one if the node then failed. Every rank syncs, since
+# a sync covers the pages its own node holds and each rank wrote from its own.
+# It takes a writable handle, which Windows requires.
 function _commit_shared(path::AbstractString, comm::MPI.Comm)
-    MPI.Comm_rank(comm) == 0 && Base.Filesystem.rename(string(path, ".tmp"), path)
-    MPI.Barrier(comm)
+    tmp = string(path, ".tmp")
+    _reduced_step(comm, "sync $tmp (the previous checkpoint is unchanged)") do
+        open(_sync_file, tmp, "r+")
+    end
+    _reduced_step(comm, "rename $tmp over the previous checkpoint") do
+        MPI.Comm_rank(comm) == 0 && Base.Filesystem.rename(tmp, path)
+    end
     return path
 end
 
