@@ -1395,6 +1395,67 @@ end
     end
 end
 
+@testset "a failure at a regrid check rolls back to a savepoint of the layout" begin
+    # A Sod tube under a box checked every fifth step, which moves it at
+    # steps 5, 10 and 20, and four retries.
+    wall2 = (SlipWallBC(), SlipWallBC())
+    per = (PeriodicBC(), PeriodicBC())
+    ic(x, y, z) = x < 0.5 ? Prim(u=(0, 0, 0), p=1.0, rho=1.0) :
+                            Prim(u=(0, 0, 0), p=0.1, rho=0.125)
+    sod(retries) = setup(
+        Problem(eos=IdealSpecies("gas"; gamma=1.4, R=1.0),
+                domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=(wall2, per, per), ic=ic),
+        Numerics(n_global=(201, 1, 1), cfl=0.2,
+                 control=StepControl(; retries, savepoint_interval=2),
+                 amr=AMR(initial=BlockRegion((85, 0, 0), (31, 1, 1)), subcycle=true,
+                         regrid_interval=5)))
+    # A run to `tfinal` in which `density` is written at a root node of the
+    # uncovered gas after the first `times` steps that `when` holds for.
+    function spoiled(when, times, density; tfinal)
+        solver, states = sod(4)
+        n = 0
+        spoil(s, q) = begin
+            when(s) && (n += 1) <= times && (q.patches[1][60, 1, 1, 1] = density)
+            return nothing
+        end
+        Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+            run!(solver, states; tfinal, callback=Callback(EveryStep(), spoil))
+        end
+        @test solver.t ≈ tfinal && all(all(isfinite, parent(Q)) for Q in states.patches)
+        return solver
+    end
+    plain, qplain = sod(0)
+    run!(plain, qplain; tfinal=1.0, nmax=20)
+    t20 = plain.t
+    region10 = CL.refined_region(plain)
+    run!(plain, qplain; tfinal=1.0, nmax=25)
+    @test CL.refined_region(plain) != region10
+    # The vet before a check changes nothing in a run that does not fail.
+    retried, qretried = sod(4)
+    run!(retried, qretried; tfinal=1.0, nmax=25)
+    @test all(isequal(parent(a), parent(b))
+              for (a, b) in zip(qplain.patches, qretried.patches))
+    # A state that failed in step 20 meets the check due there. A regrid of it
+    # would replace the savepoint by the failure, and the four retries would each
+    # restore that.
+    for density in (-1.0, NaN)
+        solver = spoiled(s -> s.step == 20, 1, density; tfinal=0.02)
+        @test solver.cfl == 0.1
+    end
+    # A run that ends in step 20 on a rejected state, twice. The retry passes the
+    # check at step 20, not above the step that failed, and the layout changes
+    # there. The second rejection then needs a savepoint of the new layout.
+    solver = spoiled(s -> s.t ≈ t20, 2, -1.0; tfinal=t20)
+    @test solver.cfl == 0.05 && solver.step > 20
+    # A savepoint of another layout is refused by name.
+    save = CL._savepoint(plain, qplain)
+    push!(save.Q, copy(save.Q[1]))
+    @test_throws "the number of patches (3 and 2)" CL._restore_state!(qplain, save.Q)
+    pop!(save.Q)
+    save.Q[2] = copy(save.Q[1])
+    @test_throws "the extent of patch 2" CL._restore_state!(qplain, save.Q)
+end
+
 @testset "a regrid keeps the held corrections whose node survives" begin
     # A tiled 2-D level about a square of dense gas that moves by a few tiles.
     # Every junction line of the old layout holds a part of its own. A line stays

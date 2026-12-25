@@ -1915,8 +1915,26 @@ _reset_workspace!(w::Workspace) = (_zero_state!(w.dQ); _zero_state!(w.du); w)
 
 # Savepoint copies, one per patch (`_dense_copy`, halo.jl).
 _snapshot(state) = [_dense_copy(Q) for Q in _patch_states(state)]
+# A savepoint is one of a layout. `run!` replaces it at every regrid that
+# changes the layout, so a mismatch means the layout changed behind it, for
+# instance by a `regrid!` called from a callback without the savepoint.
+_savepoint_mismatch(what) =
+    error("run!: the savepoint and the solver differ in $what: the refined layout " *
+          "changed since the savepoint was taken, and it cannot be restored or " *
+          "refreshed in place")
+function _check_savepoint(to, from)
+    length(to) == length(from) ||
+        _savepoint_mismatch("the number of patches ($(length(from)) and $(length(to)))")
+    for i in eachindex(to)
+        size(to[i]) == size(from[i]) ||
+            _savepoint_mismatch("the extent of patch $i ($(size(from[i])) and " *
+                                "$(size(to[i])))")
+    end
+    return nothing
+end
 function _restore_state!(dst, src)
     to, from = _patch_states(dst), _patch_states(src)
+    _check_savepoint(to, from)
     for i in eachindex(to)
         _assign!(parent(to[i]), parent(from[i]))
     end

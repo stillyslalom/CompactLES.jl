@@ -166,8 +166,10 @@ counts of a [`StateGuard`](@ref), or state an effect keeps elsewhere without
 a `rewind!` method; these include the abandoned steps. Callbacks run only after a step
 has completed, so a step that fails does not run them, but the steps between
 the savepoint and the failure have run theirs, and those are the effects the
-rewind reverses. A regrid refreshes the savepoint, so a rollback never
-crosses one.
+rewind reverses. A regrid that changes the layout replaces the savepoint, so a
+rollback never crosses one. With `retries > 0`, a regrid check that is due on a
+state with a non-finite rate or a density that is not positive waits until the
+rollback has replaced that state.
 
 Rollback can recover an abrupt failure caused by an excessive initial CFL. It
 does not recover gradual degradation when the most recent savepoint itself
@@ -564,8 +566,8 @@ mutable struct Savepoint{A}
     held::Vector{HeldCorrections}
     t::Float64
     step::Int
-    guard::Int   # step at or below which re-banking is suppressed after a
-                 # rollback; -1 when none (see `run!`)
+    guard::Int   # step at or below which `run!`'s periodic re-banking is
+                 # suppressed after a rollback; -1 when none
 end
 
 """

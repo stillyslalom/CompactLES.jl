@@ -1036,8 +1036,13 @@ the Sod cases the band holds the marginal tile ahead of the shock one check
 longer and stops its re-creation, and it keeps the rarefaction head's tiles,
 a marginal feature that the threshold alone admits and drops.
 
-The retry savepoint refreshes at a regrid, since restoring across a layout
-change is not meaningful. The box and tiled regrids below move the refined
+The retry savepoint is replaced at every regrid that changes the layout, since
+restoring across such a change is not meaningful. In a run with retries a check
+that falls due first tests that the state has a finite rate and a positive
+density. A state that fails is not regridded: the step check names the failure
+and the rollback restores a savepoint of the layout the solver still has. The
+check then falls due again. A rejection by the `validity_interval` sweep after
+a regrid still raises without a rollback. The box and tiled regrids below move the refined
 level of a two-level hierarchy; a deeper tiled hierarchy regrids level by
 level ([Regridding several levels](#regridding-several-levels)).
 
