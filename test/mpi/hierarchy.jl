@@ -446,6 +446,18 @@ function held_corrections_regridded()
                  [(h.lines, h.values) for h in held] &&
                  single.reflux.dropped_lines == 0 &&
                  level_regions(single, 2) == level_regions(solver, 2))), 0.5)
+    # A damaged table of the values, which rank 0 alone would read, is refused on
+    # every rank, before any of them waits for the others.
+    damaged = CL.hierarchy_record(solver)
+    pop!(damaged.held[2].values)
+    message = try
+        CL.restore_hierarchy!(solver, states.patches, damaged, "a damaged file")
+        "none"
+    catch e
+        sprint(showerror, e)
+    end
+    check("held corrections: a record of the wrong shape raises on every rank",
+          gmax(!occursin("the held-back corrections of a damaged file", message)), 0.5)
     # Applied from the new layout, level 2's faces first, as a step ends.
     CL._reflux_begin_step!(solver, states.patches)
     CL._reflux_apply!(solver, states.patches, 2)

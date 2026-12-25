@@ -222,6 +222,7 @@ function restore_hierarchy!(solver::Solver, states::AbstractVector,
     spec = getfield(solver, :regrid)
     comm = getfield(solver, :comm)
     _check_one_record(rec, source, comm)
+    _check_held(rec, solver.equations.n_cons, source)
     # What the solver holds back is another state's, and a level replaced below
     # would count it as dropped.
     _forget_held!(solver)
@@ -331,6 +332,18 @@ function _check_one_record(rec::HierarchyRecord, source::AbstractString, comm::M
         error("mixed checkpoint set: the hierarchy record of $source is not the " *
               "one another rank read, so the files were written by different " *
               "saves or one of them is damaged")
+    return rec
+end
+
+# A shared file holds the lines held back and their values as separate tables. Rank 0
+# alone reads them in `_install_held!`, where a shape that does not fit would leave
+# the other ranks waiting, so each rank checks the record, which is the same on all.
+function _check_held(rec::HierarchyRecord, n_cons::Int, source::AbstractString)
+    length(rec.held) == length(rec.levels) &&
+        all(h -> h.n_cons == n_cons && length(h.values) == n_cons * length(h.lines),
+            rec.held) ||
+        error("hierarchy record: the held-back corrections of $source do not have " *
+              "$n_cons values a line on each of $(length(rec.levels)) parent level(s)")
     return rec
 end
 

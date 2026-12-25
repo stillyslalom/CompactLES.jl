@@ -124,7 +124,7 @@ continues it bit for bit. It also carries what single options keep from step to
 step: the bounds of `positivity_limiter = true`, the limits
 [`ImplicitConduction`](@ref) sets on the next steps, and the part of a flux
 correction that a refined run holds back at a coarse–fine face when a strong
-shock crosses it. These runs continue close to the uninterrupted run but not
+shock crosses it. Two kinds of run continue close to the uninterrupted one but not
 identically:
 
 - `StepControl(floor_ratio = ...)` takes its floors from the state each call of
