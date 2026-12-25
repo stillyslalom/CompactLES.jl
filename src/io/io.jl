@@ -605,13 +605,14 @@ Create `dirname(prefix)` if it does not exist and return `prefix`. Rank 0 makes
 the directory and the others wait for it: concurrent `mkpath` of one path is not
 reliably idempotent across filesystems, and a rank writing into a directory that
 does not yet exist fails at `open` without indicating the cause. Every rank in
-`comm` must call this function. Every writer that accepts a caller-selected path
-uses it.
+`comm` must call this function, and a directory that cannot be made throws on
+every rank. Every writer that accepts a caller-selected path uses it.
 """
 function ensure_output_dir(prefix::AbstractString, comm::MPI.Comm)
     dir = dirname(String(prefix))
-    MPI.Comm_rank(comm) == 0 && !isempty(dir) && mkpath(dir)
-    MPI.Barrier(comm)
+    _reduced_step(comm, "create the output directory $dir") do
+        MPI.Comm_rank(comm) == 0 && !isempty(dir) && mkpath(dir)
+    end
     return prefix
 end
 
@@ -751,7 +752,9 @@ function _commit_checkpoint(write_body, prefix::AbstractString, comm::MPI.Comm)
                         "completes the commit)") do
         Base.Filesystem.rename(tmp, path)
     end
-    rank == 0 && rm(marker; force=true)
+    _reduced_step(comm, "remove the commit marker $marker (the new set is in place)") do
+        rank == 0 && rm(marker; force=true)
+    end
     return prefix
 end
 
