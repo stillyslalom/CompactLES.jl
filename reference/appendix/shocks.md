@@ -2185,7 +2185,7 @@ inferred explosion energy moves by at most one unit in the third digit:
 
 ```
 Supernova remnant tutorial   steps   energy at 5, 10 and 20 kyr, 10⁵¹ erg
-limiter on                   2011    0.963, 0.975, 0.981
+limiter on                   2011    0.962, 0.975, 0.981
 limiter off                  2009    0.963, 0.976, 0.982
 ```
 
