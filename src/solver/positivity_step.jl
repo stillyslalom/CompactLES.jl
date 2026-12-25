@@ -895,9 +895,10 @@ function _radial_theta!(lim::PositivityLimiter, solver, Q, dQ, du, d::Int, A, B,
                 decomp.n_local), d, (fold, closed_hi, n, end_lo), (A, B, dt),
                bounds, lay, lim.weight_set.free, o1, o2, o3)
     # The face two ranks share takes the same θ on both, from both cells'
-    # rates, along r here and along z in the pass that follows.
+    # rates, along r here and along z in the pass that follows; so do the two
+    # copies one rank holds of the face at a periodic end of z.
     for e in 1:3
-        decomp.active[e] && decomp.dims[e] > 1 && exchange_dim!(lim.scratch.rates, decomp, e)
+        exchange_dim!(lim.scratch.rates, decomp, e)
     end
     pointwise!(_limiter_radial_theta_point!, solver.tmp_a, 1, nA, nB,
                theta, lim.line_buffers.line_counts[d], Ql, lim.scratch.faces,

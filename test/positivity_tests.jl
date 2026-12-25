@@ -480,6 +480,33 @@ end
         @test bad == 0
     end
 
+    @testset "an r-z blast moved along a periodic z is the same blast" begin
+        # As on the periodic plane above. The face at the periodic end of z is
+        # held twice by one rank, and its two copies take one θ only if the
+        # rates of the cells beyond the end are there.
+        N = 32
+        apart(z, z0) = min(abs(z - z0), 1 - abs(z - z0))
+        moved(n) = begin
+            z0 = 0.5 + n / N
+            prob = Problem(eos=POS_GAS, transport=ConstantTransport(mu0=0.0),
+                           metric=CylindricalMetric(),
+                           domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)),
+                           bcs=((AxisBC(), SlipWallBC()), per3[2], per3[3]),
+                           ic=(r, θ, z) -> Prim(rho=1.0, u=(0.0, 0.0, 0.0),
+                                p=1e-3 + exp(-((r - 0.4)^2 + apart(z, z0)^2) / 0.004)))
+            s, Q = setup(prob, Numerics(n_global=(N, 1, N), cfl=0.3,
+                                        art=ArtificialProperties(enabled=false),
+                                        control=StepControl(validity=:permissive),
+                                        positivity_limiter=true))
+            run!(s, Q; tfinal=1.0, nmax=12)
+            @test CL.positivity_counts(s).stage_limited > 0
+            [Q[CL.padded_index(s, i, 1, k), c] for i in 1:N, k in 1:N, c in 1:5]
+        end
+        centred = moved(0)
+        @test maximum(abs, circshift(centred, (0, 11, 0)) .- moved(11)) <
+              1e-10 * maximum(abs, centred)
+    end
+
     @testset "the bound follows the state entering run!" begin
         prob = Problem(eos=POS_GAS, domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)),
                        bcs=((SlipWallBC(), SlipWallBC()), per3[2], per3[3]),
