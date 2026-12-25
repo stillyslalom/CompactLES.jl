@@ -210,6 +210,17 @@ end
     end
     messages, steps = held_warnings(_held_tube(4)..., typemax(Int))
     @test isempty(messages) && steps == 0
+    # A part held before the call and dropped in it, by a call that holds none
+    # back itself, is reported as such. The line installed is none of the
+    # layout's, as after a regrid.
+    solver, states = _held_tube(4)
+    drop(s, q) = (s.step == 2 && CL._install_held!(s,
+                      [CL.HeldCorrections(5, [(1, 1, 5, 1, 1, 1)], fill(1e-9, 5))]);
+                  nothing)
+    dropped = (:warn, r"the face of 1 line\(s\) .* held back before this run, and that")
+    @test_logs dropped begin
+        run!(solver, states; tfinal=0.2, nmax=3, callback=Callback(EveryStep(), drop))
+    end
 end
 
 @testset "two levels: a rollback restores the held-back corrections" begin
