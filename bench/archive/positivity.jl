@@ -70,12 +70,12 @@
 #             followed by `@r` for bounds of r times the initial minimum ρ and
 #             ρe (A+B@0.01)
 #   src       each case through `run!` with `Numerics(positivity_limiter)`
-#             off and on, the package's form of A+B@0.01 with each cell's
-#             bound at most 1% of its own value: the points with ρ ≤ 0 or
-#             ρe ≤ 0 after each step, the metric, the steps, what the limiter
-#             did and the wall time. It also takes the radial cases of
-#             test/cases.jl, Sedov and Noh ν = 2, 3, folded at r = 0, whose
-#             metric is the validation battery's
+#             off and on, the package's form of A+B@0.01, which leaves a
+#             half state alone down to 1% of its cell's own value: the
+#             points with ρ ≤ 0 or ρe ≤ 0 after each step, the metric, the
+#             steps, what the limiter did and the wall time. It also takes the
+#             radial cases of test/cases.jl, Sedov and Noh ν = 2, 3, folded at
+#             r = 0, whose metric is the validation battery's
 #   rz        Sedov of test/cases.jl on the r-z plane, N × N nodes over the
 #             quarter plane folded at the axis and by a symmetry plane at z = 0,
 #             limiter off and on, against the spherical line on N nodes with

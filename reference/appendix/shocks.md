@@ -2203,7 +2203,7 @@ sphere 128, on        1601    0                 0.8134                        4.
 ```
 
 The limited r-z radii agree with the sphere's to a third of a percent along every direction. The
-limited plane takes at most 4% more steps than the unlimited one. The face at the axis is limited
+limited plane takes 2 to 4% more steps than the unlimited one. The face at the axis is limited
 at under 2% of the axis line-stages and kept within the guarantee: that face carries the scheme's
 own O(h²) flux, up to a twelfth of node 1's rate, and the radius along the axis is the sphere's.
 
@@ -2323,8 +2323,8 @@ under `:closure` (`test/device_tests.jl`).
 
 The limiter leaves no inadmissible point-step on any refined layout, the parent's shell
 included. `part=levels` runs refined levels under `patch_interfaces = :closure`, both runs of a
-row without the conservative coarse-fine correction, which a limited run does not take. A refined patch
-closes its lines at a coarse-fine face with the same interface rows, and its end node there,
+row without the conservative coarse-fine correction, which a limited run does not take. A refined
+patch closes its lines at a coarse-fine face with the same interface rows, and its end node there,
 which the parent's shell overwrites, is not held. The parent's nodes the restriction overwrites
 are exempt from their cell bounds and kept out of their held neighbours' first-order fluxes where
 not admissible. Held to their bounds under subcycling, where the parent steps them at up to the
@@ -2598,9 +2598,10 @@ Closing the state filter at a node two same-level patches or two tiles share wit
 rows takes the filter passes' share of the tiled level's mass drift down to the box's; what
 remains of the drift under `:closure` enters through the right-hand side at the closure-row
 faces. The rows are the default (package commits `be418e3`, `5853b90` and `b4388f9`), and a
-test toggle of those commits restored the identity row for the off columns below.
-`_conservative_filter_rows` in src/core/kernels.jl describes the rows: the two faces beside the shared node take the explicit value g/σ of the filter's face flux, g the face
-stencil of the residual B − A and σ the left-hand side's row sum, so that a patch's corrections
+test toggle of those commits restored the identity row. Both sets of columns below were taken on
+the source that held the toggle. `_conservative_filter_rows` in src/core/kernels.jl describes the
+rows: the two faces beside the shared node take the explicit value g/σ of the filter's face flux,
+g the face stencil of the residual B − A and σ the left-hand side's row sum, so that a patch's corrections
 telescope to the same face value on both sides. A coarse-fine end keeps the identity row, its node
 overwritten by the shell. A limited filter pass holds the shared node, its end face and the face
 beside it in one part with one θ, which the exchange of a same-level interface makes the same on
