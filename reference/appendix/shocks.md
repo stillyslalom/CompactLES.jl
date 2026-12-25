@@ -2384,16 +2384,18 @@ are inadmissible themselves, which no interpolant repairs.
 
 On a refined level the limiter costs least on the one-dimensional boxes and most on the r-z
 corner box, under either interface flux. `part=levelcost` times the first steps of the same cases
-as `part=cost` does, and `part=levelcost flux=ghost` the same under `:ghost`:
+as `part=cost` does, and `part=levelcost flux=ghost` the same under `:ghost`. A `:closure` row is
+from the process with the middle ratio of three. The other two lie within a tenth of it, except
+for one on the Noh box, a fifth higher:
 
 ```
                                        :closure                              :ghost
 case                                   off, ms/step   on, ms/step   on/off   off, ms/step   on, ms/step   on/off
-WC 200, box, global step               0.351          0.346         1.04     0.356          0.389         1.04
-WC 200, box, subcycled                 0.582          0.714         1.23     0.693          0.774         1.12
-Noh ν = 2, box over 85 nodes           0.487          0.641         1.30     0.520          0.671         1.30
-blast 64², tiles of 8                  12.266         17.500        1.43     16.212         22.056        1.33
-r-z converging shock 64², corner box   18.439         34.507        1.86     23.890         39.322        1.65
+WC 200, box, global step               0.383          0.453         1.21     0.394          0.469         1.20
+WC 200, box, subcycled                 0.677          0.869         1.27     0.715          0.911         1.28
+Noh ν = 2, box over 85 nodes           0.571          0.782         1.38     0.590          0.797         1.37
+blast 64², tiles of 8                  15.991         27.792        1.73     17.533         29.028        1.74
+r-z converging shock 64², corner box   37.650         84.701        2.21     28.929         58.690        1.91
 ```
 
 On the radial grids a face two tiles share along r is limited as a same-level interface is: the
@@ -2441,20 +2443,20 @@ regridded tiles, unlimited             15.7189   50.2%     0.2029   +2.79e-4
 regridded, subcycled, unlimited        15.7245   50.0%     0.2029   +3.05e-4
 ```
 
-On the converging shock the limited tiled step costs about a quarter more than the limited box's
+On the converging shock the limited tiled step costs about a fifth more than the limited box's
 under either interface flux. `part=tilecost` times the first 150 steps of the box and the tiles,
-the four runs alternated three times in one process:
+the four runs alternated five or seven times in one process:
 
 ```
 converging shock 33²        off, ms/step   on, ms/step
-:closure, corner box        5.341          9.277
-:closure, tiles of 8        6.898          11.830
-:ghost, corner box          7.377          11.127
-:ghost, tiles of 8          9.226          14.220
+:closure, corner box        12.198         23.567
+:closure, tiles of 8        14.631         27.661
+:ghost, corner box          8.132          14.197
+:ghost, tiles of 8          9.928          16.712
 
 limited tiles against       unlimited tiles   limited box
-:closure                    1.72              1.28
-:ghost                      1.54              1.27
+:closure                    1.82              1.15
+:ghost                      1.67              1.18
 ```
 
 `part=levels flux=ghost` runs the same refined cases under `patch_interfaces = :ghost`, a

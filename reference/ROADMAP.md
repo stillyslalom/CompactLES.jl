@@ -276,11 +276,11 @@ magnetized target; I2–I5 for a low-Mach mixing case.
   r-z plane carries it with the axis, a symmetry plane at z = 0 and their
   corner (commits `d50697d`, `451285c`): Sedov leaves no inadmissible point
   and its shock radius is within a third of a percent of the spherical line's
-  in every direction, at about 2.2 times the unlimited step. Same-level patches carry it under
-  `interface_flux = :closure` (commit `7a191c3`): the face at the shared
-  node is limited by one θ on both patches and carries its own register,
-  and Woodward–Colella and planar Noh on two and three patches leave no
-  inadmissible point. Refined levels carry it (commits `d3bd6af`,
+  in every direction, at about 2.2 times the unlimited step. Same-level
+  patches carry it under `interface_flux = :closure` (commit `7a191c3`): the
+  face at the shared node is limited by one θ on both patches and carries its
+  own register, and Woodward–Colella and planar Noh on two and three patches
+  leave no inadmissible point. Refined levels carry it (commits `d3bd6af`,
   `af002dd`): boxes and tiles, static or regridded, nested, global step or
   subcycled, on the Cartesian grid, and one box per level on the radial
   grids. Tiles on the radial grids carry it, on host storage (commit
@@ -293,7 +293,7 @@ magnetized target; I2–I5 for a low-Mach mixing case.
   overwritten nodes are not
   held, and their inadmissible states are kept out of held cells'
   first-order fluxes; Woodward–Colella with a box or tiles, the Noh level
-  rows and the A19 corner box leave no inadmissible point, at 1.04 to 1.86
+  rows and the A19 corner box leave no inadmissible point, at 1.2 to 2.2
   times the unlimited step. Under the limiter setup closes the patch and
   level interfaces with the closure rows, with a warning. The default
   `interface_flux = :ghost` is carried behind
@@ -303,7 +303,7 @@ magnetized target; I2–I5 for a low-Mach mixing case.
   and h/2 at the end node, its face values anchored by the derivative's face
   relation near the low end, and the gradient-plan solves take the
   registers. Under it patches, boxes and tiles leave no inadmissible point
-  on the cases above, at 1.04 to 1.65 times the unlimited step, and
+  on the cases above, at 1.2 to 1.9 times the unlimited step, and
   patches and boxes run bitwise against the host on device storage; on the
   cylindrical Noh the limited tiles drift about as far as under `:closure`,
   where unlimited `:ghost` tiles hardly drift
