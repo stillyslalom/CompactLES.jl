@@ -103,10 +103,12 @@
 #             difference after a relative change of 1e-15 to the initial
 #             energy. Not in `part=all`
 #   levels    refined levels under `patch_interfaces = flux`, limiter off
-#             and on, each case of `levels` to its end time: the steps, the
-#             inadmissible point-steps after every step, split into the nodes
-#             of a refined patch's coarse-fine plane (the parent's shell) and
-#             the rest, the limiter's counts and the case's metrics. `wc` and
+#             and on, both without the conservative coarse-fine correction,
+#             which a limited run does not take, each case of `levels` to its
+#             end time: the steps, the inadmissible point-steps after every
+#             step, split into the nodes of a refined patch's coarse-fine plane
+#             (the parent's shell) and the rest, the limiter's counts and the
+#             case's metrics. `wc` and
 #             `wcsub`: Woodward–Colella on 200 nodes with a box over root nodes
 #             111:170, at the global step and subcycled; `wcregrid`: a
 #             regridded box and regridded tiles of edge 8 following the density
@@ -1268,8 +1270,9 @@ end
 level_numerics(n, amr, on; kw...) =
     Numerics(; n_global=n, art=ArtificialProperties(enabled=true),
              filter=StateFilter(compact_filter(); cfl=0.35),
-             control=StepControl(validity=:permissive), patch_interfaces=interfaces(),
-             amr, positivity_limiter=on, kw...)
+             control=StepControl(validity=:permissive),
+             patch_interfaces=interfaces(conservative=false), amr,
+             positivity_limiter=on, kw...)
 
 const LEVEL_CASES = ("wc", "wcsub", "wcregrid", "noh85", "noh43", "noh85sub", "noh43sub",
                      "nohuniform", "noh81", "noh81tiles", "noh81tilessub", "noh81regrid",
@@ -1331,7 +1334,8 @@ function level_runs(name; a19n=64)
         end
         noh_num(on) = Numerics(n_global=(uniform ? 3N - 1 : N, 1, 1),
                                art=ArtificialProperties(enabled=true), cfl=NOH_CFL,
-                               positivity_limiter=on, patch_interfaces=interfaces(),
+                               positivity_limiter=on,
+                               patch_interfaces=interfaces(conservative=false),
                                control=StepControl(validity=:permissive), amr=amr)
         return [(label, noh_problem(ν; N, t0=0.0), noh_num, NOH_T, metric)]
     elseif startswith(name, "a19")
@@ -1354,7 +1358,8 @@ function level_runs(name; a19n=64)
                  regrid ? "regridded tiles of 8" : "box at the corner") * (sub ? ", sub" : "")
         return [(label, rz,
                  on -> Numerics(n_global=(a19n, 1, a19n), amr=amr,
-                                positivity_limiter=on, patch_interfaces=interfaces(),
+                                positivity_limiter=on,
+                                patch_interfaces=interfaces(conservative=false),
                                 control=StepControl(validity=:permissive)), 0.165, nothing)]
     end
     blast = Problem(eos=IdealSpecies("gas"; R=1.0, gamma=1.4),
