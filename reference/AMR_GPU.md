@@ -63,8 +63,9 @@ One solver runs on four axes of configuration, combinable except where
 - **Checkpoint and output**: a checkpoint carries the hierarchy (the tile
   layout and stored ownership of every level, the tag history) and every
   tile's state, in the shared HDF5 file or in per-rank files, and a restart
-  rebuilds the level on whatever rank count it is given, continuing bit
-  for bit on the writing one; field output is one piece per patch under a
+  rebuilds the level, from the shared file on whatever rank count it is
+  given, continuing bit for bit on the writing one
+  ([I/O and restart](#io-and-restart) names the exceptions); field output is one piece per patch under a
   multiblock index with the covered coarse nodes blanked
   (`src/io/io_levels.jl`, `src/io/io.jl`).
 - **Storage backend**: `CPUBackend` (`Array`s, `@threaded` loops) or
@@ -1587,7 +1588,8 @@ the level owned by one.
 
 A checkpoint of a refined run carries, beside the root's state, a record of
 the hierarchy and every tile's state, and a restart rebuilds the level from
-the record on whatever rank count it is given (`src/io/io_levels.jl`).
+the record (`src/io/io_levels.jl`), from the shared HDF5 file on whatever rank
+count it is given and from per-rank files on the one that wrote them.
 
 ### What the checkpoint carries
 
@@ -1639,7 +1641,9 @@ every tile fresh (its state comes from the file afterwards), the level and
 tile communicators split afresh, the covered mask and the geometry
 following. On the writing rank count the stored ownership is restored, and
 the same tiles on the same rank ranges are the same decompositions, so the
-run continues bit for bit, later regrids included. On another rank count
+run continues bit for bit, later regrids included. The exception is a decomposed
+run whose lattice decision or rebalancing reads measured wall-clock times, which
+may choose another layout at a later check. On another rank count
 `_tile_owners` partitions the level afresh, a different decomposition of
 the same tiles, and the continuation agrees to round-off, the tier a
 subset-owned tile already holds ([Reproducibility tier](#reproducibility-tier)).
@@ -1871,7 +1875,8 @@ The oracle hierarchy, strongest first:
    configuration admits it (`test/convergence.jl`, `test/level_tests.jl`),
    and the migration is held bitwise against the replicated carry it
    replaced; a restart on the writing rank count continues the run bitwise
-   through its later regrids. A decomposed patch reproduces the serial
+   through its later regrids where no layout decision reads the wall clock.
+   A decomposed patch reproduces the serial
    answer to round-off, which is the tier for anything a subset owns, a
    restart on another rank count included.
 3. **CPU-side pins without a GPU.** `FORCE_KA`, `FORCE_DEVICE_EXCHANGE`, and

@@ -109,7 +109,9 @@
 #
 # On the Solver: the clock and step history (t, step, tstage, dt_prev,
 # rate_prev, filter_rate_prev, cfl), which a rollback restores or zeroes and a
-# checkpoint records. Held by the caller or by `run!`: the `Workspace` pair
+# checkpoint records; with an option that needs them, the limiter's bounds, the
+# implicit step's limits and the corrections held back at coarse-fine faces,
+# which a checkpoint records too. Held by the caller or by `run!`: the `Workspace` pair
 # dQ/du, whose accumulator stage 1 forgets (RKA[1] = 0) except for a NaN, and
 # which every rollback clears; and the savepoint (Q, the coefficients, the
 # clock, the switch flags), banked at a vetted step entry.

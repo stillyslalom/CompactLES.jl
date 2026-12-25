@@ -137,9 +137,10 @@ A refined solver's state is a vector of per-patch arrays, and every writer
 and checkpoint above except the HDF5 field dumps takes it: `save_vtk` and
 `FieldWriter` then write one piece per patch under a `.vtm` multiblock index
 with the covered coarse nodes blanked, and the checkpoints record the
-hierarchy (the tile layout, the stored ownership and the tag history) beside
-every tile's state, so a restart rebuilds the level on whatever rank count it
-is given.
+hierarchy (the tile layout, the stored ownership, the tag history and the flux
+corrections held back at coarse–fine faces) beside every tile's state, so a
+restart rebuilds every level: from the shared HDF5 file on whatever rank count
+it is given, and from the per-rank files on the rank count that wrote them.
 
 ```@docs
 save_checkpoint
