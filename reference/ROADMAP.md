@@ -252,8 +252,8 @@ magnetized target; I2–I5 for a low-Mach mixing case.
   (commit `4d7fc5a`), and a limited one is brought to the smaller of that
   minimum's 1% and the first-order flux's own ρe.
   The θ passes run as line sweeps over linearly indexed fields (commit
-  `cb0b33a`). The limited step costs about 1.3 times the unlimited one on the
-  planar lines and 1.9 times on the periodic blast plane.
+  `cb0b33a`). The limited step costs about a third more than the unlimited one
+  on the planar lines and 2.2 times as much on the periodic blast plane.
   A `run!` entering with a marginally inadmissible point keeps the limiter
   on, with ε taken over the admissible points (commit `736d12b`).
   Remaining: the cells at walls above the CFL number setup computes and warns
@@ -272,11 +272,11 @@ magnetized target; I2–I5 for a low-Mach mixing case.
   radial lines folded at r = 0, the spherical origin and the θ-collapsed
   axis, carry it (commits `4d7fc5a`, `71f4fb1`): Sedov, the cylindrical and
   spherical Noh and the Supernova remnant tutorial run under strict validity
-  with no inadmissible point, at about 1.6 times the unlimited step. The
+  with no inadmissible point, at about 1.7 times the unlimited step. The
   r-z plane carries it with the axis, a symmetry plane at z = 0 and their
   corner (commits `d50697d`, `451285c`): Sedov leaves no inadmissible point
-  and its shock radius is within 0.25% of the spherical line's in every
-  direction, at about 2.1 times the unlimited step. Same-level patches carry it under
+  and its shock radius is within a third of a percent of the spherical line's
+  in every direction, at about 2.2 times the unlimited step. Same-level patches carry it under
   `interface_flux = :closure` (commit `7a191c3`): the face at the shared
   node is limited by one θ on both patches and carries its own register,
   and Woodward–Colella and planar Noh on two and three patches leave no
@@ -305,8 +305,8 @@ magnetized target; I2–I5 for a low-Mach mixing case.
   registers. Under it patches, boxes and tiles leave no inadmissible point
   on the cases above, at 1.04 to 1.65 times the unlimited step, and
   patches and boxes run bitwise against the host on device storage; on the
-  cylindrical Noh the limited tiles drift half as far as under `:closure`
-  and ten times as far as unlimited `:ghost` tiles
+  cylindrical Noh the limited tiles drift about as far as under `:closure`,
+  where unlimited `:ghost` tiles hardly drift
   ([tile drift](appendix/shocks.md#the-face-flux-limiter)). A node
   the fill of a new tile or box leaves inadmissible takes the multilinear
   state of its parent nodes, as a shell node does (commit `8ff3b5a`): ahead of
@@ -320,8 +320,8 @@ magnetized target; I2–I5 for a low-Mach mixing case.
   take it is open. The filter's row at a node two same-level patches or
   tiles share conserves by default (commits `be418e3`, `5853b90`, `b4388f9`),
   a coarse-fine end keeping the identity row: against the identity row it
-  brings the filter's share of the tiled drift to the box's and the limited
-  tiles' drift down sevenfold under `:closure` and threefold under `:ghost`,
+  brings the filter's share of the unlimited tiled drift to the box's and the
+  limited tiles' drift down several times under either interface flux,
   at the interface order and with no inadmissible point, and leaves a level
   with no same-level face bit for bit as it is. A device level keeps one
   stack per extent and set of boundary faces, its batched filter closing each
