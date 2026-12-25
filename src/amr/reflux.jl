@@ -57,29 +57,21 @@
 # parent line whose cell holds them, and the two grids' tangential
 # quadratures differ by order H³ per line, more beside the r-z axis, which
 # summed per line is again a first-order source (a 2-D entropy wave fell from
-# sixth order to below second). A junction line is therefore corrected only in a
+# sixth order to second). A junction line is therefore corrected only in a
 # step in which the parent's density, at an uncovered node within
 # `GATE_REACH` nodes of the face, holds a feature its spacing does not
 # resolve (the masks' fourth-difference test); smooth flow is left to the
 # uncorrected coupling, whose drift converges with the spacing. The covered
 # nodes are not tested: they hold the restricted shock the child resolves,
 # and correcting for it put the parent's error into the gas ahead of a
-# converging shock. The gate alone keeps the tangential difference off smooth
-# flow. A flagged line takes its own correction, that difference with it: a
-# correction shared among the flagged lines beside one another carries the
-# composition and transverse momentum of one line to the rest, which mixed a
-# species layer across the whole of a planar shock's face.
-# The cost is a deeper cooling of single nodes where a strong shock leaves a
-# level that stays behind along a slant, which sharing spread along the face.
-# It is worst inside the child at its corners: an oblique shock of pressure
-# ratio near twenty took the internal energy there negative, where neither the
-# shared correction nor the uncorrected coupling did, and mostly with nothing
-# held back at the parent's nodes, so without the warning below.
+# converging shock. Each connected run of flagged lines on a face
+# takes its summed correction as one change over the run, so the tangential
+# difference, which telescopes along the run, is not put on any one node.
 #
 # The correction's node is the parent's next node out from the face, not the
 # face node, which the shell imposes on the child's boundary plane: there it
 # fed back on itself, and a cold inflow into a tile along r grew without
-# bound. A line takes the largest fraction of its change that keeps the node
+# bound. A run takes the largest fraction of its change that keeps each node
 # above half its density and internal energy per volume, and the rest is
 # applied on later steps (`RefluxCarry`), so a strong shock leaving a tile
 # into cold gas does not take the node ahead of it negative. `run!` warns the
@@ -884,6 +876,33 @@ function _reflux_gated(buf, o::Int, side::Int)
     return false
 end
 
+# The connected runs of flagged lines in a junction's box of n1 × n2 lines,
+# four-connected; `flagged[k]` for line k = i1 + n1 (i2 − 1).
+function _flagged_runs(flagged::BitVector, n1::Int, n2::Int)
+    runs = Vector{Vector{Int}}()
+    seen = falses(length(flagged))
+    for k0 in eachindex(flagged)
+        (flagged[k0] && !seen[k0]) || continue
+        run = Int[]
+        stack = [k0]
+        seen[k0] = true
+        while !isempty(stack)
+            k = pop!(stack)
+            push!(run, k)
+            i1, i2 = mod1(k, n1), (k - 1) ÷ n1 + 1
+            for (j1, j2) in ((i1 - 1, i2), (i1 + 1, i2), (i1, i2 - 1), (i1, i2 + 1))
+                (1 <= j1 <= n1 && 1 <= j2 <= n2) || continue
+                kk = j1 + n1 * (j2 - 1)
+                (flagged[kk] && !seen[kk]) || continue
+                seen[kk] = true
+                push!(stack, kk)
+            end
+        end
+        push!(runs, run)
+    end
+    return runs
+end
+
 # --- Step boundaries --------------------------------------------------------------
 
 # Ω of a child capture's lines over the state `Q`, per line and component.
@@ -982,38 +1001,48 @@ function _reflux_apply!(solver::Solver{T}, states::AbstractVector,
     MPI.Allreduce!(buf, +, lev.level_comm.comm)
     _wait!(solver, t0)
     held = _reflux_carry(solver)
-    # One binding: the closure below captures it.
+    # One binding: the comprehension below captures it.
     carry = _carry_vector!(held, ℓp, base[end] * n_cons)
     cat(jn, k, c) = (base[jn] + k - 1) * n_cons + c
-    # Each flagged line, or line holding a correction back, takes its own
-    # registers as one change of state at its correction node. A correction
-    # shared with the lines beside it would carry their composition and
-    # transverse momentum onto this one.
-    slot = zeros(Int, base[end])        # per line, its place among the corrected
-    corrected = Tuple{Int,Int}[]        # their junctions and lines
+    # Each connected run of flagged lines, or of lines holding a correction
+    # back, takes its summed registers as one change of state over the run's
+    # correction nodes: on a line alone in its run this is the line's own
+    # correction, and across a face it keeps the tangential difference of the
+    # two grids' quadratures, which telescopes along the run, off any single
+    # node.
+    runs = Tuple{Int,Vector{Int},Float64}[]
     change = zeros(Float64, base[end] * n_cons)
-    for (jn, jc) in enumerate(junctions), k in 1:_reflux_lines(jc.box)
-        w = buf[at(jn, k, n_cons + 1)]
-        w > 0 || continue
-        _reflux_gated(buf, at(jn, k, n_cons + 1), jc.side) ||
-            any(c -> carry[cat(jn, k, c)] != 0, 1:n_cons) || continue
-        push!(corrected, (jn, k))
-        slot[base[jn] + k] = length(corrected)
-        for c in 1:n_cons
-            i = cat(jn, k, c)
-            change[i] = (buf[at(jn, k, c)] + carry[i]) / w
+    for (jn, jc) in enumerate(junctions)
+        n1, n2 = length(jc.box[1]), length(jc.box[2])
+        flagged = BitVector([_reflux_gated(buf, at(jn, k, n_cons + 1), jc.side) ||
+                             any(c -> carry[cat(jn, k, c)] != 0, 1:n_cons)
+                             for k in 1:n1*n2])
+        for run in _flagged_runs(flagged, n1, n2)
+            Wr = sum(buf[at(jn, k, n_cons + 1)] for k in run)
+            Wr > 0 || continue
+            push!(runs, (jn, run, Wr))
+            for c in 1:n_cons
+                E = sum(buf[at(jn, k, c)] + carry[cat(jn, k, c)] for k in run)
+                for k in run
+                    change[cat(jn, k, c)] = E / Wr
+                end
+            end
         end
     end
-    # The positivity guard: each line takes the largest fraction of its
-    # change, of 1, 1/2, 1/4 .. 2⁻¹⁰ or none, that leaves its correction node
-    # at more than half its density and internal energy per volume, agreed
-    # over the level's ranks, and holds the rest back for the next step. Over
-    # the steps the correction is the same; a strong shock leaving a tile into
-    # cold gas otherwise took the node ahead of it negative.
-    θs = ones(Float64, length(corrected))
+    # The positivity guard: each run takes the largest fraction of its
+    # change, of 1, 1/2, 1/4 .. 2⁻¹⁰ or none, that leaves every node it
+    # corrects at more than half its density and internal energy per volume,
+    # agreed over the level's ranks, and holds the rest back for the next
+    # step. Over the steps the correction is the same; a strong shock leaving
+    # a tile into cold gas otherwise took the node ahead of it negative.
+    θs = ones(Float64, length(runs))
+    run_of = Dict{Tuple{Int,Int},Int}()
+    for (r, (jn, run, _)) in enumerate(runs), k in run
+        run_of[(jn, k)] = r
+    end
     eq = solver.equations
     for (pi, p) in enumerate(patches)
-        _reflux_guard!(θs, slot, p.amr.reflux_captures, parent(states[pi]), eq, change,
+        _reflux_guard!(θs, run_of, p.amr.reflux_captures, parent(states[pi]), eq, change,
                        base, n_cons, ℓp)
     end
     t1 = time_ns()
@@ -1021,21 +1050,23 @@ function _reflux_apply!(solver::Solver{T}, states::AbstractVector,
     _wait!(solver, t1)
     fill!(carry, 0)
     n_deferred, first_deferred = 0, 0       # lines held back, and one's junction
-    for (θ, (jn, k)) in zip(θs, corrected)
+    for (r, (jn, run, _)) in enumerate(runs)
         # A non-finite correction is not held back. It is still added to the
         # parent, which `run!` then rejects, but the state a rollback restores
         # does not include the held corrections, so a NaN stored here would be
         # added again in the first step of every retry.
-        held_back = isfinite(θ) && all(c -> isfinite(change[cat(jn, k, c)]), 1:n_cons)
-        if held_back && θ < 1
+        held_back = isfinite(θs[r]) &&
+                    all(c -> isfinite(change[cat(jn, first(run), c)]), 1:n_cons)
+        if held_back && θs[r] < 1
             n_deferred == 0 && (first_deferred = jn)
-            n_deferred += 1
+            n_deferred += length(run)
         end
-        w = buf[at(jn, k, n_cons + 1)]
-        for c in 1:n_cons
+        for k in run, c in 1:n_cons
             i = cat(jn, k, c)
-            held_back && (carry[i] = (1 - θ) * change[i] * w)
-            change[i] *= θ
+            # What a line holds back is its share of the run's, by its weight.
+            held_back &&
+                (carry[i] = (1 - θs[r]) * change[i] * buf[at(jn, k, n_cons + 1)])
+            change[i] *= θs[r]
         end
     end
     for (pi, p) in enumerate(patches)
@@ -1066,7 +1097,7 @@ end
     @warn "run!: the positivity guard of the coarse-fine correction held back part of " *
           "$n line correction(s) in step $step, the first at the " *
           "$(side == 1 ? "low" : "high") face along dimension $d of the level-$ℓ " *
-          "region $region. Taken whole, a correction would have left the coarse node " *
+          "region $region. Taken whole, a correction would have left a coarse node " *
           "beside the face at less than half its density or internal energy. A strong " *
           "shock leaving a refined level that stays behind does this, and over-cools " *
           "the gas ahead of it: let the level follow the shock, or extend it past the " *
@@ -1126,16 +1157,14 @@ function _reflux_gather!(buf, caps, Q, ℓp, ns, n_cons, base, stride)
     return buf
 end
 
-# the positivity guard's fraction of each corrected line, at the nodes this
-# patch holds:
-function _reflux_guard!(θs, slot, caps, q, eq, change, base, n_cons, ℓp)
+# the positivity guard's fraction of each run at the nodes this patch holds:
+function _reflux_guard!(θs, run_of, caps, q, eq, change, base, n_cons, ℓp)
     for cap in caps
         (cap.level == ℓp && !cap.child && cap.bnode > 0) || continue
         for (l, (i1, i2)) in enumerate(Iterators.product(cap.lines...))
             e = cap.entry[l]
-            e == 0 && continue
-            r = slot[base[cap.junction] + e]
-            r == 0 && continue
+            r = get(run_of, (cap.junction, e), 0)
+            (e == 0 || r == 0) && continue
             I = _reflux_index(cap, cap.bnode, i1, i2)
             o = (base[cap.junction] + e - 1) * n_cons
             θs[r] = min(θs[r], _reflux_admissible_fraction(q, I, eq, change, o))

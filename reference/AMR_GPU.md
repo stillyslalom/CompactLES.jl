@@ -288,25 +288,16 @@ but across a face in two or three dimensions the two grids' tangential
 quadratures differ at order H³ per line, so a line is corrected only in a step
 where the parent's density within a few nodes of the face, on the uncovered
 side, holds a feature its spacing does not resolve, the masks'
-fourth-difference test. Smooth flow is then bit for bit the uncorrected
-coupling's. A flagged line takes its own mismatch, the tangential difference
-with it. Sharing the mismatch evenly among neighbouring flagged lines would
-keep that difference off any one node, but it moves species mass and transverse
-momentum between the lines, and a planar shock then mixes a layer along the
-face. The cost of a line's own correction is a deeper cooling of single nodes
-where a strong shock leaves, along a slant, a level that stays behind. It is
-worst in the child beside its corners, where an oblique shock of moderate
-strength can turn the internal energy negative although neither the shared
-correction nor the uncorrected coupling does, and the positivity guard, which
-tests the parent's node alone, does not see it. The correction's node is one
-out from the face node because a correction on the node the shell copies to the
-child fed back on itself, and a positivity guard holds back the part of a
-correction that would take a node below half its density or internal energy,
-for a later step. `run!` warns of the first such step and counts them, since a
-strong shock leaving a level that stays behind causes them. The held part is
-dropped at a regrid and is not written to a checkpoint, and a step the gate
-leaves uncorrected discards its mismatch, so the coupling is conservative only
-approximately
+fourth-difference test, and a connected run of such lines takes its correction
+as one change. Smooth flow is then bit for bit the uncorrected coupling's. The
+correction's node is one out from the face node because a correction on the node
+the shell copies to the child fed back on itself, and a positivity guard holds
+back the part of a correction that would take a node below half its density or
+internal energy, for a later step. `run!` warns of the first such step and
+counts them, since a strong shock leaving a level that stays behind causes them.
+The held part is dropped at a regrid and is not written to a checkpoint, and a
+step the gate leaves uncorrected discards its mismatch, so the coupling is
+conservative only approximately
 ([measurements](appendix/amr.md#bencharchiverefluxjl-the-conservative-coarse-fine-coupling)).
 It runs on host storage and not under the positivity limiter.
 

@@ -625,16 +625,13 @@ promotion.
   parent's density beside the face holds an unresolved feature, since the
   two grids' tangential quadratures differ at order H³ per line and
   corrected everywhere they took a 2-D entropy wave from sixth order to
-  below second
+  second
   ([measurements](appendix/amr.md#bencharchiverefluxjl-the-conservative-coarse-fine-coupling)).
   Remaining: device kernels for the captures, the fold and the application,
   and a stacked level's per-stack captures; the limiter's stage and filter
   registers at a junction; and, for exact conservation of smooth flow, a
   tangential transfer and corner and axis terms of the quadrature high-order
-  enough that the ungated correction keeps the interface orders. Removing
-  from each line the second difference that is the leading term of the
-  tangential mismatch does not restore those orders: the error stays far
-  above the uncorrected coupling's.
+  enough that the ungated correction keeps the interface orders.
   To try first: the mismatch of a step the gate leaves uncorrected is
   discarded, and that discarded mismatch is the whole of the default's mass
   drift on a planar shock crossing. Held on the line until the gate next

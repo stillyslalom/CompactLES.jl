@@ -230,11 +230,7 @@ below half its value, [`run!`](@ref) applies part of it and holds the rest back
 for later steps. It warns the first time, naming the face, and reports the
 number of such corrections when it ends. The absence of the warning does not
 show that the gas was not cooled: a weaker crossing cools it without reaching
-the guard, and a run that takes no correction gives no warning. Nor does the
-guard test the refined nodes: an oblique shock that leaves through a corner of
-the level over-cools the nodes inside the corner most, and at a pressure ratio
-near twenty the correction can turn their internal energy negative without a
-warning, although the uncorrected coupling keeps it positive. Three remedies
+the guard, and a run that takes no correction gives no warning. Three remedies
 avoid the crossing or its consequence:
 
 - Let the level follow the shock: `AMR(initial = :sensor)`, or a predicate
