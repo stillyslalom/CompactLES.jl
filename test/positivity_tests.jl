@@ -1,10 +1,12 @@
 # The positivity limiter of `Numerics(positivity_limiter = true)`: the face
 # form of the divergence it rests on, a run it never acts in (bitwise the
 # unlimited run), a strong shock in one dimension that it keeps admissible,
-# the shares of a cold stream's cells beside hot gas, and the bound it takes from the state entering `run!`; on the radial lines
-# folded at the cylindrical axis and the spherical origin, the face form with
-# the fold's face value, a run it never acts in, a blast it keeps admissible
-# while conserving, and the Noh implosions under strict validity; on
+# an expansion far below the initial internal energy that it leaves alone, the
+# shares of a cold stream's cells beside hot gas, and the bound it takes from
+# the state entering `run!`; on the radial lines folded at the cylindrical axis
+# and the spherical origin, the face form with the fold's face value, a run it
+# never acts in, a blast it keeps admissible while conserving, and the Noh
+# implosions under strict validity; on
 # same-level patches and on refined levels, under either interface flux
 # (`:ghost` under `limited_ghost`), a run it never acts in and a
 # strong shock it keeps admissible (the planar Noh too, on four patches and
@@ -186,10 +188,18 @@ end
                                         filter=StateFilter(compact_filter(); cfl=0.35),
                                         control=StepControl(validity=:permissive),
                                         positivity_limiter=on))
-            bad = pos_bad_points(s, Q; tfinal=WC_T)
-            (s, Q, bad, case_line_profile(s, Q)[2])
+            bad = Ref(0)
+            coldest = Ref(Inf)
+            run!(s, Q; tfinal=WC_T, callback=(s, q) -> begin
+                r = state_report(s, q)
+                bad[] += r.negative_density + r.inadmissible
+                x, ρ, u, p = case_line_profile(s, q)
+                coldest[] = min(coldest[], minimum(p) / 0.4)
+                nothing
+            end)
+            (s, coldest[], bad[], case_line_profile(s, Q)[2])
         end
-        (s0, Q0, bad0, ρ0), (s1, Q1, bad1, ρ1) = results
+        (s0, _, bad0, ρ0), (s1, coldest, bad1, ρ1) = results
         @test bad0 > 0
         @test bad1 == 0
         @test s1.t == s0.t
@@ -199,6 +209,39 @@ end
         @test sum(abs, ρ1 .- ρ0) / sum(abs, ρ0) < 0.02
         lim = only(getfield(s1, :positivity).limiters)
         @test lim.eps_rho ≈ 0.01 && lim.eps_e ≈ 0.01 * 0.01 / 0.4
+        # A limited write is brought to the ρe the first-order flux gives, not
+        # to a fraction of the cell's own, which repeated writes would take to
+        # round-off of E and the artificial conductivity into the step.
+        @test coldest > 1e-4 * lim.eps_e
+        @test s1.step < 1.05 * s0.step
+    end
+
+    @testset "a uniform expansion far below the initial ρe is left alone" begin
+        # u = H (x − ½) at uniform pressure keeps its form: every density
+        # falls by a = 1 + H t and the pressure by a^γ, here to 1/117 of the
+        # initial one, below the run's ε. The high-order flux resolves it, and
+        # a bound of ε, or of the first-order flux's own ρe, would blend the
+        # whole line toward that flux and heat it.
+        H = 20.0
+        a = 30.0
+        h = 1 / 99
+        ρ0(ξ) = 1 + 2 * exp(-(ξ / 0.15)^2)
+        prob = Problem(eos=POS_GAS, transport=ConstantTransport(mu0=0.0),
+                       domain=((0.0, 1.0), (0.0, h), (0.0, h)),
+                       bcs=((ExtrapolationBC(), ExtrapolationBC()), per3[2], per3[3]),
+                       ic=(x, y, z) -> Prim(rho=ρ0(x - 0.5), u=(H * (x - 0.5), 0.0, 0.0),
+                                            p=1.0))
+        s, Q = setup(prob, Numerics(n_global=(100, 1, 1), cfl=0.3,
+                                    art=ArtificialProperties(enabled=true),
+                                    positivity_limiter=true))
+        run!(s, Q; tfinal=(a - 1) / H)
+        x, ρ, u, p = case_line_profile(s, Q)
+        @test maximum(p) / 0.4 < only(getfield(s, :positivity).limiters).eps_e
+        exact = ρ0.((x .- 0.5) ./ a) ./ a
+        @test sum(abs, ρ .- exact) / sum(exact) < 2e-3
+        @test maximum(abs, p .* a^1.4 .- 1) < 2e-2
+        counts = CL.positivity_counts(s)
+        @test counts.stage_limited == 0 && counts.filter_limited == 0
     end
 
     @testset "a limited blast conserves on a periodic grid" begin
@@ -591,15 +634,11 @@ end
     end
 
     @testset "planar Noh on four patches leaves no inadmissible point" begin
-        # Ahead of the shock the cold gas has ρe/E = 3e-4. At a node the flow
-        # keeps pushing down, every limited write lands on the cell's bound,
-        # and a bound of 1% of the cell's own ρe falls a hundredfold per
-        # write, below the rounding step of E within a few writes; the floor
-        # of the bound at `LIMITER_ENERGY_ULPS` eps |E| keeps the last write
-        # above it. A write that rounds under the floor by at most
-        # `LIMITER_ENERGY_TOLERANCE` eps |E| holds the bound, so the run leaves
-        # no more unguaranteed sides than it does without the floor, none; a
-        # few remain where such a write counts as below its bound.
+        # Ahead of the shock the cold gas has ρe/E = 3e-4, and the high-order
+        # flux keeps pushing the nodes there down. A limited write that aims at
+        # a fraction of the cell's own ρe takes such a node below the rounding
+        # step of E within a few writes; the aim at the first-order flux's ρe,
+        # and the floor at `LIMITER_ENERGY_ULPS` eps |E| under it, do not.
         s, Q = setup(noh_problem(1; N=256, t0=0.0),
                      Numerics(n_global=(256, 1, 1), art=ArtificialProperties(enabled=true),
                               cfl=NOH_CFL, positivity_limiter=true,
@@ -615,12 +654,9 @@ end
 
     @testset "planar Noh in Float32 leaves no inadmissible point" begin
         # In Float32 the cold gas holds a few thousand rounding steps of E, so
-        # a bound of a fraction of the cell's own ρe passes below the rounding
-        # step after two limited writes, and without the floor the run on one
-        # patch leaves more than ten thousand inadmissible point-steps. Its
-        # unguaranteed sides number a few thousand without the floor, twice as
-        # many where a write rounded under the floor counts as below its bound,
-        # and about ten with the tolerance.
+        # writes that aim at a fraction of the cell's own ρe pass below the
+        # rounding step after two, and without the floor such a run on one
+        # patch left more than ten thousand inadmissible point-steps.
         s, Q = setup(noh_problem(1; N=256, t0=0.0),
                      Numerics(n_global=(256, 1, 1), art=ArtificialProperties(enabled=true),
                               cfl=NOH_CFL, positivity_limiter=true,

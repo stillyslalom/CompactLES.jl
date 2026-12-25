@@ -765,21 +765,23 @@ function _share_rates!(lim::PositivityLimiter, solver, Q, dims)
     return nothing
 end
 
-# The bound of a cell whose base state aggregates to q: the smaller of the run's
-# ε and the fraction ε[3] of the cell's own ρ and ρe, at least zero, and for ρe
-# at least ε[4] |E|, ε[4] = `LIMITER_ENERGY_ULPS` eps(T) (see The bound, above).
-# Returns the bounds on ρ and ρe and, third, the least ρe a state may hold and
-# count as holding the bound: the bound on ρe with the floor less the
-# tolerance, ε[5] |E|, in place of the floor, ε[5] = (`LIMITER_ENERGY_ULPS` −
-# `LIMITER_ENERGY_TOLERANCE`) eps(T). It is the bound itself wherever the floor
-# does not set the bound.
+# The bound of a cell whose base state aggregates to q (see The bound in the
+# header of positivity_setup.jl), of the run's bounds ε:
+#   1. the least ρ, the smaller of the run's and the fraction ε[3] of the cell's
+#      own;
+#   2. the ρe a limited side is brought to where the first-order flux reaches
+#      it, the run's, at least ε[4] |E|, ε[4] = `LIMITER_ENERGY_ULPS` eps(T);
+#   3. the least ρe a high-order half state may hold and be left alone, the
+#      smaller of the run's and the fraction ε[3] of the cell's own, at least 4;
+#   4. the least ρe any half state may hold, ε[5] |E|, ε[5] =
+#      (`LIMITER_ENERGY_ULPS` − `LIMITER_ENERGY_TOLERANCE`) eps(T).
 @inline function _limiter_cell_bound(q, ε)
     ρ = q[1]
     e = ρ > 0 ? _limiter_internal(q) : zero(ρ)
-    fraction = min(ε[2], ε[3] * max(e, zero(e)))
     E = abs(q[5])
-    return (min(ε[1], ε[3] * max(ρ, zero(ρ))), max(fraction, ε[4] * E),
-            max(fraction, ε[5] * E))
+    least = ε[5] * E
+    return (min(ε[1], ε[3] * max(ρ, zero(ρ))), max(ε[2], ε[4] * E),
+            max(min(ε[2], ε[3] * max(e, zero(e))), least), least)
 end
 
 # The run's bounds, the cell fraction, the relative floor of the bound on ρe and

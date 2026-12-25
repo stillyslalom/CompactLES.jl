@@ -283,8 +283,7 @@ end
 @inline _limiter_positive(q) =
     q[1] > 0 && 2 * q[1] * q[5] - (q[2] * q[2] + q[3] * q[3] + q[4] * q[4]) > 0
 # Whether q holds a cell's bound ε (`_limiter_cell_bound`): ρ ≥ ε[1] and ρe at
-# least ε[3], the bound less the tolerance where the floor sets it, the second
-# multiplied through by 2ρ > 0.
+# least ε[3], the second multiplied through by 2ρ > 0.
 @inline _limiter_admissible(q, ε) =
     q[1] >= ε[1] &&
     2 * q[1] * q[5] - (q[2] * q[2] + q[3] * q[3] + q[4] * q[4]) >= 2 * q[1] * ε[3]
@@ -299,25 +298,24 @@ end
     return map((x, y, u, v) -> τ * ((x + y) / 2 - a * (v - u) / 2), fL, fR, qL, qR)
 end
 
-# The limit of one cell side: the largest θ for which q + s (θ G + (1 − θ) G_L)
-# keeps ρ and ρe at or above ε, by linear interpolation in ρ and then in ρe
-# along the shortened segment, sufficient since ρe is concave. Returns θ and
-# whether the side is guaranteed. A half state holds the bound as
-# `_limiter_admissible` tests it, but θ is interpolated to ε[2], the bound
-# itself, so that the limited write rounds to within the tolerance of it; where
-# q_L lies within the tolerance under the bound, θ is interpolated to q_L's own
-# ρe.
+# The limit of one cell side. A high-order half state q + s G that holds the
+# cell's bound (`_limiter_admissible`) is left alone. Any other gives the
+# largest θ for which q + s (θ G + (1 − θ) G_L) keeps ρ at ε[1] and ρe at the
+# smaller of ε[2] and the first-order half state's own, by linear interpolation
+# in ρ and then in ρe along the shortened segment, sufficient since ρe is
+# concave. Returns θ and whether the side is guaranteed, which asks of the
+# first-order half state the density bound and the floor ε[4] alone.
 @inline function _limiter_side(q, G, GL, s, ε)
     T = typeof(s)
     qH = _limiter_axpy(q, s, G)
     _limiter_admissible(qH, ε) && return (one(T), true)
     qL = _limiter_axpy(q, s, GL)
-    _limiter_admissible(qL, ε) || return (zero(T), false)
+    _limiter_admissible(qL, (ε[1], ε[4], ε[4])) || return (zero(T), false)
     θ = qH[1] < ε[1] ? (qL[1] - ε[1]) / (qL[1] - qH[1]) : one(T)
     qθ = _limiter_axpy(qL, θ, map(-, qH, qL))
     eL = _limiter_internal(qL)
     e = _limiter_internal(qθ)
-    target = max(min(ε[2], eL), ε[3])
+    target = min(ε[2], eL)
     e < target && (θ *= (eL - target) / (eL - e))
     return (clamp(θ, zero(T), one(T)), true)
 end

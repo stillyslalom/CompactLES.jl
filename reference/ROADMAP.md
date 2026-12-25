@@ -247,9 +247,10 @@ magnetized target; I2–I5 for a low-Mach mixing case.
   registers, does not. `Numerics(positivity_limiter = true)` carries both
   limits on the Cartesian metric, one patch, serial or decomposed, with ε at
   1% of the minimum ρ and ρe entering `run!` (commits `305de3f`,
-  `0d05acd`); the other configurations are N32. Each cell's bound is 1% of
-  the smaller of that minimum and its own value (commit `4d7fc5a`), which
-  cuts the unguaranteed sides of a 2-D Sedov quadrant by two orders.
+  `0d05acd`); the other configurations are N32. A high-order half state is
+  accepted down to 1% of the smaller of that minimum and the cell's own value
+  (commit `4d7fc5a`), and a limited one is brought to the smaller of that
+  minimum's 1% and the first-order flux's own ρe.
   The θ passes run as line sweeps over linearly indexed fields (commit
   `cb0b33a`). The limited step costs about 1.3 times the unlimited one on the
   planar lines and 1.9 times on the periodic blast plane.

@@ -2128,11 +2128,12 @@ Noh, cfl 0.15             0.33
 At the default cfl 0.5 the bound therefore fails at a `:neutral3` wall node.
 
 `part=src` runs the cases through `run!` with `Numerics(positivity_limiter = true)`, the
-package's A + B. A cell's bound is 1% of the smaller of the initial minimum and its own base
-value, and on ρe at least 16 eps |E| (`LIMITER_ENERGY_ULPS`). The minimum is taken over the
-interior points where ρ and ρe are positive, so that a state entering `run!` with a point at or
-below zero internal energy still sets a positive bound. Both cases end with no inadmissible
-point after any step and no unguaranteed cell side, and both guards hold:
+package's A + B. In the rows of this section a cell's bound is 1% of the smaller of the initial
+minimum and its own base value, for the aim of a limited write as for the test, and on ρe at
+least 16 eps |E| (`LIMITER_ENERGY_ULPS`). The minimum is taken over the interior points where ρ
+and ρe are positive, so that a state entering `run!` with a point at or below zero internal
+energy still sets a positive bound. Both cases end with no inadmissible point after any step
+and no unguaranteed cell side, and both guards hold:
 
 ```
 part=src, limiter on   steps   metric                                      faces limited, stage / pass

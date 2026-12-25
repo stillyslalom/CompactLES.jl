@@ -1073,17 +1073,18 @@ keywords the ones given after it override.
   correction for a filter pass), after Hu, Adams and Shu (J. Comput. Phys.
   242, 2013). The correction conserves mass, momentum and energy, and leaves
   every face it does not limit unchanged, so a run in which it never acts is
-  the unlimited run bit for bit. The bound on a cell is 1% of the smaller of
-  its own density (ρe) and the minimum positive density (ρe) of the state
-  entering each [`run!`](@ref), taken again by a continued run, after a
-  restart and after a phase change, so a cell the flow has emptied, as in the
-  core of a blast, is held to a fraction of its own state, and a cell that
-  enters a run inadmissible takes first-order fluxes where it needs them
-  while the rest of the grid keeps its bound. The bound on ρe is at least
-  16 `eps(T)` |E|, with E the cell's total energy, so that in cold gas moving
-  fast, where ρe is a small part of E, the bound stays above the rounding
-  step of E, and a state within 3 `eps(T)` |E| under that floor, the rounding
-  of a write aimed at it, counts as holding it. The partial densities are not
+  the unlimited run bit for bit. The high-order update of a cell is left
+  alone while its density and ρe hold 1% of the smaller of the cell's own
+  value and the minimum positive one of the state entering each
+  [`run!`](@ref), taken again by a continued run, after a restart and after a
+  phase change, so that gas expanding far below its initial state is not
+  limited for that alone, and a cell that enters a run inadmissible takes
+  first-order fluxes where it needs them while the rest of the grid keeps its
+  bound. A limited update is brought to that density and, in ρe, to 1% of the
+  initial minimum or the value the first-order flux gives, whichever is
+  smaller, so that repeated limiting does not drain a cell. ρe is kept at
+  least 13 `eps(T)` |E|, with E the cell's total energy, above the rounding
+  step of E in cold gas moving fast. The partial densities are not
   bounded. On a Cartesian grid source terms and the NSCBC boundary terms are
   outside the guarantee; on a radial grid they are a part of each cell's
   update and inside it, except where they alone would take the cell below its
