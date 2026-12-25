@@ -313,6 +313,31 @@ end
         @test all(isfinite, rates[1].own)
     end
 
+    @testset "a blast moved over a periodic grid is the same blast" begin
+        # A limited run and the same run moved by (11, 8) nodes, whose fronts
+        # lie elsewhere against the periodic ends. A limited face at an end
+        # changes the face value the line's running sum starts from.
+        N = 32
+        apart(x, x0) = min(abs(x - x0), 1 - abs(x - x0))
+        moved(m, n) = begin
+            x0, y0 = 0.5 + m / N - (m > N ÷ 2), 0.5 + n / N - (n > N ÷ 2)
+            prob = Problem(eos=POS_GAS, transport=ConstantTransport(mu0=0.0),
+                           domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=per3,
+                           ic=(x, y, z) -> Prim(rho=1.0, u=(0.0, 0.0, 0.0),
+                                p=1e-3 + exp(-(apart(x, x0)^2 + apart(y, y0)^2) / 0.004)))
+            s, Q = setup(prob, Numerics(n_global=(N, N, 1), cfl=0.3,
+                                        art=ArtificialProperties(enabled=false),
+                                        control=StepControl(validity=:permissive),
+                                        positivity_limiter=true))
+            run!(s, Q; tfinal=1.0, nmax=12)
+            @test CL.positivity_counts(s).stage_limited > 0
+            [Q[CL.padded_index(s, i, j, 1), c] for i in 1:N, j in 1:N, c in 1:5]
+        end
+        centred = moved(0, 0)
+        @test maximum(abs, circshift(centred, (11, 8, 0)) .- moved(11, 8)) <
+              1e-10 * maximum(abs, centred)
+    end
+
     @testset "face form of a radial line folded at r = 0" begin
         # The running sum from the fold's face value returns the far node's
         # flux, and the interior face relation holds at every face from the
