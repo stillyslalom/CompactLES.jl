@@ -437,15 +437,18 @@ function held_corrections_regridded()
     check("held corrections: kept and dropped parts sum to the old record",
           maximum(abs, budget.held .+ budget.dropped .- entry.held), 1e-16)
     # The record of a checkpoint names the lines by grid nodes, so it installs on
-    # another rank count, here on each rank alone.
+    # another rank count, here on each rank alone. A rank outside level 1 holds none
+    # of level 2's tiles, two of eight ranks among them, so the tiles to match are
+    # rank 0's.
     single, singles = setup(problem, numerics(MPI.COMM_SELF))
     CL.restore_hierarchy!(single, singles.patches, CL.hierarchy_record(solver),
                           "the record of $np rank(s)")
+    tiles = MPI.bcast(level_regions(solver, 2), comm; root=0)
     check("held corrections: a restart on another rank count takes the record",
           gmax(!([(h.lines, h.values) for h in single.reflux.held] ==
                  [(h.lines, h.values) for h in held] &&
                  single.reflux.dropped_lines == 0 &&
-                 level_regions(single, 2) == level_regions(solver, 2))), 0.5)
+                 level_regions(single, 2) == tiles)), 0.5)
     # A damaged table of the values, which rank 0 alone would read, is refused on
     # every rank, before any of them waits for the others.
     damaged = CL.hierarchy_record(solver)
