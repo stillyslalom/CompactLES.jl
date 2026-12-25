@@ -18,7 +18,7 @@
 #   julia --project=. -t 1 bench/archive/positivity.jl part=levels levels=pnoh81tiles,pnoh81regrid
 #   julia --project=. -t 1 bench/archive/positivity.jl part=tilecost levels=a19,a19tiles a19n=33
 #   julia --project=. -t 1 bench/archive/positivity.jl part=tiledrift
-#   julia --project=. -t 1 bench/archive/positivity.jl part=tiledrift ledger=true conservative=false
+#   julia --project=. -t 1 bench/archive/positivity.jl part=tiledrift ledger=true
 #   julia --project=. -t 1 bench/archive/positivity.jl part=levels levels=wc,noh81tiles flux=ghost
 #
 # The collocated compact divergence on a closed line is a difference of face
@@ -94,14 +94,14 @@
 #             cases into that many same-level patches along x
 #   patches   Woodward–Colella and planar Noh on one patch and on each count
 #             of same-level patches in `patches`, along x under
-#             `patch_interfaces = flux` (`:closure` unless `flux=ghost`, which
-#             sets `LIMITED_GHOST_INTERFACES` so that a limited run keeps it;
-#             the same for `cost` and the level parts below), limiter off and
-#             on: the steps, the
-#             inadmissible point-steps, the unguaranteed sides and the L1
-#             density difference from the one-patch run in the same state, and
-#             the one-patch runs' own difference after a relative change of
-#             1e-15 to the initial energy. Not in `part=all`
+#             `patch_interfaces = flux` (`:closure` unless `flux=ghost`, taken
+#             with `PatchInterfaces(limited_ghost = true)` so that a limited run
+#             keeps it; the same for `cost` and the level parts below), limiter
+#             off and on: the steps, the inadmissible point-steps, the
+#             unguaranteed sides and the L1 density difference from the
+#             one-patch run in the same state, and the one-patch runs' own
+#             difference after a relative change of 1e-15 to the initial
+#             energy. Not in `part=all`
 #   levels    refined levels under `patch_interfaces = flux`, limiter off
 #             and on, each case of `levels` to its end time: the steps, the
 #             inadmissible point-steps after every step, split into the nodes
@@ -137,8 +137,8 @@
 #   tiledrift the cylindrical Noh of `noh81` under each variant of `drift`: a
 #             layout (`box`, `tiles8`, `tiles16`, `tiles80`, `regrid8`,
 #             `uniform`), optionally followed after a hyphen by one change
-#             (`sub`, `ghost`, `noreflux`, `clamp`, `nofilter`, `lim`,
-#             `ghostlim`; see `drift_variant`), unlimited and under
+#             (`sub`, `ghost`, `noreflux`, `nofilter`, `lim`, `ghostlim`;
+#             see `drift_variant`), unlimited and under
 #             `:closure` unless the change says otherwise; `ledger=true` adds
 #             each cylindrical run's mass drift attributed to the mechanism
 #             that made it (`:rhs`, `:filter`, ...) by the budget ledger of
@@ -150,9 +150,12 @@
 #             and a smooth pulse at rest on the cylindrical line under each
 #             variant of `pulse`. Not in `part=all`
 #
-# `conservative=false` clears `CONSERVATIVE_INTERFACE_FILTER` for every part:
-# the filter closes each same-level interface with the identity row in place
-# of its conservative rows, the reference those rows are measured against.
+# Two variants recorded in reference/appendix/shocks.md need an earlier source,
+# since the settings they changed are no longer in the package: the identity
+# row of the filter at a same-level interface (the toggle off columns, the
+# identity row's layout and L1 tables and the transcript
+# results/tiledrift.txt), and the sensor clamped at an interface (the rows
+# `sensor clamped`).
 #
 # The tallies of `variants`, summed over the steps of a run:
 #
@@ -194,6 +197,8 @@ const WC_AMBIENT = 0.01
 # The patch and level interfaces' flux (`flux=`) of the parts `patches`, `cost`,
 # `levels`, `levelcost` and `tilecost`.
 const FLUX = Ref(:closure)
+interfaces(flux=FLUX[]; kw...) =
+    PatchInterfaces(; flux, limited_ghost=flux === :ghost, kw...)
 # Hu, Adams & Shu take ε = min(1e-13, the initial minimum) for ρ and for ρe.
 # A variant named `name@r` takes ε = r times the initial minimum instead.
 const EPS = 1e-13
@@ -247,7 +252,7 @@ function build(case; interval=0, limiter=false, patches=1)
                      Numerics(n_global=(WC_N, 1, 1), art=art, cfl=0.3, filter=filter,
                               control=control, positivity_limiter=limiter,
                               execution=execution,
-                              patch_interfaces=FLUX[]))
+                              patch_interfaces=interfaces()))
     case === :sedov &&
         return setup(sedov_problem(),
                      Numerics(n_global=(SEDOV_N, 1, 1), art=art, cfl=0.3, filter=filter,
@@ -263,7 +268,7 @@ function build(case; interval=0, limiter=false, patches=1)
                      Numerics(n_global=(Dict(NOH_N)[1], 1, 1), art=art, cfl=NOH_CFL,
                               filter=filter, control=control,
                               positivity_limiter=limiter, execution=execution,
-                              patch_interfaces=FLUX[]))
+                              patch_interfaces=interfaces()))
     return setup(pulse_problem(),
                  Numerics(n_global=(PULSE_N, 1, 1), art=art, cfl=0.3, filter=filter,
                           control=control, positivity_limiter=limiter))
@@ -1103,7 +1108,8 @@ plane_numerics(on, n; patches=1) =
     Numerics(n_global=n, art=ArtificialProperties(enabled=true), cfl=0.3,
              filter=StateFilter(compact_filter(); cfl=0.35),
              control=StepControl(validity=:permissive), positivity_limiter=on,
-             execution=Execution(patch_grid=(patches, 1, 1)), patch_interfaces=FLUX[])
+             execution=Execution(patch_grid=(patches, 1, 1)),
+             patch_interfaces=interfaces())
 
 # Sedov on the r-z quarter plane and on the spherical line at the same spacing.
 function rz_part(N)
@@ -1176,8 +1182,7 @@ end
 # Each line of the density along x, the shared node of two patches once.
 function line_density(solver, Q)
     points = Dict{Float64,Float64}()
-    for (ps, q) in (Q isa Vector ? CL.eachpatch(solver, Q) : ((solver, Q),)),
-        i in 1:ps.decomp.n_local[1]
+    for (ps, q) in units(solver, Q), i in 1:ps.decomp.n_local[1]
         points[xcoord(ps, 1, i)] = q[padded_index(ps, i, 1, 1), 1]
     end
     return [points[x] for x in sort(collect(keys(points)))]
@@ -1218,7 +1223,8 @@ end
 
 # --- refined levels --------------------------------------------------------
 
-units(s, Q) = Q isa Vector ? CL.eachpatch(s, Q) : ((s, Q),)
+multipatch(s) = CL._multipatch(s)
+units(s, Q) = multipatch(s) ? CL.eachpatch(s, Q) : ((s, Q),)
 level_of(ps) = ps isa CL.PatchSolver ? ps.patch.level : 0
 
 # The inadmissible points of the composite, those on a refined patch's
@@ -1262,8 +1268,8 @@ end
 level_numerics(n, amr, on; kw...) =
     Numerics(; n_global=n, art=ArtificialProperties(enabled=true),
              filter=StateFilter(compact_filter(); cfl=0.35),
-             control=StepControl(validity=:permissive), patch_interfaces=FLUX[], amr,
-             positivity_limiter=on, kw...)
+             control=StepControl(validity=:permissive), patch_interfaces=interfaces(),
+             amr, positivity_limiter=on, kw...)
 
 const LEVEL_CASES = ("wc", "wcsub", "wcregrid", "noh85", "noh43", "noh85sub", "noh43sub",
                      "nohuniform", "noh81", "noh81tiles", "noh81tilessub", "noh81regrid",
@@ -1325,7 +1331,7 @@ function level_runs(name; a19n=64)
         end
         noh_num(on) = Numerics(n_global=(uniform ? 3N - 1 : N, 1, 1),
                                art=ArtificialProperties(enabled=true), cfl=NOH_CFL,
-                               positivity_limiter=on, patch_interfaces=FLUX[],
+                               positivity_limiter=on, patch_interfaces=interfaces(),
                                control=StepControl(validity=:permissive), amr=amr)
         return [(label, noh_problem(ν; N, t0=0.0), noh_num, NOH_T, metric)]
     elseif startswith(name, "a19")
@@ -1348,7 +1354,7 @@ function level_runs(name; a19n=64)
                  regrid ? "regridded tiles of 8" : "box at the corner") * (sub ? ", sub" : "")
         return [(label, rz,
                  on -> Numerics(n_global=(a19n, 1, a19n), amr=amr,
-                                positivity_limiter=on, patch_interfaces=FLUX[],
+                                positivity_limiter=on, patch_interfaces=interfaces(),
                                 control=StepControl(validity=:permissive)), 0.165, nothing)]
     end
     blast = Problem(eos=IdealSpecies("gas"; R=1.0, gamma=1.4),
@@ -1450,17 +1456,15 @@ end
 # (`tiles8-ghost`): `box`, the level over root nodes 1:DRIFT_M as one patch;
 # `tilesE`, static tiles of edge E (80 is one tile); `regrid8`, tiles of edge 8
 # regridded every 10 steps; `regridbox`, one box regridded every 10 steps;
-# `uniform`, the run at the level's spacing. The
-# changes are `sub` (subcycled), `ghost` (`interface_flux = :ghost`),
-# `noreflux` (`REFLUX` off), `clamp` (`SENSOR_INTERFACE_GHOSTS` off),
-# `nofilter` (no filter pass), `lim` (the positivity limiter on) and
-# `ghostlim` (the limiter on under `:ghost`, `LIMITED_GHOST_INTERFACES` set).
-# The limited runs take no
-# conservative coarse-fine coupling, as `REFLUX` off.
+# `uniform`, the run at the level's spacing. The changes are `sub`
+# (subcycled), `ghost` (`interface_flux = :ghost`), `noreflux`
+# (`PatchInterfaces(conservative = false)`), `nofilter` (no filter pass), `lim`
+# (the positivity limiter on) and `ghostlim` (the limiter on under `:ghost`).
+# The limited runs take no conservative coarse-fine coupling, as under
+# `noreflux`.
 const DRIFT_LAYOUTS = ("box", "tiles8", "tiles16", "tiles80", "regrid8", "regridbox",
                        "uniform")
-const DRIFT_CHANGES = ("", "sub", "ghost", "noreflux", "clamp", "nofilter", "lim",
-                       "ghostlim")
+const DRIFT_CHANGES = ("", "sub", "ghost", "noreflux", "nofilter", "lim", "ghostlim")
 const DRIFT_M = 81
 # The drift history's sample times.
 const DRIFT_MARKS = collect(0.02:0.02:NOH_T)
@@ -1488,22 +1492,11 @@ function drift_numerics(layout, change, N, ν=2)
     return Numerics(n_global=(layout == "uniform" ? n_uniform : N, 1, 1),
                     art=ArtificialProperties(enabled=true), cfl=NOH_CFL,
                     filter=change == "nofilter" ? nothing : StateFilter(),
-                    patch_interfaces=change in ("ghost", "ghostlim") ? :ghost : :closure,
+                    patch_interfaces=interfaces(change in ("ghost", "ghostlim") ? :ghost :
+                                                :closure;
+                                                conservative=change != "noreflux"),
                     positivity_limiter=change in ("lim", "ghostlim"),
                     control=StepControl(validity=:permissive), amr=amr)
-end
-
-# Run `f` with the toggles of `change` set, and restore them.
-function with_drift_toggles(f, change)
-    saved = (CL.REFLUX[], CL.SENSOR_INTERFACE_GHOSTS[], CL.LIMITED_GHOST_INTERFACES[])
-    CL.REFLUX[] = change != "noreflux"
-    CL.SENSOR_INTERFACE_GHOSTS[] = change != "clamp"
-    CL.LIMITED_GHOST_INTERFACES[] = change == "ghostlim"
-    try
-        return f()
-    finally
-        CL.REFLUX[], CL.SENSOR_INTERFACE_GHOSTS[], CL.LIMITED_GHOST_INTERFACES[] = saved
-    end
 end
 
 function density_array(ps, q)
@@ -1580,26 +1573,22 @@ function noh_drift_run(name, ν=2)
     exact_mass = ν == 2 ? noh_cylinder_mass : t -> 1 + t
     history = Float64[]
     ledger = Ref{Any}(nothing)
-    s, Q, wall = with_drift_toggles(change) do
-        solver, states = setup(noh_problem(ν; N, t0=0.0),
-                               drift_numerics(layout, change, N, ν))
-        track = DRIFT_LEDGER[] && ν == 2 && states isa Vector
-        track && CL._ledger_begin!(solver, states)
-        record = (sv, q) -> begin
-            while length(history) < length(DRIFT_MARKS) &&
-                  sv.t >= DRIFT_MARKS[length(history)+1] - 1e-12
-                push!(history, volume_integral(sv, q, :rho) / exact_mass(sv.t) - 1)
-            end
-            nothing
+    s, Q = setup(noh_problem(ν; N, t0=0.0), drift_numerics(layout, change, N, ν))
+    track = DRIFT_LEDGER[] && ν == 2 && multipatch(s)
+    observer = track ? CL._ledger_begin!(s, Q) : nothing
+    record = (sv, q) -> begin
+        while length(history) < length(DRIFT_MARKS) &&
+              sv.t >= DRIFT_MARKS[length(history)+1] - 1e-12
+            push!(history, volume_integral(sv, q, :rho) / exact_mass(sv.t) - 1)
         end
-        elapsed = @elapsed try
-            run!(solver, states; tfinal=NOH_T, callback=record)
-        catch err
-            err isa SolverFailure || rethrow()
-        end
-        track && (ledger[] = CL._ledger_end!(solver, states))
-        solver, states, elapsed
+        nothing
     end
+    wall = @elapsed try
+        run!(s, Q; tfinal=NOH_T, callback=record, observer)
+    catch err
+        err isa SolverFailure || rethrow()
+    end
+    track && (ledger[] = CL._ledger_end!(observer, s, Q))
     if s.t < NOH_T - 1e-12
         @printf("  %-17s %5d steps %6.1f s  stopped at t = %.4f\n", name, s.step, wall, s.t)
         return nothing
@@ -1654,12 +1643,10 @@ function pulse_drift_run(name, mass0)
                    bcs=((AxisBC(), SlipWallBC()), per3[2], per3[3]),
                    ic=(r, y, z) -> (ρ = 1 + 0.05 * exp(-((r - 0.12) / 0.03)^2);
                                     Prim(rho=ρ, u=(0.0, 0.0, 0.0), p=ρ^NOH_G / NOH_G)))
-    s, m0, m1 = with_drift_toggles(change) do
-        solver, states = setup(prob, drift_numerics(layout, change, N))
-        before = volume_integral(solver, states, :rho)
-        run!(solver, states; tfinal=0.3)
-        solver, before, volume_integral(solver, states, :rho)
-    end
+    s, Q = setup(prob, drift_numerics(layout, change, N))
+    m0 = volume_integral(s, Q, :rho)
+    run!(s, Q; tfinal=0.3)
+    m1 = volume_integral(s, Q, :rho)
     mass0[] === nothing && (mass0[] = m0)
     @printf("  %-17s %5d steps  mass at t = 0 against the first %+.2e, drift %+.2e\n", name,
             s.step, m0 / mass0[] - 1, m1 / m0 - 1)
@@ -1694,10 +1681,10 @@ function main(args)
                                 variants=join(VARIANTS, ","), nmax=100_000,
                                 identity_steps=300, N=96, steps=500, reps=3,
                                 patches="1", levels="wc,wcsub,noh43", a19n=64,
-                                flux="closure", ledger=false, conservative=true,
+                                flux="closure", ledger=false,
                                 drift="uniform,box,tiles8,tiles16,tiles80,box-sub," *
                                       "tiles8-sub,regrid8,tiles8-ghost,box-ghost," *
-                                      "tiles8-noreflux,tiles8-clamp,tiles8-nofilter," *
+                                      "tiles8-noreflux,tiles8-nofilter," *
                                       "box-nofilter,box-lim,tiles8-lim,box-ghostlim," *
                                       "tiles8-ghostlim,tiles16-ghostlim",
                                 pulse="box,tiles8,tiles8-ghost,box-nofilter,tiles8-nofilter",
@@ -1733,23 +1720,6 @@ function main(args)
             throw(ArgumentError("the radial case '$c' runs in part=src or part=cost alone"))
     end
     variants = variant_flags.(split(opt.variants, ','))
-    # A limited run keeps :ghost at its interfaces only under the toggle;
-    # `conservative=false` closes the filter at a same-level interface with the
-    # identity row (`CONSERVATIVE_INTERFACE_FILTER`).
-    saved = (CL.LIMITED_GHOST_INTERFACES[], CL.CONSERVATIVE_INTERFACE_FILTER[])
-    CL.LIMITED_GHOST_INTERFACES[] = FLUX[] === :ghost
-    CL.CONSERVATIVE_INTERFACE_FILTER[] = opt.conservative
-    try
-        run_parts(parts, cases, counts, variants, level_names, drift_names, pulse_names,
-                  planar_names, opt)
-    finally
-        CL.LIMITED_GHOST_INTERFACES[], CL.CONSERVATIVE_INTERFACE_FILTER[] = saved
-    end
-    return nothing
-end
-
-function run_parts(parts, cases, counts, variants, level_names, drift_names, pulse_names,
-                   planar_names, opt)
     weights = "weights" in parts ? weights_part(cases) : Dict{Symbol,Vector{Float64}}()
     "identity" in parts && identity_part(cases, opt.identity_steps, weights)
     "pulse" in parts && pulse_part()
