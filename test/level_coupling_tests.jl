@@ -125,7 +125,7 @@ end
     run!(solver, states; tfinal=0.2, nmax=40000)
     drift = abs(_two_level_mass(solver, states) - m0) / m0
     @info "two-level Sod mass drift" drift
-    # Measured 7.0e-6 under the defaults, the coarse-fine correction and the
+    # Measured 1.2e-6 under the defaults, the coarse-fine correction and the
     # parent's derivative mask. The unrefined run drifts 5e-11.
     @test drift < 1e-5
     # A step whose registers went non-finite marks the parent's state and holds
