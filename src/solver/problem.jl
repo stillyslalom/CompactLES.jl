@@ -1100,7 +1100,7 @@ keywords the ones given after it override.
   is not limited. The limiter acts in `run!`; a direct [`step!`](@ref) takes
   the unlimited step. When on, it holds a node register per conserved
   component and active direction, about a fifth more memory in three
-  dimensions, and a step costs 1.1 to 1.7 times the unlimited one;
+  dimensions, and a step costs 1.2 to 2.4 times the unlimited one;
   [`positivity_counts`](@ref) reports how often it acted. It requires the
   ideal-gas EOS and the explicit integrator, on an
   unstretched `CartesianMetric` without folds, on the r-z plane of a
