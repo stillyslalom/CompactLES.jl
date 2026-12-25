@@ -214,7 +214,8 @@ end
 
 # CompactLES and the submodules whose names it documents.
 const MODULES = (CompactLES, CompactLES.Regions, CompactLES.DiffusionData,
-                 CompactLES.Presets, CompactLES.EOSTables)
+                 CompactLES.Presets, CompactLES.EOSTables,
+                 CompactLES.Incompressible)
 
 # Raw docstring text of every documented binding of CompactLES and its
 # submodules, keyed by the binding's name, and the module each is documented
@@ -243,8 +244,13 @@ end
 function exported_names()
     out = String[]
     for mod in MODULES, n in names(mod)
-        n === nameof(mod) && continue
-        Base.which(mod, n) === mod || continue
+        # `names` lists the module itself. `checkdocs` asks for its docstring
+        # where it has one, and does not require it to have one.
+        if n === nameof(mod)
+            haskey(Base.Docs.meta(mod), Base.Docs.Binding(mod, n)) || continue
+        else
+            Base.which(mod, n) === mod || continue
+        end
         push!(out, String(n))
     end
     return unique!(out)

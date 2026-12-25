@@ -44,6 +44,16 @@ a [`SolverFailure`](@ref), which `StepControl(retries = ...)` recovers.
 ImplicitConduction
 ```
 
+## Constant-density incompressible flow
+
+`CompactLES.Incompressible` is a separate solver on a staggered arrangement. It
+takes neither a `Problem` nor a `Numerics`, and its names are reached
+qualified.
+
+```@docs
+CompactLES.Incompressible
+```
+
 ## State validity
 
 `StepControl(validity = ...)` decides what happens to a state the validation
