@@ -8,7 +8,7 @@ using CompactLES
 using CompactLES: BlockRegion, Decomp, PatchSolver, Solver, owned_region, region_ranges
 using CompactLES: CheckpointHeader, checkpoint_header, _verify_header, _apply_run_state!
 using CompactLES: sole_patch
-using CompactLES: ensure_output_dir
+using CompactLES: ensure_output_dir, _reduced_step, _with_every_rank_open
 using CompactLES: n_art_fields, art_block, set_art_block!, nlevels
 using CompactLES: refresh_primitives!
 using CompactLES: HierarchyRecord, LevelRecord, hierarchy_record, restore_hierarchy!
@@ -455,17 +455,23 @@ function _read_record(file)
                            Float64(read(rg["imbalance"])), edges)
 end
 
+# Read is not a write, so every rank opens the file for itself, also under a
+# parallel build, and reads what it needs without the others. One rank can fail
+# alone (a file system not mounted on its node, a prefix on a node-local disk),
+# so each group of reads is a reduced step, as in `_read_checkpoint!` of
+# src/io/io.jl, and the collective header checks and hierarchy restore stand
+# between them.
 function CompactLES.load_checkpoint_hdf5!(solver::Solver, state::SimulationState,
                                           prefix::AbstractString; allow=())
     CompactLES._multipatch(solver) &&
         return (_load_hierarchy_hdf5!(solver, state.patches, prefix, allow); state)
     Q = sole_state(state)
     path = string(prefix, ".h5")
-    # Read is not a write, so every rank may open the file at once even without
-    # a parallel build.
-    h5open(path, "r") do file
+    _with_every_rank_open(() -> h5open(path, "r"), path, solver.comm) do file
         n_art = _read_ckpt_meta!(file, solver, sole_patch(solver), Q, path, allow)
-        _read_state!(file, "state", solver, Q, n_art)
+        _reduced_step(solver.comm, "read the state of $path") do
+            _read_state!(file, "state", solver, Q, n_art)
+        end
     end
     refresh_primitives!(solver, Q)
     return state
@@ -479,14 +485,20 @@ function _load_hierarchy_hdf5!(solver::Solver, states, prefix::AbstractString, a
     CompactLES._check_hierarchy_layout(solver, "load_checkpoint_hdf5!")
     patches = getfield(solver, :patches)
     path = string(prefix, ".h5")
-    h5open(path, "r") do file
+    comm = solver.comm
+    _with_every_rank_open(() -> h5open(path, "r"), path, comm) do file
         root = PatchSolver(solver, patches[1])
         n_art = _read_ckpt_meta!(file, solver, root, states[1], path, allow)
-        _read_state!(file, "state", root, states[1], n_art)
-        restore_hierarchy!(solver, states, _read_record(file), path)
-        for (ℓ, ti, li) in CompactLES._held_tiles(solver)
-            _read_state!(file, "levels/$ℓ/tiles/$ti", PatchSolver(solver, patches[li]),
-                         states[li], n_art)
+        rec = _reduced_step(comm, "read the root state and hierarchy record of $path") do
+            _read_state!(file, "state", root, states[1], n_art)
+            _read_record(file)
+        end
+        restore_hierarchy!(solver, states, rec, path)
+        _reduced_step(comm, "read the tile states of $path") do
+            for (ℓ, ti, li) in CompactLES._held_tiles(solver)
+                _read_state!(file, "levels/$ℓ/tiles/$ti",
+                             PatchSolver(solver, patches[li]), states[li], n_art)
+            end
         end
     end
     # The ghost rings, as `load_checkpoint!` rebuilds them.
@@ -495,29 +507,35 @@ function _load_hierarchy_hdf5!(solver::Solver, states, prefix::AbstractString, a
     return states
 end
 
-# The header as `_write_ckpt_meta!` laid it out, checked against the root
-# patch `root` (`_verify_header`), then the mutable run state onto `solver`;
-# returns the coefficient field count the blocks carry.
+# The header, checked against the root patch `root` (`_verify_header`), then the
+# mutable run state onto `solver`; returns the coefficient field count the
+# blocks carry. Collective.
 function _read_ckpt_meta!(file, solver::Solver, root, Q, path::AbstractString, allow)
+    h = _reduced_step(() -> _read_ckpt_header(file, path), solver.comm,
+                      "read the header of $path")
+    _verify_header(h, solver, root, Q, path, allow)
+    _apply_run_state!(solver, h)
+    return h.n_art
+end
+
+# The header as `_write_ckpt_meta!` laid it out.
+function _read_ckpt_header(file, path::AbstractString)
     fmt = Int(read(file["meta/format"]))
     fmt == CKPT_FORMAT ||
         error("checkpoint format mismatch in $path: file is format $fmt, " *
               "and this build reads and writes format $CKPT_FORMAT")
     meta(name) = read(file["meta/" * name])
     fr = meta("filter_rate_prev")
-    h = CheckpointHeader(Int(meta("n_cons")), Int(meta("n_species")),
-                         Int(meta("n_levels")), Tuple(Int.(meta("n_global"))), nothing,
-                         Int(meta("n_art")), String.(meta("component_names")),
-                         String(first(meta("metric"))), String(first(meta("eos"))),
-                         String(first(meta("eltype"))),
-                         ntuple(d -> read(file["grid/" * "xyz"[d:d]]), 3),
-                         _read_configuration(file), Float64(meta("t")),
-                         Int(meta("step")), Float64(meta("cfl")),
-                         Float64(meta("dt_prev")), Float64(meta("rate_prev")),
-                         ntuple(d -> Float64(fr[d]), 3))
-    _verify_header(h, solver, root, Q, path, allow)
-    _apply_run_state!(solver, h)
-    return h.n_art
+    return CheckpointHeader(Int(meta("n_cons")), Int(meta("n_species")),
+                            Int(meta("n_levels")), Tuple(Int.(meta("n_global"))), nothing,
+                            Int(meta("n_art")), String.(meta("component_names")),
+                            String(first(meta("metric"))), String(first(meta("eos"))),
+                            String(first(meta("eltype"))),
+                            ntuple(d -> read(file["grid/" * "xyz"[d:d]]), 3),
+                            _read_configuration(file), Float64(meta("t")),
+                            Int(meta("step")), Float64(meta("cfl")),
+                            Float64(meta("dt_prev")), Float64(meta("rate_prev")),
+                            ntuple(d -> Float64(fr[d]), 3))
 end
 
 # One patch's blocks under group `name`, as `_write_state!` laid them out.

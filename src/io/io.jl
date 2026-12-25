@@ -84,7 +84,16 @@ function _write_string(io, s::AbstractString)
     return io
 end
 
-_read_string(io) = String(read(io, Int(read(io, Int64))))
+# A count read back, refused far above any that a checkpoint header holds (its
+# longest arrays are entered as digests): a damaged count would otherwise be
+# allocated before the read could fail at the end of the file.
+function _read_count(io)
+    count = Int(read(io, Int64))
+    0 <= count <= 1 << 24 || error("damaged file: $count entries in a header list")
+    return count
+end
+
+_read_string(io) = String(read(io, _read_count(io)))
 
 function _write_strings(io, strings)
     write(io, Int64(length(strings)))
@@ -94,7 +103,7 @@ function _write_strings(io, strings)
     return io
 end
 
-_read_strings(io) = [_read_string(io) for _ in 1:Int(read(io, Int64))]
+_read_strings(io) = [_read_string(io) for _ in 1:_read_count(io)]
 
 """
 Type name of `x`, the form in which a checkpoint header records a metric or an
@@ -723,44 +732,66 @@ function _commit_checkpoint(write_body, prefix::AbstractString, comm::MPI.Comm)
     _finish_commit!(prefix, comm)
     path = _ckpt_name(prefix, rank)
     tmp = string(path, ".tmp")
-    _commit_step(comm, "write its file of $prefix; the previous checkpoint " *
-                       "set is unchanged") do
+    _reduced_step(comm, "write $tmp (the previous checkpoint set is unchanged)") do
         open(tmp, "w") do io
             write_body(io)
             _sync_file(io)
         end
     end
     marker = _ckpt_marker(prefix)
-    _commit_step(comm, "write the commit marker of $prefix; the previous " *
-                       "checkpoint set is unchanged") do
+    _reduced_step(comm, "write the commit marker $marker (the previous checkpoint " *
+                        "set is unchanged)") do
         if rank == 0
             open(io -> (print(io, MPI.Comm_size(comm)); _sync_file(io)),
                  string(marker, ".tmp"), "w")
             Base.Filesystem.rename(string(marker, ".tmp"), marker)
         end
     end
-    _commit_step(comm, "rename its file of $prefix into place; the next save " *
-                       "or load completes the commit") do
+    _reduced_step(comm, "rename $tmp into place (the next save or load of $prefix " *
+                        "completes the commit)") do
         Base.Filesystem.rename(tmp, path)
     end
     rank == 0 && rm(marker; force=true)
     return prefix
 end
 
-# One step of the commit on every rank, closed by a reduction that doubles as
-# its barrier. A rank that fails throws its own error and the others a
-# summary, so that no rank waits at a barrier for one that has thrown.
-function _commit_step(body, comm::MPI.Comm, what::AbstractString)
-    failure = nothing
+# One rank-local step of a collective operation, `body()` on every rank, closed
+# by a reduction that doubles as its barrier; returns this rank's value. When it
+# fails anywhere it raises on every rank, so that no rank goes on to a
+# collective that a rank which has thrown never reaches. The message carries
+# the cause: a rank that failed gives its own and the others that of the first
+# rank that did. `what` completes "rank r failed to ..." and names the file.
+#
+# `body` must hold no collective operation. A rank failing ahead of one enters
+# the reduction below while the others wait in the collective.
+function _reduced_step(body, comm::MPI.Comm, what::AbstractString)
+    rank = MPI.Comm_rank(comm)
+    np = MPI.Comm_size(comm)
+    value = message = nothing
     try
-        body()
+        value = body()
     catch e
-        failure = e
+        message = "rank $rank failed to $what: " * sprint(showerror, e)
     end
-    anyfail = MPI.Allreduce(failure === nothing ? 0 : 1, max, comm)
-    failure === nothing || throw(failure)
-    anyfail == 0 || error("checkpoint commit: another rank failed to $what")
-    return nothing
+    failed = MPI.Allreduce(message === nothing ? np : rank, min, comm)
+    failed == np && return value
+    shared = MPI.bcast(message, comm; root=failed)
+    error(something(message, shared))
+end
+
+# `body(file)` on every rank for the handle `opener()` gives on each. A failure
+# to open raises on every rank, and a rank that did open closes its handle.
+# `body` may be collective.
+function _with_every_rank_open(body, opener, path::AbstractString, comm::MPI.Comm)
+    file = nothing
+    try
+        _reduced_step(comm, "open $path") do
+            file = opener()
+        end
+        return body(file)
+    finally
+        file === nothing || close(file)
+    end
 end
 
 # The rank count a commit marker holds: 0 without a marker, -1 for one that
@@ -798,10 +829,10 @@ function _finish_commit!(prefix::AbstractString, comm::MPI.Comm)
               "under another prefix is not affected")
     path = _ckpt_name(prefix, rank)
     tmp = string(path, ".tmp")
-    _commit_step(comm, "complete the interrupted commit of $prefix") do
+    _reduced_step(comm, "rename $tmp into place, completing an interrupted commit") do
         isfile(tmp) && Base.Filesystem.rename(tmp, path)
     end
-    _commit_step(comm, "complete the interrupted commit of $prefix") do
+    _reduced_step(comm, "remove the commit marker $marker") do
         rank == 0 && rm(marker; force=true)
     end
     return true
@@ -888,12 +919,38 @@ function checkpoint_header(solver::Solver, root::PatchSolver, Q; block::Bool,
         ntuple(d -> Float64(solver.filter_rate_prev[d]), 3))
 end
 
-# The checks of a header read from `path` against `solver`, its root patch
-# `root` and the state `Q` it will be read into, each throwing on a mismatch.
+# The checks of a header read from `path` against the other ranks' headers and
+# against `solver`, its root patch `root` and the state `Q` it will be read
+# into. Collective, and a mismatch on one rank raises on every rank.
 # `report` is `_verify_configuration`'s: false for the buffer of a phase change
 # (phases.jl), whose differences in the allowed groups are its purpose.
 function _verify_header(h::CheckpointHeader, solver::Solver, root::PatchSolver, Q,
                         path::AbstractString, allow, report::Bool=true)
+    comm = getfield(solver, :comm)
+    _check_one_set(h, path, comm)
+    _reduced_step(() -> _check_header(h, solver, root, Q, path), comm,
+                  "restart from $path")
+    _verify_configuration(h.configuration, solver, allow, path, report)
+    return h
+end
+
+# Every file of a set records the same step and time. A set whose files do not
+# is a mixture of two saves, each file of which passes every other check.
+# The time is compared by its bits, which are the same on every rank of a run
+# and which an integer reduction orders even for a NaN.
+function _check_one_set(h::CheckpointHeader, path::AbstractString, comm::MPI.Comm)
+    mine = Int64[h.step, reinterpret(Int64, h.t)]
+    low = MPI.Allreduce(mine, min, comm)
+    high = MPI.Allreduce(mine, max, comm)
+    low == high && return h
+    error("mixed checkpoint set: $path holds step $(h.step) at t = $(h.t), and " *
+          "another rank read another step or time (steps $(low[1]) to " *
+          "$(high[1])), so the files were written by different saves")
+end
+
+# The rank-local checks of a header, each throwing on a mismatch.
+function _check_header(h::CheckpointHeader, solver::Solver, root::PatchSolver, Q,
+                       path::AbstractString)
     decomp = root.decomp
     eq = solver.equations
     h.n_cons == eq.n_cons ||
@@ -941,7 +998,10 @@ function _verify_header(h::CheckpointHeader, solver::Solver, root::PatchSolver, 
                   "extent, the origin or a Stretch mapping is not the one " *
                   "the checkpoint was written on")
     end
-    _verify_configuration(h.configuration, solver, allow, path, report)
+    rec = h.configuration
+    length(rec.groups) == length(rec.paths) == length(rec.values) ||
+        error("damaged configuration record: $(length(rec.groups)) groups, " *
+              "$(length(rec.paths)) paths and $(length(rec.values)) values")
     return h
 end
 
@@ -1030,6 +1090,10 @@ end
 Restore the interior of `Q` and the solver's run state from `prefix.rNNNN.ckpt`,
 and return `Q`. Collective: a commit that [`save_checkpoint`](@ref) left
 unfinished is completed first, which requires the rank count that wrote it.
+A file that is missing, truncated or damaged on any rank throws on every rank
+with the file's name and the cause, and so do files that do not all record the
+same step and time. A load that throws may have changed the state and the run
+state; load a complete set, or build the solver again, before continuing.
 Halos are left untouched. Every field of the header
 [`save_checkpoint`](@ref) records is compared against `solver` and any mismatch
 throws, so a checkpoint restores only onto the decomposition that wrote it and
@@ -1082,9 +1146,12 @@ with the recorded regions.
 function load_checkpoint!(solver::Solver, Q::SimulationState, prefix::AbstractString;
                           allow=())
     _multipatch(solver) && _check_hierarchy_layout(solver, "load_checkpoint!")
-    _finish_commit!(prefix, solver.comm)
-    path = _ckpt_name(prefix, MPI.Comm_rank(solver.comm))
-    open(io -> _read_checkpoint!(io, solver, Q, path, allow), path, "r")
+    comm = solver.comm
+    _finish_commit!(prefix, comm)
+    path = _ckpt_name(prefix, MPI.Comm_rank(comm))
+    _with_every_rank_open(() -> open(path, "r"), path, comm) do io
+        _read_checkpoint!(io, solver, Q, path, allow)
+    end
     # A block is a patch's interior. The ghost rings of the refined tiles are
     # rebuilt here as the post-step synchronization left them, since the
     # first regrid check after the load tags on those rings, before the step
@@ -1097,17 +1164,35 @@ end
 # The reverse of `_write_checkpoint`. `phase` marks the buffer of a phase
 # change (phases.jl), whose differences in the allowed groups are its purpose
 # and are not reported, and whose boundary conditions are its own.
+#
+# Collective. What each rank reads from its own stream is grouped into reduced
+# steps, so that a file damaged on one rank raises on all of them; the header
+# checks and the hierarchy restore, which communicate, stand between the steps.
 function _read_checkpoint!(io, solver::Solver, Q, path::AbstractString, allow;
                            phase::Bool=false)
     states = _patch_states(Q)
     patches = getfield(solver, :patches)
-    np = MPI.Comm_size(solver.comm)
+    comm = getfield(solver, :comm)
     root = PatchSolver(solver, patches[1])
-    header = _read_ckpt_header(io, path)
+    header = _reduced_step(comm, "read the header of $path") do
+        _read_ckpt_header(io, path)
+    end
     _verify_header(header, solver, root, states[1], path, allow, !phase)
     _apply_run_state!(solver, header)
-    _read_ckpt_block!(io, root, states[1], path, phase)
+    _reduced_step(comm, "read the state block of $path") do
+        _read_ckpt_block!(io, root, states[1], path, phase)
+    end
     _multipatch(solver) || return Q
+    rec = _reduced_step(() -> _read_ckpt_record(io, MPI.Comm_size(comm), path), comm,
+                        "read the hierarchy record of $path")
+    restore_hierarchy!(solver, states, rec, path)
+    _reduced_step(() -> _read_ckpt_tiles!(io, solver, states, path, phase), comm,
+                  "read the tile blocks of $path")
+    return Q
+end
+
+# The hierarchy record of a per-rank file, which `np` ranks must have written.
+function _read_ckpt_record(io, np::Int, path::AbstractString)
     ints = read!(io, Vector{Int64}(undef, Int(read(io, Int64))))
     floats = read!(io, Vector{Float64}(undef, Int(read(io, Int64))))
     rec = _record_from_image(ints, floats)
@@ -1116,7 +1201,13 @@ function _read_checkpoint!(io, solver::Solver, Q, path::AbstractString, allow;
               "and this run has $np; the per-rank checkpoint restores onto " *
               "the rank count that wrote it, and load_checkpoint_hdf5! " *
               "restores onto any")
-    restore_hierarchy!(solver, states, rec, path)
+    return rec
+end
+
+# This rank's tile blocks, once the hierarchy is the recorded one.
+function _read_ckpt_tiles!(io, solver::Solver, states, path::AbstractString,
+                           phase::Bool)
+    patches = getfield(solver, :patches)
     n_blocks = Int(read(io, Int64))
     held = _held_tiles(solver)
     n_blocks == length(held) ||
@@ -1134,7 +1225,7 @@ function _read_checkpoint!(io, solver::Solver, Q, path::AbstractString, allow;
                   "$path is not this rank's")
         _read_ckpt_block!(io, ps, states[li], path, phase)
     end
-    return Q
+    return states
 end
 
 # One patch's blocks, as `_write_ckpt_block` laid them out. A phase change may

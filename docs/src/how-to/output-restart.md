@@ -142,7 +142,12 @@ after every rank has finished, through a commit marker that the next save or
 load completes if the job was killed partway. A job killed while writing a
 checkpoint therefore leaves the previous set loadable. Only a run on as many
 ranks as wrote the set can complete it; a save or load on another rank count
-throws, names the count required, and changes nothing. To write one before the
+throws, names the count required, and changes nothing.
+
+A load that cannot be completed throws on every rank, with the name of the file
+at fault and the cause: a missing, truncated or damaged file, or files that do
+not all record the same step and time. The state may then be partly
+overwritten, so load a complete set before continuing. To write one before the
 scheduler's time limit, see
 [Checkpoint before the job's time limit](@ref).
 

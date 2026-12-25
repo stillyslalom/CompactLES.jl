@@ -35,9 +35,10 @@
 # and the constructor's `refine` keyword supplies it.
 #
 # Every decision here is derived from the record, which is identical on every
-# rank (broadcast from rank 0 at the write, read by every rank at the load),
-# so the collective communicator splits inside `_replace_level!` are reached
-# by every rank with the same arguments.
+# rank (broadcast from rank 0 at the write, read by every rank at the load and
+# compared across them by `_check_one_record`), so the collective communicator
+# splits inside `_replace_level!` are reached by every rank with the same
+# arguments.
 
 """
     LevelRecord
@@ -196,17 +197,19 @@ reads their state from the checkpoint afterwards. Rebuilding requires a
 recorded tile edge. A regridded hierarchy of more than two levels rebuilds
 each level the same way, top-down, a level also when its parent was
 rebuilt; in a static hierarchy every level below the first must already
-match. Collective over the run.
+match. A layout that cannot be restored raises on every rank. Collective over
+the run.
 """
 function restore_hierarchy!(solver::Solver, states::AbstractVector,
                             rec::HierarchyRecord, source::AbstractString)
     levels = getfield(solver, :levels)
     spec = getfield(solver, :regrid)
+    comm = getfield(solver, :comm)
+    _check_one_record(rec, source, comm)
     length(rec.levels) == length(levels) - 1 ||
         error("refinement mismatch: $source records $(length(rec.levels)) refined " *
               "level(s) and this solver has $(length(levels) - 1)")
-    np = MPI.Comm_size(getfield(solver, :comm))
-    same_np = rec.np == np
+    same_np = rec.np == MPI.Comm_size(comm)
     # Every level of a regridded hierarchy deeper than two is rebuilt from
     # the record, top-down.
     regridded = spec !== nothing && length(levels) > 2
@@ -219,17 +222,21 @@ function restore_hierarchy!(solver::Solver, states::AbstractVector,
     end
     # A static level: nothing can rebuild it, so the solver must have been
     # built with its regions. A rank outside the parent's subset holds no
-    # transfer to compare, and the ranks that do hold them raise together.
-    for ℓ in 2:length(rec.levels)
-        regridded && break
-        lev = levels[ℓ + 1]
-        isempty(lev.transfers) && continue
-        current = [lt.region for lt in lev.transfers]
-        current == rec.levels[ℓ].regions ||
-            error("level $ℓ layout mismatch: $source records the regions " *
-                  "$(rec.levels[ℓ].regions) and this solver was built with " *
-                  "$current; a level below the first is static, so build the " *
-                  "solver with the regions the checkpoint records")
+    # transfer to compare, so the verdict is reduced: it would otherwise go on
+    # to the collectives after the restore alone.
+    if !regridded && length(rec.levels) > 1
+        _reduced_step(comm, "match the static levels to $source") do
+            for ℓ in 2:length(rec.levels)
+                lev = levels[ℓ + 1]
+                isempty(lev.transfers) && continue
+                current = [lt.region for lt in lev.transfers]
+                current == rec.levels[ℓ].regions ||
+                    error("level $ℓ layout mismatch: $source records the regions " *
+                          "$(rec.levels[ℓ].regions) and this solver was built with " *
+                          "$current; a level below the first is static, so build " *
+                          "the solver with the regions the checkpoint records")
+            end
+        end
     end
     if !isempty(rec.levels) && !regridded
         lev = levels[2]
@@ -291,6 +298,21 @@ function restore_hierarchy!(solver::Solver, states::AbstractVector,
         end
     end
     return solver
+end
+
+# Every rank must hold the same record: the communicator splits of the restore
+# are derived from it, and ranks that read different ones, from files of two
+# saves of one step or from a damaged file, would wait on each other there.
+function _check_one_record(rec::HierarchyRecord, source::AbstractString, comm::MPI.Comm)
+    ints, floats = _record_image(rec)
+    # Folded over every word, since `hash` of a long array reads a part of it.
+    digest = foldl((h, x) -> hash(x, h), floats; init=foldl((h, x) -> hash(x, h), ints;
+                                                            init=UInt64(0)))
+    MPI.Allreduce(digest, min, comm) == MPI.Allreduce(digest, max, comm) ||
+        error("mixed checkpoint set: the hierarchy record of $source is not the " *
+              "one another rank read, so the files were written by different " *
+              "saves or one of them is damaged")
+    return rec
 end
 
 # Rebuild level 1 over `regions` (root node space) with the owner ranges
@@ -440,37 +462,11 @@ function _restore_levels!(solver::Solver, states::AbstractVector,
     rebuilt = false
     resplit = false
     for ℓ in 1:length(levels)-1
-        decision = message = nothing
-        if MPI.Comm_rank(comm) == 0
-            lev = levels[ℓ + 1]
-            want = rec.levels[ℓ]
-            current = [lt.region for lt in lev.transfers]
-            if rebuilt || current != want.regions ||
-               (same_np && lev.owners != want.owners)
-                parent_np = levels[ℓ].level_comm.size
-                n = length(want.regions)
-                if same_np
-                    owners = want.owners
-                    np_new = maximum(last, owners; init=-1) + 1
-                else
-                    owners, np_new = _tile_owners(want.regions, active, parent_np)
-                end
-                message = n > 0 && parent_np == 0 ?
-                    "restart: $source records $n tiles on level $ℓ, whose parent " *
-                    "holds none" :
-                    np_new > parent_np ?
-                    "restart: the recorded ownership of level $ℓ reaches rank " *
-                    "$(np_new - 1) of $parent_np" : nothing
-                # The lattice edges are the regrid's; a restart reads none.
-                decision = LevelDecision(true, (0, 0, 0), want.regions, owners, np_new,
-                                         lev.level_comm.size, zeros(Int, n),
-                                         fill(false, n), Dict{BlockRegion,Int}(), nothing)
-            else
-                decision = LevelDecision((0, 0, 0))
-            end
+        decision = _reduced_step(comm, "place level $ℓ of $source") do
+            MPI.Comm_rank(comm) == 0 || return nothing
+            _restore_decision(levels, rec.levels[ℓ], ℓ, active, rebuilt, same_np, source)
         end
-        decision, message = MPI.bcast((decision, message), comm; root=0)
-        message === nothing || error(message)
+        decision = MPI.bcast(decision, comm; root=0)
         decision = decision::LevelDecision
         if decision.changed
             resplit = _swap_level!(solver, states, nothing, ℓ, decision, resplit,
@@ -482,6 +478,33 @@ function _restore_levels!(solver::Solver, states::AbstractVector,
         end
     end
     return solver
+end
+
+# Rank 0's decision on refined level ℓ: unchanged, or rebuilt over the regions
+# `want` records with their owners.
+function _restore_decision(levels, want::LevelRecord, ℓ::Int, active, rebuilt::Bool,
+                           same_np::Bool, source::AbstractString)
+    lev = levels[ℓ + 1]
+    current = [lt.region for lt in lev.transfers]
+    rebuilt || current != want.regions || (same_np && lev.owners != want.owners) ||
+        return LevelDecision((0, 0, 0))
+    parent_np = levels[ℓ].level_comm.size
+    n = length(want.regions)
+    n > 0 && parent_np == 0 &&
+        error("restart: $source records $n tiles on level $ℓ, whose parent holds none")
+    if same_np
+        owners = want.owners
+        np_new = maximum(last, owners; init=-1) + 1
+    else
+        owners, np_new = _tile_owners(want.regions, active, parent_np)
+    end
+    np_new > parent_np &&
+        error("restart: the recorded ownership of level $ℓ reaches rank " *
+              "$(np_new - 1) of $parent_np")
+    # The lattice edges are the regrid's; a restart reads none.
+    return LevelDecision(true, (0, 0, 0), want.regions, owners, np_new,
+                         lev.level_comm.size, zeros(Int, n), fill(false, n),
+                         Dict{BlockRegion,Int}(), nothing)
 end
 
 # This rank's tiles of the refined levels, as `(level, tile, patch index)`

@@ -687,6 +687,83 @@ function test_damaged_checkpoint()
           gsum(Int(!isfile(path * ".tmp")) + Int(!isfile(marker))), 0.5)
 
     MPI.Barrier(comm)
+    rank == 0 && rm(marker)
+    rm(path * ".tmp")
+    MPI.Barrier(comm)
+
+    # The file of one rank damaged, the rest of the set intact. The message
+    # names that file on every rank, the ones that read their own included.
+    good = read(path)
+    damaged(name, victim, damage, parts...; load=load) = begin
+        if rank == victim
+            bytes = damage(copy(good))
+            bytes === nothing ? rm(path) : write(path, bytes)
+        end
+        MPI.Barrier(comm)
+        refused(name, () -> load(stem), parts...)
+        rank == victim && write(path, good)
+        MPI.Barrier(comm)
+    end
+    last_file = CL._ckpt_name(stem, np - 1)
+    with_word(at, value) = bytes -> (bytes[at:at+7] .= reinterpret(UInt8, [value]); bytes)
+    damaged("a missing file of the last rank", np - 1, _ -> nothing,
+            "open $last_file")
+    damaged("a missing file of rank 0", 0, _ -> nothing,
+            "open $(CL._ckpt_name(stem, 0))")
+    damaged("a file cut short in its header", np - 1, bytes -> bytes[1:64],
+            "read the header of $last_file")
+    damaged("a file cut short in its state", np - 1, bytes -> bytes[1:end-100],
+            "read the state block of $last_file")
+    damaged("a file without the magic number", np - 1, with_word(1, 0),
+            "$last_file is not a CompactLES checkpoint")
+    damaged("a file of another version", np - 1, with_word(9, CL.CKPT_VERSION - 1),
+            "version mismatch in $last_file")
+    # The count of the conserved component names, after fourteen words.
+    damaged("a file with a damaged count", np - 1, with_word(113, 1 << 40),
+            "read the header of $last_file", "damaged file")
+    # The local extent, which the last rank alone finds to be another's.
+    damaged("a file of another block", np - 1, with_word(65, 7),
+            "restart from $last_file", "decomposition mismatch")
+
+    # One rank's file of a later save, complete in itself: at another step, and
+    # at the same step and another time.
+    for (name, step, t) in (("a file of another step", 6, s.t),
+                            ("a file of another time", 3, s.t + 0.5))
+        s.step, s.t = step, t
+        file = take!(CL._write_checkpoint(IOBuffer(), s, Q, nothing))
+        damaged(name, np - 1, _ -> file, "mixed checkpoint set")
+    end
+    check("the intact set loads afterwards",
+          gmax(load(stem) === nothing ? 1 : abs(s.step - 3)), 0.5)
+
+    # A static three-level hierarchy whose refined levels are too small to
+    # split, so that rank 0 alone holds them and alone can compare the
+    # innermost layout.
+    levels(offset) = build_solver(
+        Problem(domain=((0.0, 2π), (0.0, 1.0), (0.0, 1.0)), bcs=per3, ic=nothing),
+        Numerics(n_global=(SPLITN, 1, 1), art=ArtificialProperties(enabled=false),
+                 amr=AMR(initial=[BlockRegion((40, 0, 0), (6, 1, 1)),
+                                  BlockRegion((offset, 0, 0), (4, 1, 1))],
+                         regrid_interval=0)))
+    a, b = levels(125), levels(127)
+    check("the innermost parent is held by one rank",
+          abs(gsum(Int(!isempty(a.levels[3].transfers))) - 1), 0.5)
+    for (solver, prefix) in ((a, stem), (b, stem * "_other"))
+        states = allocate_state(solver)
+        initialize!(solver, states, (x, y, z) -> Prim(u=(0.5, 0, 0), p=1.0, rho=1.0))
+        save_checkpoint(solver, states, prefix)
+    end
+    other = read(CL._ckpt_name(stem * "_other", rank))
+    good = read(path)
+    into(solver) = prefix -> load_checkpoint!(solver, allocate_state(solver), prefix)
+    refused("another innermost layout", () -> into(b)(stem), "level 2 layout mismatch")
+    damaged("a refined file cut short in its tiles", 0, bytes -> bytes[1:end-8],
+            "read the tile blocks of $(CL._ckpt_name(stem, 0))"; load=into(a))
+    damaged("a file of the same step and another layout", np - 1, _ -> other,
+            "mixed checkpoint set"; load=into(a))
+    into(a)(stem)
+
+    MPI.Barrier(comm)
     rank == 0 && foreach(rm, filter(startswith(stem), readdir()))
     MPI.Barrier(comm)
 end
