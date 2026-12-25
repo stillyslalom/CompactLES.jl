@@ -220,6 +220,20 @@ integrals for the quantity of interest, especially as the layout changes, and
 compare against `PatchInterfaces(conservative = false)` where a species mass
 matters.
 
+The correction of a strong shock is shared evenly among the lines of the face it
+crosses. Where composition, shear or temperature vary along the face, the
+sharing moves species mass, tangential momentum and energy between those lines
+and mixes the layer along the face as the shock passes, by up to a few per cent
+in the mass fractions measured. Smooth flow takes no correction and is not
+affected. Two remedies are available:
+
+- Let the level follow the shock, as below, so that the shock does not cross a
+  face.
+- Repeat the run with `PatchInterfaces(conservative = false)` and compare. The
+  layer then stays on its lines, but the total mass drifts by about a thousandth
+  as a shock crosses, and that of a species carried across the face by one or two per cent
+  ([measurements](https://github.com/stillyslalom/CompactLES.jl/blob/main/reference/appendix/amr.md#bencharchivereflux_formsjl-the-form-of-the-coarse-fine-correction)).
+
 Do not let a strong shock leave a level that stays behind. As the shock
 crosses the face, the gas ahead of it on the coarse side is over-cooled, the
 more so the higher the pressure ratio, and at a ratio near a hundred its
@@ -230,8 +244,11 @@ below half its value, [`run!`](@ref) applies part of it and holds the rest back
 for later steps. It warns the first time, naming the face, and reports the
 number of such corrections when it ends. The absence of the warning does not
 show that the gas was not cooled: a weaker crossing cools it without reaching
-the guard, and a run that takes no correction gives no warning. Three remedies
-avoid the crossing or its consequence:
+the guard, and a run that takes no correction gives no warning. The guard does
+not test the refined nodes either: an oblique shock that leaves through a corner
+of the level over-cools the nodes inside the corner most, and a strong one turns
+their internal energy negative without a warning, with the correction or without
+it. Three remedies avoid the crossing or its consequence:
 
 - Let the level follow the shock: `AMR(initial = :sensor)`, or a predicate
   that moves with it, with a positive `regrid_interval`.

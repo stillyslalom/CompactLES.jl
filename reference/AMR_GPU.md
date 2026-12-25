@@ -288,16 +288,21 @@ but across a face in two or three dimensions the two grids' tangential
 quadratures differ at order H³ per line, so a line is corrected only in a step
 where the parent's density within a few nodes of the face, on the uncovered
 side, holds a feature its spacing does not resolve, the masks'
-fourth-difference test, and a connected run of such lines takes its correction
-as one change. Smooth flow is then bit for bit the uncorrected coupling's. The
-correction's node is one out from the face node because a correction on the node
-the shell copies to the child fed back on itself, and a positivity guard holds
-back the part of a correction that would take a node below half its density or
-internal energy, for a later step. `run!` warns of the first such step and
-counts them, since a strong shock leaving a level that stays behind causes them.
-The held part is dropped at a regrid and is not written to a checkpoint, and a
-step the gate leaves uncorrected discards its mismatch, so the coupling is
-conservative only approximately
+fourth-difference test. Smooth flow is then bit for bit the uncorrected
+coupling's. A connected run of such lines takes its correction as one change,
+which mixes composition and tangential velocity along the face when a strong
+shock crosses a layer there. The forms tried in its place keep a layer on its
+lines and lose strong shocks that the average completes, so it is kept,
+although it loses some that the uncorrected coupling completes
+([measurements](appendix/amr.md#bencharchivereflux_formsjl-the-form-of-the-coarse-fine-correction);
+roadmap item A20). The correction's node is one out from the face node because
+a correction on the node the shell copies to the child fed back on itself, and
+a positivity guard holds back the part of a correction that would take a node
+below half its density or internal energy, for a later step. `run!` warns of
+the first such step and counts them, since a strong shock leaving a level that
+stays behind causes them. The held part is dropped at a regrid and is not
+written to a checkpoint, and a step the gate leaves uncorrected discards its
+mismatch, so the coupling is conservative only approximately
 ([measurements](appendix/amr.md#bencharchiverefluxjl-the-conservative-coarse-fine-coupling)).
 It runs on host storage and not under the positivity limiter.
 

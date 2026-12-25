@@ -323,6 +323,85 @@ guard the Noh crossing reached a negative density at t = 0.459, and without
 the filter passes' junction fluxes in the register the corrected composite
 gained 4.9e-3 of its mass.
 
+### bench/archive/reflux_forms.jl: the form of the coarse-fine correction
+
+`julia --project=. -t 1 bench/archive/reflux_forms.jl`, serial, Float64, Julia 1.13.4,
+under half an hour; the forms and the cases are described in the script's header. The
+source averages the correction over each connected run of flagged lines (`averaged`), and
+the other forms were tried in its place. `none` is the uncorrected coupling.
+
+**Composition along the face.** The average mixes a layer along the face of a planar shock
+forty times more than any other form does, and puts a species on lines that held none of
+it. The other forms leave both within an order of magnitude of the uncorrected coupling's
+error. The correction as such is needed: uncorrected, the shock changes the mass of the
+patch it carries off the level by one or two per cent and the total mass by about a
+thousandth, against a few hundred-thousandths of the total corrected. On an oblique contact
+the forms differ little in accuracy, and the average takes the most steps. The columns
+`blob` and `blob2` give the largest mass fraction on the lines away from the patch.
+
+| form | layer, mass fraction | layer, spanwise velocity | blob | blob2 | blob, species drift | contact, density | contact, mass fraction | contact, steps |
+|---|---|---|---|---|---|---|---|---|
+| `averaged` | 1.31e−2 | 7.84e−3 | 3.00e−2 | 3.73e−2 | −2.4e−4 | 4.37e−3 | 1.30e−2 | 646 |
+| `line` | 2.63e−4 | 1.85e−4 | 3.39e−4 | 2.55e−4 | −6.1e−4 | 4.39e−3 | 1.27e−2 | 359 |
+| `own_ke` | 2.63e−4 | 3.77e−5 | 3.38e−4 | 2.68e−4 | −6.1e−4 | 4.62e−3 | 1.29e−2 | 374 |
+| `own_ie` | 2.63e−4 | 4.06e−5 | 3.39e−4 | 2.66e−4 | −6.1e−4 | 4.27e−3 | 1.27e−2 | 360 |
+| `acoustic` | 2.66e−4 | 1.87e−4 | 2.87e−4 | 6.91e−4 | −6.1e−4 | 4.32e−3 | 1.26e−2 | 355 |
+| `donor` | 2.64e−4 | 1.85e−4 | 2.98e−4 | 2.08e−4 | −6.1e−4 | 4.24e−3 | 1.27e−2 | 356 |
+| `smoothed` | 3.04e−4 | 2.11e−4 | 4.15e−4 | 3.45e−4 | −6.2e−4 | 4.39e−3 | 1.26e−2 | 359 |
+| `none` | 3.11e−5 | 2.52e−5 | 4.69e−4 | 3.90e−4 | −9.8e−3 | 4.05e−3 | 1.34e−2 | 336 |
+
+**Survival.** Of the corrected forms the average completes the most cases, as many as the
+uncorrected coupling and not the same ones. It completes the corner shocks on one box at
+the coarser spacing down to the lowest ambient pressure, where the uncorrected coupling
+fails, and the slanted shock across the slanted density front in one gas and in two; no
+other form of the correction completes all of these. The average is not safe either. It
+fails with the level in tiles, on the blast at the finer spacing and at the front between
+two unlike gases under a planar shock, all three of which the uncorrected coupling
+completes, and at the lowest ambient pressure at the finer spacing, where only `acoustic`
+completes. A smallest internal energy below zero marks a run that completes under
+permissive validity through states that are not physical. In the corner cases it lies in
+the child one node in from its corner, where the positivity guard, which tests the parent's
+node, does not act. The table gives the smallest specific internal energy of a run that
+completes, and otherwise the time at which it fails or, after 900 steps, stalls.
+
+| case | `averaged` | `line` | `own_ke` | `own_ie` | `acoustic` | `donor` | `smoothed` | `none` |
+|---|---|---|---|---|---|---|---|---|
+| `slab6` | 3.07e−1 | −5.78e−1 | 3.18e−1 | 2.91e−1 | 2.34e−1 | 1.86e−1 | −1.30e−1 | 2.47e−1 |
+| `slab6g` | 2.81e−1 | −5.82e−1 | 2.83e−1 | 2.66e−1 | 2.37e−1 | 1.74e−1 | −1.39e−1 | 2.44e−1 |
+| `slab3` | −2.68e−1 | fails, 0.130 | −2.57e−1 | −3.16e−1 | −4.77e−1 | −1.14 | fails, 0.131 | −6.03e−1 |
+| `slab3g` | −3.48e−1 | fails, 0.129 | −2.60e−1 | −3.86e−1 | −4.62e−1 | −1.14 | fails, 0.130 | −5.67e−1 |
+| `slab2` | −8.49e−1 | fails, 0.131 | −8.18e−1 | −1.00 | −1.25 | fails, 0.134 | fails, 0.131 | fails, 0.158 |
+| `slab2g` | −1.02 | fails, 0.130 | −8.72e−1 | −1.34 | −1.18 | fails, 0.133 | fails, 0.131 | fails, 0.157 |
+| `slab3two` | −2.04e−1 | fails, 0.130 | −6.33e−2 | −8.25e−2 | −1.85e−1 | −7.43e−1 | fails, 0.131 | −4.10e−1 |
+| `slab3tiles` | fails, 0.212 | fails, 0.210 | fails, 0.211 | fails, 0.211 | −6.24e−1 | fails, 0.212 | fails, 0.210 | −6.08e−1 |
+| `slab3shift` | −5.29e−1 | fails, 0.206 | −9.41e−1 | fails, 0.209 | −7.09e−1 | fails, 0.210 | fails, 0.207 | −6.05e−1 |
+| `slab2shift` | −1.64 | fails, 0.079 | fails, 0.212 | fails, 0.209 | −1.25 | fails, 0.211 | fails, 0.079 | fails, 0.213 |
+| `slab3fine` | −7.96e−1 | fails, 0.134 | −7.39e−1 | −1.58 | −5.47e−1 | fails, 0.160 | fails, 0.134 | −7.68e−1 |
+| `slab2fine` | fails, 0.137 | fails, 0.135 | fails, 0.137 | fails, 0.137 | −1.43 | fails, 0.137 | fails, 0.136 | fails, 0.138 |
+| `blast50` | 5.97e−2 | 1.74e−2 | 5.09e−2 | 6.63e−2 | 4.86e−2 | 5.99e−2 | 1.88e−2 | 9.96e−2 |
+| `blast50g` | 7.13e−2 | 4.46e−3 | 5.99e−2 | 7.09e−2 | 5.47e−2 | 7.01e−2 | 5.13e−3 | 9.64e−2 |
+| `blast5` | −8.98e−2 | −3.36e−1 | −9.73e−2 | −1.08e−1 | fails, 0.089 | −1.86e−1 | −2.36e−1 | −8.17e−2 |
+| `blast5g` | −1.17e−1 | fails, 0.280 | −1.63e−1 | −1.89e−1 | fails, 0.088 | −2.30e−1 | fails, 0.282 | −1.13e−1 |
+| `blast10fine` | fails, 0.288 | −5.57e−1 | −3.40e−1 | fails, 0.228 | fails, 0.100 | fails, 0.227 | fails, 0.227 | −9.41e−2 |
+| `front` | 1.76 | 1.77 | −16.2 | 1.76 | 1.76 | 1.76 | 1.77 | 1.77 |
+| `frontS` | 1.56 | −3.41 | stalls, 0.228 | 1.56 | 2.54e−1 | 1.56 | −9.92e−1 | 1.56 |
+| `front2` | stalls, 0.213 | stalls, 0.210 | stalls, 0.209 | stalls, 0.209 | stalls, 0.210 | stalls, 0.210 | stalls, 0.210 | 1.77 |
+| `frontS2` | 1.56 | fails, 0.220 | stalls, 0.216 | stalls, 0.219 | fails, 0.222 | stalls, 0.220 | stalls, 0.220 | 1.56 |
+
+What each form loses, against the average:
+
+- `line` fails at every corner shock from the middle ambient pressure down.
+- `smoothed` fails at the same corners, so a quarter shared with each neighbour is too
+  little.
+- `donor` cools the corner more than the average, and fails at the lowest ambient
+  pressure, at the finer spacing and with the level shifted.
+- `own_ke` and `own_ie` stay near the average at the corners of the first level and fail
+  with the level shifted, `own_ie` at the middle ambient pressure already. The mass that a
+  line keeps leaves with the kinetic energy alone in `own_ke`, which turns the energy at the
+  foot of the slanted front negative; `own_ie` cures that in one gas and not in two.
+- `acoustic` passes every corner, the tiled one included, and fails on the blast into cold
+  gas and at the front in two gases.
+
 ### bench/archive/interfacesensor.jl: the sensors and the filter at an interface
 
 `julia --project=. -t 16 bench/archive/interfacesensor.jl` (`probe`, `crossing`,

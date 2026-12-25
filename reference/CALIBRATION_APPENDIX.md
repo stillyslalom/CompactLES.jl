@@ -81,7 +81,8 @@ that reproduces each.
 - [AMR](appendix/amr.md#amr)
   (`bench/archive/amr_transfer.jl`, `bench/archive/leveltransfer.jl`,
   `test/level_tests.jl`, `bench/amrwin.jl`, `bench/archive/movinglevel.jl`,
-  `bench/archive/levelpattern.jl`)
+  `bench/archive/levelpattern.jl`, `bench/archive/reflux.jl`,
+  `bench/archive/reflux_forms.jl`)
 
 ### [Transport, species and interfaces](appendix/transport.md)
 
