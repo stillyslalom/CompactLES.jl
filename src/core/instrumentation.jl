@@ -125,9 +125,18 @@ const RESTRICTION_COUNT = Ref(0)
 # are beside the code that reads them, in rhs.jl (the derivative, species
 # gradient and sensor masks) and timestep_rk.jl (the filter residual mask).
 
-const MASK_CHILD_DERIVATIVE = Ref(true)
-const MASK_CHILD_SPECIES_GRADIENTS = Ref(true)
-const MASK_CHILD_SENSORS = Ref(true)
-const MASK_CHILD_RESIDUAL = Ref(true)
-const CHILD_MASK_THRESHOLD = Ref(0.01)
-const CHILD_MASK_REACH = Ref(2)
+const CHILD_MASK_DEFAULTS = (derivative=true, species_gradients=true, sensors=true,
+                             residual=true, threshold=0.01, reach=2)
+const MASK_CHILD_DERIVATIVE = Ref(CHILD_MASK_DEFAULTS.derivative)
+const MASK_CHILD_SPECIES_GRADIENTS = Ref(CHILD_MASK_DEFAULTS.species_gradients)
+const MASK_CHILD_SENSORS = Ref(CHILD_MASK_DEFAULTS.sensors)
+const MASK_CHILD_RESIDUAL = Ref(CHILD_MASK_DEFAULTS.residual)
+const CHILD_MASK_THRESHOLD = Ref(CHILD_MASK_DEFAULTS.threshold)
+const CHILD_MASK_REACH = Ref(CHILD_MASK_DEFAULTS.reach)
+
+# The settings in effect, under the names of their defaults: the configuration
+# record of a checkpoint enters the ones that differ (io.jl).
+_child_mask_settings() =
+    (derivative=MASK_CHILD_DERIVATIVE[], species_gradients=MASK_CHILD_SPECIES_GRADIENTS[],
+     sensors=MASK_CHILD_SENSORS[], residual=MASK_CHILD_RESIDUAL[],
+     threshold=CHILD_MASK_THRESHOLD[], reach=CHILD_MASK_REACH[])

@@ -16,7 +16,9 @@
 # the interval are configuration the solver constructor supplies, recorded for
 # provenance and not restored; the tile edge is recorded and checked, since a
 # layout on one lattice cannot be placed on another, and so is the lattice
-# each level's regrid has subdivided it to, which is restored.
+# each level's regrid has subdivided it to, which is restored. Last, what the
+# positivity guard of the coarse-fine coupling has held back (`HeldCorrections`),
+# which the restored state is still owed.
 #
 # --- Restart on any rank count ------------------------------------------------
 #
@@ -61,8 +63,10 @@ refined level, and the regrid state (`tile`, the lattice edge per
 dimension, `interval`, `threshold` and `buffer` for provenance and the tile
 check; `last_step`, `checks`, the per-tile `created` record aligned with the
 levels' regions in level order, `streak`, `imbalance` and `edges`, each
-refined level's lattice edges, restored onto the `RegridSpec`). `tile` is −1
-along every dimension when the writing run had no `RegridSpec`. Built by
+refined level's lattice edges, restored onto the `RegridSpec`), and `held`, the
+corrections held back under each parent level ([`HeldCorrections`](@ref)).
+`tile` is −1 along every dimension when the writing run had no `RegridSpec`, and
+`edges` is then empty. Built by
 [`hierarchy_record`](@ref) and consumed by [`restore_hierarchy!`](@ref).
 """
 struct HierarchyRecord
@@ -78,6 +82,7 @@ struct HierarchyRecord
     streak::Int
     imbalance::Float64
     edges::Vector{NTuple{3,Int}}
+    held::Vector{HeldCorrections}
 end
 
 """
@@ -85,8 +90,8 @@ end
 
 The [`HierarchyRecord`](@ref) of `solver`'s current hierarchy, identical on
 every rank: rank 0 assembles it, since the level subsets are prefixes of the
-rank list and rank 0 therefore holds every level's layout, and broadcasts
-it over the run's communicator. Collective.
+rank list and rank 0 therefore holds every level's layout and what each has
+held back, and broadcasts it over the run's communicator. Collective.
 """
 function hierarchy_record(solver::Solver)
     comm = getfield(solver, :comm)
@@ -99,26 +104,24 @@ function hierarchy_record(solver::Solver)
         created = spec === nothing ? Int[] :
                   [get(_created(spec, ℓ), r, 0) for ℓ in eachindex(recs)
                    for r in recs[ℓ].regions]
+        held = _bank_held(solver)
         rec = spec === nothing ?
               HierarchyRecord(MPI.Comm_size(comm), recs, (-1, -1, -1), 0, 0.0, 0, 0, 0,
-                              created, 0, 1.0, NTuple{3,Int}[]) :
+                              created, 0, 1.0, NTuple{3,Int}[], held) :
               HierarchyRecord(MPI.Comm_size(comm), recs, spec.tile, spec.interval,
                               Float64(spec.threshold), spec.buffer, spec.last_step,
                               spec.checks, created, spec.streak, spec.imbalance,
-                              [_level_edges(spec, ℓ) for ℓ in eachindex(recs)])
+                              [_level_edges(spec, ℓ) for ℓ in eachindex(recs)], held)
     end
     return MPI.bcast(rec, comm; root=0)
 end
 
 # Flat integer and float images of a record, the form the per-rank checkpoint
-# stores; the HDF5 checkpoint stores the same fields as named datasets. The
-# edge along the first dimension sits where a record of one edge kept it,
-# and the other two edges and the levels' lattices follow the levels, so a
-# file written before either existed still reads, its edge taken along
-# every dimension and its levels on that lattice.
+# stores; the HDF5 checkpoint stores the same fields as named datasets.
 function _record_image(rec::HierarchyRecord)
-    ints = Int64[rec.np, length(rec.levels), rec.tile[1], rec.interval, rec.buffer,
+    ints = Int64[rec.np, length(rec.levels), rec.tile..., rec.interval, rec.buffer,
                  rec.last_step, rec.checks, rec.streak, length(rec.created)]
+    floats = Float64[rec.threshold, rec.imbalance]
     append!(ints, rec.created)
     for lev in rec.levels
         push!(ints, length(lev.regions))
@@ -130,11 +133,19 @@ function _record_image(rec::HierarchyRecord)
             push!(ints, first(o), last(o))
         end
     end
-    push!(ints, rec.tile[2], rec.tile[3], length(rec.edges))
+    push!(ints, length(rec.edges))
     for e in rec.edges
         append!(ints, e)
     end
-    return ints, Float64[rec.threshold, rec.imbalance]
+    push!(ints, length(rec.held))
+    for h in rec.held
+        push!(ints, h.n_cons, length(h.lines))
+        for line in h.lines
+            append!(ints, line)
+        end
+        append!(floats, h.values)
+    end
+    return ints, floats
 end
 
 function _record_from_image(ints::AbstractVector{<:Integer},
@@ -143,7 +154,7 @@ function _record_from_image(ints::AbstractVector{<:Integer},
     next!() = (pos[] += 1; Int(ints[pos[]]))
     np = next!()
     nlev = next!()
-    tile = next!()
+    tile = (next!(), next!(), next!())
     interval = next!()
     buffer = next!()
     last_step = next!()
@@ -158,18 +169,22 @@ function _record_from_image(ints::AbstractVector{<:Integer},
         owners = [(lo = next!(); hi = next!(); lo:hi) for _ in 1:n]
         push!(levels, LevelRecord(regions, owners))
     end
-    edges3 = (tile, tile, tile)
-    edges = fill(edges3, nlev)
-    if pos[] < length(ints)
-        edges3 = (tile, next!(), next!())
-        edges = [(next!(), next!(), next!()) for _ in 1:next!()]
+    edges = [(next!(), next!(), next!()) for _ in 1:next!()]
+    at = 2      # behind the threshold and the imbalance
+    held = map(1:next!()) do _
+        n_cons, n = next!(), next!()
+        lines = HeldLine[ntuple(_ -> next!(), 6) for _ in 1:n]
+        values = Float64[floats[at+m] for m in 1:n*n_cons]
+        at += n * n_cons
+        HeldCorrections(n_cons, lines, values)
     end
     pos[] == length(ints) ||
         error("hierarchy record: $(length(ints)) words where $(pos[]) were read")
-    length(floats) == 2 ||
-        error("hierarchy record: $(length(floats)) real values where 2 were expected")
-    return HierarchyRecord(np, levels, edges3, interval, Float64(floats[1]), buffer,
-                           last_step, checks, created, streak, Float64(floats[2]), edges)
+    at == length(floats) ||
+        error("hierarchy record: $(length(floats)) real values where $at were read")
+    return HierarchyRecord(np, levels, tile, interval, Float64(floats[1]), buffer,
+                           last_step, checks, created, streak, Float64(floats[2]), edges,
+                           held)
 end
 
 # A checkpoint of a patch layout serves the refinement hierarchy: one root
@@ -187,7 +202,8 @@ end
 
 Bring `solver`'s hierarchy to the one `rec` records, resizing `states` (the
 vector aligned with `solver.patches`) with it, and restore the regrid state
-onto the solver's `RegridSpec`. `source` names the file in error messages.
+onto the solver's `RegridSpec` and the corrections held back
+(`_install_held!`). `source` names the file in error messages.
 
 Level 1 is rebuilt through `_replace_level!` when its tile regions differ
 from the solver's, or when the rank count is the one that wrote `rec` and
@@ -206,8 +222,8 @@ function restore_hierarchy!(solver::Solver, states::AbstractVector,
     spec = getfield(solver, :regrid)
     comm = getfield(solver, :comm)
     _check_one_record(rec, source, comm)
-    # The record does not name the corrections the positivity guard had held
-    # back (reflux.jl); those the solver holds are another state's.
+    # What the solver holds back is another state's, and a level replaced below
+    # would count it as dropped.
     _forget_held!(solver)
     length(rec.levels) == length(levels) - 1 ||
         error("refinement mismatch: $source records $(length(rec.levels)) refined " *
@@ -279,15 +295,13 @@ function restore_hierarchy!(solver::Solver, states::AbstractVector,
         spec.wall_mark = solver.wall_total
         spec.wait_mark = solver.wait_total
         spec.wall_regrid = 0.0
-        # A file written without regridding records no creation check, and
-        # one written before the deeper levels regridded records level 1's
-        # alone; a tile it does not date dates from check 0, as at setup.
-        counts = [length(lr.regions) for lr in rec.levels]
+        # A file written without regridding records no creation check; its
+        # tiles date from check 0, as at setup.
         created = rec.created
-        isempty(created) || length(created) == sum(counts; init=0) ||
-            (!isempty(counts) && length(created) == counts[1]) ||
+        n_tiles = sum(length(lr.regions) for lr in rec.levels; init=0)
+        isempty(created) || length(created) == n_tiles ||
             error("hierarchy record: $(length(created)) creation checks for " *
-                  "$(sum(counts; init=0)) tiles")
+                  "$n_tiles tiles")
         empty!(_created(spec, 1))
         at = 0
         for ℓ in eachindex(rec.levels)
@@ -296,11 +310,13 @@ function restore_hierarchy!(solver::Solver, states::AbstractVector,
             empty!(record)
             for r in rec.levels[ℓ].regions
                 at += 1
-                record[r] = at <= length(created) ? created[at] : 0
+                record[r] = isempty(created) ? 0 : created[at]
             end
         end
     end
-    return solver
+    # Named by grid nodes and placed by the restored layout, whichever ranks
+    # hold it.
+    return _install_held!(solver, rec.held)
 end
 
 # Every rank must hold the same record: the communicator splits of the restore

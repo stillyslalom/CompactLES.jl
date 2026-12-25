@@ -142,6 +142,13 @@ Drop what [`prepare_source!`](@ref) kept for level `lev`, after its right-hand s
 """
 release_source!(source, solver, lev) = nothing
 
+# What `source` keeps from one step to the next, as a flat list alike on every
+# rank, and its return from a checkpoint or the previous phase, empty where the
+# writing source kept nothing. The coefficients of a source are configuration and
+# are not in it.
+_source_state(source) = Float64[]
+_restore_source_state!(source, values::Vector{Float64}) = source
+
 @inline _prepare_sources!(::Tuple{}, solver, lev, states, comm) = nothing
 @inline function _prepare_sources!(sources::Tuple, solver, lev, states, comm)
     prepare_source!(first(sources), solver, lev, states, comm)

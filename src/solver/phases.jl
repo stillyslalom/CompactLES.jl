@@ -10,9 +10,9 @@
 # would: the header checks, the hierarchy restore and the run state are one
 # code path, so the equivalence holds by construction and a test pins it. The
 # image costs one copy of this rank's state for the duration of the call.
-# The coarse-fine corrections a refined run holds back (reflux.jl) are not in
-# the image and are carried beside it, so there the phase change continues the
-# run and the checkpoint does not.
+# What the next phase does not use of the image it passes over: the limiter's
+# bounds, the limits of the implicit step, and the corrections the conservative
+# coupling holds back, which are then counted as dropped.
 #
 # The conditions change between two steps, never inside one, so every
 # Runge–Kutta stage of a step sees one condition, and on every rank at the
@@ -55,16 +55,21 @@ The new solver is built by `setup(problem, numerics)` from the changed
 inputs, and then takes the run state a checkpoint carries: the conserved
 state of every patch of every level, the refinement hierarchy with its tile
 ownership and regrid history, `t`, `step`, the step history `dt_prev`,
-`rate_prev` and `filter_rate_prev`, and the artificial coefficients, with the
-positivity-floor tally and the wall-clock totals besides. The result is the
+`rate_prev` and `filter_rate_prev`, the artificial coefficients, the bounds of
+the positivity limiter, the limits [`ImplicitConduction`](@ref) sets on the next
+steps, and the part of a coarse–fine correction that a refined run holds back for
+a later step, with the positivity-floor tally, that of the coarse–fine
+corrections and the wall-clock totals besides. The result is the
 same, bit for bit, as writing a checkpoint at the stop with
 [`save_checkpoint`](@ref) and loading it into the next phase's solver with
-[`load_checkpoint!`](@ref), except on a refined run that holds back part of a
-coarse–fine correction for a later step: the phase change carries that part and
-the checkpoint does not. A next phase without the conservative coupling drops
-it. `solver.cfl`, which a [`StepControl`](@ref)
+[`load_checkpoint!`](@ref). What the next phase does not use is left behind: a
+phase without the limiter or without implicit conduction ignores their bounds
+and limits, and one without the conservative coupling drops the held-back part.
+A phase that switches the limiter on takes its bounds from the state its first
+[`run!`](@ref) starts from. `solver.cfl`, which a [`StepControl`](@ref)
 retry lowers, is carried as well unless `numerics` gives a different `cfl`,
-which then takes effect. The step control, the filter, the artificial-property
+which then takes effect and lifts the cap that a rollback had left on the
+implicit step. The step control, the filter, the artificial-property
 parameters and the rest of `numerics` are the next phase's.
 
 A phase may also switch the artificial properties on or off through
@@ -111,8 +116,13 @@ function setup(prev::Solver, Q; bcs=nothing, sources=nothing, transport=nothing,
     _check_phase(prob0, num0, prob, num)
     next, Q_next = setup(prob, num)
     _carry_phase!(next, Q_next, prev, Q)
-    # The retry-lowered CFL continues unless the next phase asks for another.
-    num.cfl == num0.cfl || (next.cfl = oftype(next.cfl, num.cfl))
+    # The retry-lowered CFL continues unless the next phase asks for another, and
+    # with it the cap a retry leaves on the implicit step.
+    if num.cfl != num0.cfl
+        next.cfl = oftype(next.cfl, num.cfl)
+        implicit = getfield(next, :implicit)
+        implicit === nothing || (implicit.dt_cap = Inf)
+    end
     _release_previous_phase!(prev, Q, next, Q_next)
     return next, Q_next
 end
@@ -232,7 +242,6 @@ function _carry_phase!(next::Solver, Q_next, prev::Solver, Q)
     end
     _read_checkpoint!(buf, next, Q_next, PHASE_SOURCE, CONFIG_ALLOWABLE_GROUPS;
                       phase=true)
-    _carry_held!(next, prev)
     # As `load_checkpoint!` leaves a loaded hierarchy; see the note there.
     _presync!(next, Q_next, false)
     refresh_primitives!(next, Q_next)
@@ -252,10 +261,12 @@ function _prime_phase!(next::Solver, Q, prev::Solver)
     return _prime_art!(next, Q, Workspace(Q))
 end
 
-# What a checkpoint leaves behind and a run in memory keeps: the failsafe's
-# tally, whose totals `run!` reports per call, and the wall-clock totals a
-# `ProgressLog` projects the remaining time from. None of it enters a step.
+# What a checkpoint leaves behind and a run in memory keeps: the tallies of the
+# failsafe and of the coarse-fine corrections, whose totals `run!` reports per
+# call, and the wall-clock totals a `ProgressLog` projects the remaining time
+# from. None of it enters a step.
 function _carry_accounts!(next::Solver, prev::Solver)
+    _carry_tallies!(getfield(next, :reflux), getfield(prev, :reflux))
     setfield!(next, :floor_tally, deepcopy(getfield(prev, :floor_tally)))
     from, to = getfield(prev, :wall), getfield(next, :wall)
     for name in fieldnames(WallAccounting)

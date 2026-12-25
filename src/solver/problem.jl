@@ -1081,14 +1081,13 @@ keywords the ones given after it override.
   is not limited for that alone, and a cell that enters a run inadmissible takes
   first-order fluxes where it needs them while the rest of the grid keeps its
   bound. Later calls of `run!` keep that minimum until [`initialize!`](@ref)
-  writes another state. A restart from a checkpoint and a phase change build a
-  new solver, which takes it from the state it is given. A limited update is
-  brought to that density and, in ρe, to 1% of the initial minimum or the value
-  the first-order flux gives, whichever is smaller, so that repeated limiting
-  does not drain a cell. ρe is kept at least 13 `eps(T)` |E|, with E the cell's
-  total energy, above the rounding step of E in cold gas moving fast. The
-  partial densities are not bounded. On a Cartesian grid source terms and the
-  NSCBC boundary terms are
+  writes another state, and a checkpoint and a phase change carry it. A limited
+  update is brought to that density and, in ρe, to 1% of the initial minimum or
+  the value the first-order flux gives, whichever is smaller, so that repeated
+  limiting does not drain a cell. ρe is kept at least 13 `eps(T)` |E|, with E
+  the cell's total energy, above the rounding step of E in cold gas moving
+  fast. The partial densities are not bounded. On a Cartesian grid source terms
+  and the NSCBC boundary terms are
   outside the guarantee; on a radial grid they are a part of each cell's
   update and inside it, except where they alone would take the cell below its
   bound, and the cell then takes first-order fluxes. A cell whose

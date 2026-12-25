@@ -303,11 +303,11 @@ the first such step and counts them, since a strong shock leaving a level that
 stays behind causes them. The held part is state of the `Solver`
 (`RefluxState`), a line named by the dimension and side of its face and by its
 correction node in the parent level's node space. The savepoint banks a copy and a
-rollback restores it; a phase change takes it to the next solver. A regrid
-keeps the lines whose correction node the new layout still has, sends them to a
-rank that enters the level, and drops the others into a tally that
-`_conserved_budget` and the budget ledger report beside the part still held. A
-checkpoint does not record the held part, so a restart begins without it. A
+rollback restores it; a checkpoint and a phase change take it to the solver
+that continues the run, on any rank count. A regrid keeps the lines whose
+correction node the new layout still has, sends them to a rank that enters the
+level, and drops the others into a tally that `_conserved_budget` and the
+budget ledger report beside the part still held. A
 step the gate leaves uncorrected discards its mismatch as well, so the coupling
 is conservative only approximately
 ([measurements](appendix/amr.md#bencharchiverefluxjl-the-conservative-coarse-fine-coupling)).
@@ -1595,11 +1595,12 @@ Per refined level, the tile layout as the regrid derives it, the tile
 regions in the parent level's node space, and the stored owner ranges
 (`Level.owners`, the authority across regrids); then the regrid state: the
 step of the last check, the check count and the per-tile creation record
-the lifetime and the hold band read, and the rebalance streak. The tag
-thresholds, the buffer and the interval are constructor configuration,
-recorded for provenance and not restored; the tile edge is recorded and
-checked, since a layout on one lattice cannot be placed on another. Rank 0
-assembles the record, the level subsets being prefixes so that it holds
+the lifetime and the hold band read, and the rebalance streak; then the part of
+the coarse-fine corrections held back for a later step. The tag thresholds, the
+buffer and the interval are constructor configuration, recorded for provenance
+and not restored; the tile edge is recorded and checked, since a layout on one
+lattice cannot be placed on another. Rank 0 assembles the record, the level
+subsets being prefixes so that it holds
 every level's layout, and broadcasts it.
 
 Every patch's state is its interior block of Q and, when the artificial
@@ -1608,23 +1609,24 @@ state because `max_rate` sizes the next step from the ones the last
 right-hand side left behind: a restart from Q alone measures its first rate
 with zero coefficients and takes a first step the uninterrupted run would
 not have, after which the nonlinear sensors amplify the difference. With
-them a restart continues bit for bit, apart from the unrecorded state that
-the `save_checkpoint` docstring lists. The primitives of the evaluation that
-wrote the coefficients, which the sensor tag criterion reads beside them,
-are not carried; a restart refreshes the primitives from the restored state,
-so with `tag_sensor_threshold > 0` a marginal node may tag differently at
-the first check after a restart. Every other criterion reads Q.
+them a restart continues bit for bit, apart from the exceptions that
+the `save_checkpoint` docstring lists. No tag criterion needs more: the sensor
+criterion reads coefficients and primitives that each check computes from the
+state (`_tag_coefficients!`), and every other criterion reads Q.
 
 Both formats carry the same record. The shared HDF5 file
 (`save_checkpoint_hdf5` on a refined solver) holds it as readable tables
-(`hierarchy/level<ℓ>/regions`, `.../owners`, `hierarchy/regrid/...`) and
-each tile's state as a dataset over the tile's node space written in
-per-rank hyperslabs (`levels/<ℓ>/tiles/<t>/Q`, `.../art`); the per-rank file
-(`save_checkpoint`) holds the record as a flat image and this rank's blocks
-of the tiles it holds, and restores onto the rank count that wrote it only.
+(`hierarchy/level<ℓ>/regions`, `.../owners`, `hierarchy/regrid/...`,
+`hierarchy/held/...`) and each tile's state as a dataset over the tile's node
+space written in per-rank hyperslabs (`levels/<ℓ>/tiles/<t>/Q`, `.../art`); the
+per-rank file (`save_checkpoint`) holds the record as a flat image and this
+rank's blocks of the tiles it holds, and restores onto the rank count that
+wrote it only.
 The single-patch checkpoint carries the coefficient arrays and the level
-count as well (format 4), so an unrefined restart continues bit for bit
-too.
+count as well, so an unrefined restart continues bit for bit too. Every file
+also carries a number drawn once per save, which the load compares across the
+ranks: the files of two saves of the same step are otherwise alike in every field
+a load can check.
 
 ### Restart on any rank count
 
@@ -1664,7 +1666,9 @@ phase's solver through `setup(problem, numerics)` from the `Problem` and
 `Numerics` the first solver recorded, then writes this rank's per-rank
 checkpoint image to memory and reads it back into the new solver, so the
 hierarchy is rebuilt on its stored owners as the restart above rebuilds it,
-and the continuation is the per-rank restart's, bit for bit. A face a phase
+and the continuation is the per-rank restart's, bit for bit. What the next phase
+does not use it passes over, and a held-back correction without the conservative
+coupling is counted as dropped. A face a phase
 supplies is a plain condition the placement rules treat as any other. A
 phase may switch the artificial properties on or off; switched on, the
 coefficients are computed from the carried state before the next phase's

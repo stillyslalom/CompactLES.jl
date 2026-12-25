@@ -244,15 +244,18 @@ end
         local ρa, ρg = D * (b + 1e-6), 0.05D
         return Prim(rho=ρa + ρg, p=p0, Y=(ρa / (ρa + ρg), ρg / (ρa + ρg)))
     end
-    # The fraction of the ablator left after 0.05 ns at 100 eV.
-    function ablator_left(L, D, p0, ns; kw...)
+    function case(L, D, p0, ns; kw...)
         drive = AblationDrive([0.0, 20.0], [100.0, 100.0]; layer=0.03L, driver=2,
                               relaxation=0.01ns, kw...)
         prob = Problem(eos=eos, metric=SphericalMetric(), sources=(drive,),
                        domain=((0.0, 1.2L), (π / 2, π / 2 + 1), (0.0, 1.0)),
                        bcs=((OriginBC(), SlipWallBC()), PeriodicBC(), PeriodicBC()),
                        ic=(r, θ, φ) -> shell(r, L, D, p0))
-        solver, Q = setup(prob, Numerics(n_global=(160, 1, 1), cfl=0.25))
+        return setup(prob, Numerics(n_global=(160, 1, 1), cfl=0.25))..., drive
+    end
+    # The fraction of the ablator left after 0.05 ns at 100 eV.
+    function ablator_left(L, D, p0, ns; kw...)
+        solver, Q, drive = case(L, D, p0, ns; kw...)
         o = solver.decomp.n_halo_d[1]
         mass() = sum(Q[o+i, 1, 1, 1] * CompactLES.xcoord(solver, 1, i)^2 for i in 1:160)
         before = mass()
@@ -264,6 +267,20 @@ end
     @test 0.99 < lines < 0.9999
     @test binned ≈ lines rtol = 1e-12
     @test drive.binned.front[] !== nothing
+    # The front places a refinement band (`ablation_band`), which a regrid check may
+    # read before the first right-hand side after a restart. A checkpoint carries it
+    # to the drive of the solver that loads it.
+    s, Q, d = case(1.0, 1.0, 1e-4, 1.0; geometry=:binned)
+    run!(s, Q; tfinal=0.05, nmax=2)
+    mktempdir() do dir
+        save_checkpoint(s, Q, joinpath(dir, "drive"))
+        r, Qr, e = case(1.0, 1.0, 1e-4, 1.0; geometry=:binned)
+        load_checkpoint!(r, Qr, joinpath(dir, "drive"))
+        @test e.binned.front[] == d.binned.front[]
+        band = ablation_band(e; inside=0.1, outside=0.1, initial=0.2,
+                             metric=SphericalMetric())
+        @test band(0.75, π / 2, 0.0, 0.0) && !band(0.2, π / 2, 0.0, 0.0)
+    end
     # The same shell in SI: units.mass_flux holds the time unit, once.
     si, _ = ablator_left(1e-3, 1e3, 1e11, 1e-9;
                          units=(pressure=1e11, mass_flux=10.0, time=1e-9))

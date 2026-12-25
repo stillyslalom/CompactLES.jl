@@ -733,6 +733,14 @@ function test_damaged_checkpoint()
         file = take!(CL._write_checkpoint(IOBuffer(), s, Q, nothing))
         damaged(name, np - 1, _ -> file, "mixed checkpoint set")
     end
+    # One rank's file of another save of the same step, of a state edited in
+    # between: the step, the time and the layout agree, and the set id does not.
+    s.step, s.t = 3, 0.0
+    Q .*= 2
+    save_checkpoint(s, Q, stem * "_again")
+    again = read(CL._ckpt_name(stem * "_again", rank))
+    damaged("a file of another save of the same step", np - 1, _ -> again,
+            "mixed checkpoint set", "two saves of that step")
     # The writer's directory, which rank 0 alone creates, named as a file.
     rank == 0 && write(stem * "_file", "")
     MPI.Barrier(comm)

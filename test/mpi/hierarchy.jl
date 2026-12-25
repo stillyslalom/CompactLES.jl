@@ -405,13 +405,14 @@ function held_corrections_regridded()
     slab(high) = (x, y, z) -> Prim(u=(0, 0, 0), p=1.0,
                                    rho=1.0 + 0.5 * (tanh((x - 0.4225) / 0.004) -
                                                     tanh((x - high) / 0.004)))
-    solver, states = setup(
-        Problem(eos=IdealSpecies("gas"; gamma=1.4, R=1.0),
-                domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=per3, ic=slab(0.435)),
-        Numerics(n_global=(160, 1, 1),
-                 amr=AMR(initial=:sensor, tile=8, regrid_interval=4, tile_lifetime=1,
-                         tag_buffer=1, subcycle=true, subdivide_lattice=false,
-                         max_levels=3)))
+    problem = Problem(eos=IdealSpecies("gas"; gamma=1.4, R=1.0),
+                      domain=((0.0, 1.0), (0.0, 1.0), (0.0, 1.0)), bcs=per3,
+                      ic=slab(0.435))
+    numerics(c) = Numerics(n_global=(160, 1, 1), execution=Execution(comm=c),
+                           amr=AMR(initial=:sensor, tile=8, regrid_interval=4,
+                                   tile_lifetime=1, tag_buffer=1, subcycle=true,
+                                   subdivide_lattice=false, max_levels=3))
+    solver, states = setup(problem, numerics(comm))
     lines(ℓp) = CL._held_lines(solver.levels, CL._reflux_junctions(solver, ℓp), ℓp)
     old = [lines(1), lines(2)]
     record(ls, a) = CL.HeldCorrections(5, ls, a .* (1:5length(ls)))
@@ -435,6 +436,16 @@ function held_corrections_regridded()
           !isempty(held[2]) && solver.reflux.dropped_lines > 0 ? 0.0 : 1.0, 0.5)
     check("held corrections: kept and dropped parts sum to the old record",
           maximum(abs, budget.held .+ budget.dropped .- entry.held), 1e-16)
+    # The record of a checkpoint names the lines by grid nodes, so it installs on
+    # another rank count, here on each rank alone.
+    single, singles = setup(problem, numerics(MPI.COMM_SELF))
+    CL.restore_hierarchy!(single, singles.patches, CL.hierarchy_record(solver),
+                          "the record of $np rank(s)")
+    check("held corrections: a restart on another rank count takes the record",
+          gmax(!([(h.lines, h.values) for h in single.reflux.held] ==
+                 [(h.lines, h.values) for h in held] &&
+                 single.reflux.dropped_lines == 0 &&
+                 level_regions(single, 2) == level_regions(solver, 2))), 0.5)
     # Applied from the new layout, level 2's faces first, as a step ends.
     CL._reflux_begin_step!(solver, states.patches)
     CL._reflux_apply!(solver, states.patches, 2)

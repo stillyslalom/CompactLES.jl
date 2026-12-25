@@ -104,11 +104,11 @@
 # record that outlives a step. It is on the solver (`RefluxState`), each line
 # named by its face's dimension and side and its correction node, and it goes
 # with the state it corrects: `run!`'s savepoint has a copy, which a rollback
-# restores, and a phase change takes it to the next solver. A regrid keeps the
-# lines whose correction node the new layout still has. The rest is dropped and
-# counted (`RefluxState.dropped`), since the face that would return it is gone,
-# and `_conserved_budget` and the budget ledger report both amounts. A
-# checkpoint does not record the held part, so a restart starts with none.
+# restores, and a checkpoint and a phase change take it to the solver that
+# continues the run, on any rank count (`HierarchyRecord.held`). A regrid keeps
+# the lines whose correction node the new layout still has. The rest is dropped
+# and counted (`RefluxState.dropped`), since the face that would return it is
+# gone, and `_conserved_budget` and the budget ledger report both amounts.
 #
 # Scope. Host storage, without the positivity limiter, which closes the
 # interfaces with their closure rows and limits its own faces.
@@ -1291,8 +1291,8 @@ tiles, and every rank receives the result, a rank a regrid has just brought
 into a level included. The record reads the layout and not the captures, so
 it can be installed before or after they are built. Whoever sets a new layout
 calls this once the layout is complete: a regrid with the solver's own record,
-a phase change with the previous solver's. A checkpoint reader would call it
-after `restore_hierarchy!`. A value that is not finite raises on every rank.
+and `restore_hierarchy!` with that of a checkpoint or of the previous phase. A
+value that is not finite raises on every rank.
 Collective over the solver's communicator.
 """
 function _install_held!(@nospecialize(solver::Solver), held::Vector{HeldCorrections})
@@ -1357,15 +1357,15 @@ function _keep_held!(kept::HeldCorrections, dropped::Vector{Float64}, h::HeldCor
     return n_dropped
 end
 
-# What a phase change carries from the previous phase's solver `prev`: the
-# record, installed on `next`, whose layout is the same, and the tallies.
-function _carry_held!(next::Solver, prev::Solver)
-    from, to = getfield(prev, :reflux), getfield(next, :reflux)
-    copyto!(to.dropped, from.dropped)
-    for name in (:dropped_lines, :deferred_last, :deferred_steps, :deferred_lines)
-        setfield!(to, name, getfield(from, name))
+# The tallies of the previous phase's solver, for the next one, whose own are
+# what the installation of the held corrections has dropped.
+function _carry_tallies!(next::RefluxState, prev::RefluxState)
+    next.dropped .+= prev.dropped
+    next.dropped_lines += prev.dropped_lines
+    for name in (:deferred_last, :deferred_steps, :deferred_lines)
+        setfield!(next, name, getfield(prev, name))
     end
-    return _install_held!(next, from.held)
+    return next
 end
 
 # --- The conserved quadrature -------------------------------------------------------

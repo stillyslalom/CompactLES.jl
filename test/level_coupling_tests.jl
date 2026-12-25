@@ -256,25 +256,27 @@ end
     @test isempty(only(solver.reflux.held))
 end
 
-@testset "two levels: held-back corrections installed on a new solver" begin
-    # The run state a checkpoint carries, loaded into a solver that has built no
-    # captures yet, and the held part installed on it: the run continues bit for
-    # bit. Without the held part it does not, which is what a checkpoint
-    # restart does today, so the case is one where it matters.
+@testset "two levels: a restart keeps the held-back corrections" begin
+    # A checkpoint written while a correction is held back, loaded into a solver
+    # that has built no captures yet: the run continues bit for bit. Without
+    # the held part it does not, so the case is one where it matters.
     solver, states = _held_tube(33)
     run!(solver, states; tfinal=0.2,
          callback=Callback(EveryStep(), (s, q) -> !isempty(only(s.reflux.held))))
-    @test !isempty(only(solver.reflux.held)) && solver.t < 0.2
+    held = only(solver.reflux.held)
+    @test !isempty(held) && solver.t < 0.2
     dir = mktempdir()
     save_checkpoint(solver, states, joinpath(dir, "held"))
-    ends = map((true, false)) do install
+    ends = map((true, false)) do keep
         s, q = _held_tube(33)
         # What the solver held before the load is another state's.
         line = first(CL._held_lines(s.levels, CL._reflux_junctions(s, 1), 1))
         CL._install_held!(s, [CL.HeldCorrections(5, [line], ones(5))])
         load_checkpoint!(s, q, joinpath(dir, "held"))
-        @test isempty(only(s.reflux.held))
-        install && CL._install_held!(s, solver.reflux.held)
+        loaded = only(s.reflux.held)
+        @test loaded.lines == held.lines && loaded.values == held.values
+        @test s.reflux.dropped_lines == 0
+        keep || CL._forget_held!(s)
         run!(s, q; tfinal=0.2)
         parent(q.patches[1])
     end

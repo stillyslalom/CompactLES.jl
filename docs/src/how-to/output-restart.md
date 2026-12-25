@@ -120,22 +120,20 @@ load_checkpoint!(solver, Q, "restart/state")
 The restarting solver must have the same global grid and process grid. The
 checkpoint carries the artificial coefficient arrays beside the state, so
 the restarted run takes the same first step as the uninterrupted one and
-continues it bit for bit. Four pieces of run state are not recorded, and a run
-that uses one continues close to the uninterrupted run but not identically:
+continues it bit for bit. It also carries what single options keep from step to
+step: the bounds of `positivity_limiter = true`, the limits
+[`ImplicitConduction`](@ref) sets on the next steps, and the part of a flux
+correction that a refined run holds back at a coarse–fine face when a strong
+shock crosses it. These runs continue close to the uninterrupted run but not
+identically:
 
-- On a refined grid, a flux correction at a coarse–fine face that would
-  drive a node toward negative density or internal energy is partly held back
-  for a later step. This happens when a strong shock crosses the face; a
-  restart drops the part still held.
-- `positivity_limiter = true` takes its bounds from the state of the first
-  [`run!`](@ref) and keeps them in later calls. A restart and a new phase take
-  them again from the state they start from.
-- [`ImplicitConduction`](@ref) limits the next step, by its error estimate or
-  after a stage that did not converge, and a rollback leaves a cap on every
-  later step. The first step after a restart is taken without the limit, and a
-  run that had rolled back may take longer steps from then on.
-- With `tag_sensor_threshold > 0`, a marginal node may be tagged differently at
-  the first regrid check.
+- `StepControl(floor_ratio = ...)` takes its floors from the state each call of
+  [`run!`](@ref) starts from, so a restart takes them again, as a second call of
+  `run!` does. The savepoint a retry returns to is taken again too, so a run that
+  fails shortly after the restart goes back to the loaded state.
+- On several ranks, a tiled level under `subdivide_lattice = true` (the default)
+  or `rebalance > 0` chooses its layout by measured wall-clock times, which no
+  two runs share.
 
 Each rank writes its file as `.tmp`, and the new set replaces the old one only
 after every rank has finished, through a commit marker that the next save or

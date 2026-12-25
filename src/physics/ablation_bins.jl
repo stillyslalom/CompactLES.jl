@@ -433,6 +433,18 @@ function release_source!(d::AblationDrive, solver, lev)
     return nothing
 end
 
+# The front a band follows (`ablation_band`) is that of the last right-hand side,
+# which a regrid check may read before the next one is evaluated.
+function _source_state(d::AblationDrive)
+    f = d.binned.front[]
+    return f === nothing ? Float64[] : Float64[f.nμ, f.nφ, f.Rf...]
+end
+function _restore_source_state!(d::AblationDrive, values::Vector{Float64})
+    d.binned.front[] = isempty(values) ? nothing :
+                       (; Rf=values[3:end], nμ=Int(values[1]), nφ=Int(values[2]))
+    return d
+end
+
 """
     ablation_band(drive; inside, outside, initial, metric = CartesianMetric()) -> predicate
 
